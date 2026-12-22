@@ -15,17 +15,27 @@ pub struct Track {
     pub genre: Option<String>,
     pub date: Option<String>,
     pub track_number: Option<String>,
+    pub track_total: Option<String>,
     pub disc_number: Option<String>,
     pub mb_release_id: Option<String>,
-    pub embedded_pictures: usize,
-    pub duration_ms: u64,
+    pub embedded_pictures: i64,
+    pub duration_ms: i64,
 }
 
-pub fn read_track(path: &Path) -> Result<Track, Box<dyn std::error::Error + Send + Sync>> {
+/// Reads the tags of one file. A parser panic on a damaged file is reported as
+/// an error like any other, so one file can never end a scan.
+pub fn read_track(path: &Path) -> Result<Track, String> {
+    match std::panic::catch_unwind(|| read(path)) {
+        Ok(result) => result.map_err(|e| e.to_string()),
+        Err(_) => Err("the tag parser crashed on this file".to_owned()),
+    }
+}
+
+fn read(path: &Path) -> Result<Track, Box<dyn std::error::Error + Send + Sync>> {
     // guess_file_type: trust the content, not the extension
     let file = Probe::open(path)?.guess_file_type()?.read()?;
     let mut track = Track {
-        duration_ms: file.properties().duration().as_millis() as u64,
+        duration_ms: file.properties().duration().as_millis() as i64,
         ..Track::default()
     };
     let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) else {
@@ -39,8 +49,9 @@ pub fn read_track(path: &Path) -> Result<Track, Box<dyn std::error::Error + Send
     track.genre = get(ItemKey::Genre);
     track.date = get(ItemKey::RecordingDate).or_else(|| get(ItemKey::Year));
     track.track_number = get(ItemKey::TrackNumber);
+    track.track_total = get(ItemKey::TrackTotal);
     track.disc_number = get(ItemKey::DiscNumber);
     track.mb_release_id = get(ItemKey::MusicBrainzReleaseId);
-    track.embedded_pictures = tag.pictures().len();
+    track.embedded_pictures = tag.pictures().len() as i64;
     Ok(track)
 }

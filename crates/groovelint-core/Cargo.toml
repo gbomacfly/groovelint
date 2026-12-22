@@ -9,5 +9,10 @@ publish = false
 
 [dependencies]
 lofty.workspace = true
+rayon.workspace = true
+rusqlite.workspace = true
 serde.workspace = true
 walkdir.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

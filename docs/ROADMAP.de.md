@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 22.12.2026, M0 in Arbeit
+Stand: 22.12.2026. M0 fertig bis auf den Vergleich mit bliss, M1 fertig bis auf den Test mit echter Musik
 
 ## Was wir besser machen müssen
 
@@ -40,6 +40,8 @@ Das sind Zielwerte, noch keine Messungen. Referenz: 50.000 Tracks, Lesen von SSD
 
 **Erste Messung (M0):** Reines Auflisten und Tag-Lesen schafft 50.012 synthetische Tracks in 0,8 s (2 Kerne, Dateien im Cache, winzige Audiodaten). Das ist die Obergrenze ohne Datenbank und echte Platten; es zeigt nur, dass die Bibliothek `lofty` nicht der Engpass wird.
 
+**Messung M1:** 50.012 synthetische Tracks, 2 Kerne, Dateien im Cache: Erstscan 1,2 s, Folgescan 0,3 s, Prüfung 0,2 s, höchstens 42 MB RAM. Echte Musik auf Festplatten wird langsamer sein.
+
 ## Architektur
 
 ```
@@ -69,10 +71,12 @@ Cargo-Workspace: heute `groovelint-core`, `groovelint` (CLI) und `testlib`. Weit
 - **Fertig, wenn:** CI grün ist und eine Baseline für bliss vorliegt
 
 ### M1: Scanner und CLI (v0.1)
-- Paralleler Scan, Änderungserkennung über mtime, Größe und Inode
+- Paralleler Scan, Änderungserkennung über Größe, mtime und ctime (ctime, weil Tagger die mtime zurücksetzen können; kein Inode, weil manche Netz- und Union-Dateisysteme ihn neu vergeben)
 - Albumgruppierung inkl. Compilations und Multi-Disc (`CD1/`, `CD2/`)
 - Mehrere Bibliotheken
 - `groovelint scan`, `groovelint check --json`, Exit-Code für Skripte
+- Feste Grundprüfungen: unlesbar, fehlende und uneinheitliche Tags, Leerzeichen, HTML-Reste, Tracklücken, Dubletten, fehlendes Cover
+- Leerer oder nicht eingehängter Musikordner löscht nichts aus der Datenbank
 - **Rein lesend**
 - **Fertig, wenn:** Scan-Budgets eingehalten sind und kaputte Dateien gemeldet werden statt abzubrechen
 

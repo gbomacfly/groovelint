@@ -23,17 +23,17 @@ pub fn probe(root: &Path) -> Report {
     let walk_ms = start.elapsed().as_millis();
     let read = Instant::now();
     let unreadable = found
-        .files
+        .audio
         .par_iter()
-        .filter(|f| read_track(f).is_err())
+        .filter(|f| read_track(&root.join(&f.path)).is_err())
         .count();
     Report {
-        files: found.files.len(),
+        files: found.audio.len(),
         unreadable,
         walk_errors: found.errors.len(),
         threads: rayon::current_num_threads(),
         walk_ms,
         read_ms: read.elapsed().as_millis(),
-        files_per_second: (found.files.len() as f64 / start.elapsed().as_secs_f64()) as u64,
+        files_per_second: (found.audio.len() as f64 / start.elapsed().as_secs_f64()) as u64,
     }
 }

@@ -1,8 +1,8 @@
-use groovelint_core::{read_track, walk, Track};
+use groovelint_core::{read_track, Track};
 use groovelint_testlib::generate::{generate, Album, Defect, Kind, Manifest, Options, ALL_DEFECTS};
 use groovelint_testlib::probe::probe;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn options(tracks: usize, seed: u64) -> Options {
     Options {
@@ -12,9 +12,14 @@ fn options(tracks: usize, seed: u64) -> Options {
     }
 }
 
+/// Absolute paths of all audio files.
+fn audio(root: &Path) -> Vec<PathBuf> {
+    let found = groovelint_core::walk(root).audio;
+    found.iter().map(|e| root.join(&e.path)).collect()
+}
+
 fn tracks(root: &Path, album: &Album) -> Vec<Track> {
-    walk(&root.join(&album.path))
-        .files
+    audio(&root.join(&album.path))
         .iter()
         .filter_map(|f| read_track(f).ok())
         .collect()
@@ -27,7 +32,7 @@ fn manifest_matches_files() {
     let dir = tempfile::tempdir().unwrap();
     let m = generate(dir.path(), &options(3000, 7)).unwrap();
     assert!(m.tracks >= 3000);
-    assert_eq!(walk(dir.path()).files.len(), m.tracks);
+    assert_eq!(audio(dir.path()).len(), m.tracks);
     for d in ALL_DEFECTS {
         assert!(m.albums.iter().any(|a| a.defect == Some(*d)), "no {d:?}");
     }
@@ -110,7 +115,7 @@ fn same_seed_same_library() {
     let mc = generate(c.path(), &options(200, 2)).unwrap();
     assert_eq!(ma, mb);
     assert_ne!(ma, mc);
-    for f in walk(a.path()).files {
+    for f in audio(a.path()) {
         let rel = f.strip_prefix(a.path()).unwrap();
         let other = b.path().join(rel);
         // compare tags, not bytes: lofty writes ID3v2 frames in varying order
@@ -136,14 +141,12 @@ fn probe_survives_corrupt_files_and_changes_nothing() {
         .filter(|a| a.defect == Some(Defect::CorruptFile))
         .count();
     assert!(corrupt > 0);
-    let before: Vec<_> = walk(dir.path())
-        .files
+    let before: Vec<_> = audio(dir.path())
         .iter()
         .map(|f| fs::read(f).unwrap())
         .collect();
     let r = probe(dir.path());
-    let after: Vec<_> = walk(dir.path())
-        .files
+    let after: Vec<_> = audio(dir.path())
         .iter()
         .map(|f| fs::read(f).unwrap())
         .collect();

@@ -9,4 +9,12 @@ repository.workspace = true
 publish = false
 
 [dependencies]
-clap.workspace = true
+anyhow.workspace = true
+clap = { workspace = true, features = ["env"] }
+groovelint-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+groovelint-testlib = { path = "../testlib" }
+tempfile = "3"
