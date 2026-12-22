@@ -9,11 +9,19 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  # Tests, then builds and packs the release files. One job per system, so that a
+  # missing macOS runner cannot hold back Linux. Packed on every push, so that a
+  # release cannot fail for the first time on the tag; uploaded for tags only.
+  build:
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        include:
+          - { os: ubuntu-latest, targets: x86_64-unknown-linux-musl }
+          - { os: ubuntu-24.04-arm, targets: aarch64-unknown-linux-musl }
+          - { os: macos-latest, targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -22,9 +30,22 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
         with:
           toolchain: stable
+          targets: ${{ matrix.targets }}
       - run: cargo test --workspace --release --locked
-      # smoke test: binary starts and prints its version
-      - run: cargo run --release --locked -- --version
+      # musl-gcc compiles the bundled SQLite
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
+      - name: build and pack
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: ./.github/pack.sh
+      - if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: |
+            groovelint-*.tar.gz
+            groovelint-*.tar.gz.sha256
+          body_path: notes.md
 
   lint:
     runs-on: ubuntu-latest
@@ -38,54 +59,4 @@ jobs:
           components: clippy, rustfmt
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --release --locked -- -D warnings
-      - run: shellcheck bench/*.sh
-
-  # built on every push, so that a release cannot fail for the first time on the
-  # tag; uploaded for tags only
-  binaries:
-    needs: test
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-          - { os: macos-latest, target: aarch64-apple-darwin }
-          - { os: macos-latest, target: x86_64-apple-darwin }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false   # no job needs git credentials
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-      # musl-gcc compiles the bundled SQLite
-      - if: contains(matrix.target, 'musl')
-        run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
-      - run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: pack
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          mkdir dist
-          cp "target/$TARGET/release/groovelint" README.md README.de.md CHANGELOG.md LICENSE dist/
-          if [[ "$TARGET" != x86_64-apple-darwin ]]; then dist/groovelint --version; fi
-          v=$(cargo pkgid -p groovelint | sed 's/.*[#@]//')
-          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$v" ]]; then
-            echo "tag $GITHUB_REF_NAME does not match version $v"; exit 1
-          fi
-          f=groovelint-v$v-$TARGET.tar.gz
-          tar czf "$f" -C dist .
-          shasum -a 256 "$f" > "$f.sha256"
-          awk -v v="$v" '/^## \[/ { if (f) exit; if (index($0, "## [" v "]") == 1) { f = 1; next } } f' CHANGELOG.md > notes.md
-      - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          files: |
-            groovelint-*.tar.gz
-            groovelint-*.tar.gz.sha256
-          body_path: notes.md
+      - run: shellcheck bench/*.sh .github/*.sh
