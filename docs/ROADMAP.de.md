@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 22.12.2026. M0 fertig bis auf den Vergleich mit bliss, M1 fertig bis auf den Test mit echter Musik
+Stand: 23.12.2026. v0.2 (M2) fertig. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -11,8 +11,8 @@ Aus der Praxis mit bliss, in dieser Reihenfolge:
 | Problem | Antwort |
 |---|---|
 | Zu langsam | Budgets unten, lokale Prüfung getrennt vom Online-Abgleich, IDs statt Suche, später Offline-Index |
-| Zu viele falsche Treffer | Vergleich des ganzen Albums statt nur der Namen, Schwellen, Abstand zum zweitbesten Treffer (M3) |
-| Manches wird nicht gefunden | Mehrere Suchstufen bis zum Fingerprint, mehrere Quellen, Handzuordnung per URL (M3) |
+| Zu viele falsche Treffer | Vergleich des ganzen Albums statt nur der Namen, Schwellen, Abstand zum zweitbesten Treffer (M5) |
+| Manches wird nicht gefunden | Mehrere Suchstufen bis zum Fingerprint, mehrere Quellen, Handzuordnung per URL (M5) |
 
 ## Leitplanken
 
@@ -42,6 +42,10 @@ Das sind Zielwerte, noch keine Messungen. Referenz: 50.000 Tracks, Lesen von SSD
 
 **Messung M1:** 50.012 synthetische Tracks, 2 Kerne, Dateien im Cache: Erstscan 1,2 s, Folgescan 0,3 s, Prüfung 0,2 s, höchstens 42 MB RAM. Echte Musik auf Festplatten wird langsamer sein.
 
+**Messung mit echter Musik:** 900 Dateien auf einer stark beschäftigten Festplatte, Cache geleert: 29 s mit 4, 26 s mit 16 und 25 s mit 48 Threads. Mehr Parallelität hilft dort also kaum, das Zeitbudget für den Erstscan gilt nur für SSDs.
+
+**Messung M2:** Web-UI bei 50.015 Tracks: Seiten in 1 bis 3 ms, höchstens 49 MB RAM einschließlich Erstscan.
+
 ## Architektur
 
 ```
@@ -56,7 +60,7 @@ Dateien ──> Scanner ──> SQLite ──> Regel-Engine ──> Befunde ─�
 | Tags | `lofty` | Liest und schreibt MP3, FLAC, MP4, Opus, Vorbis, WAV, AIFF u. a. über eine API |
 | Datenbank | SQLite (WAL), `rusqlite` | Kein zweiter Container, schnell genug |
 | Server | `axum`, `tokio` | Scan-Arbeit läuft getrennt in einem eigenen Threadpool |
-| UI | Serverseitiges HTML, htmx, SSE, ins Binary eingebettet | Kein Node zur Laufzeit, schneller Seitenaufbau |
+| UI | Serverseitiges HTML (`maud`) mit wenig eigenem JavaScript, ins Binary eingebettet | Kein Node zur Laufzeit, schneller Seitenaufbau |
 | Bilder | `image` | Größe prüfen, skalieren, umwandeln |
 | Fingerprints | `symphonia`, `rusty-chromaprint` | Reines Rust, kein ffmpeg im Image |
 
@@ -82,14 +86,84 @@ Cargo-Workspace: heute `groovelint-core`, `groovelint` (CLI) und `testlib`. Weit
 
 ### M2: Regel-Engine und Web-UI (v0.2, erstes Docker-Release)
 - Regeln als TOML, identisch in der UI editierbar
-- Lokale Regeln: Cover vorhanden/Größe/eingebettet, Pflicht-Tags, Album-Artist, Tracknummern (Lücken, Padding), Leerzeichen und HTML-Reste, Schreibweise, Genre-Liste, Pfadschema
+- Lokale Regeln: Covergröße, Genre-Liste, Pflicht-Tags, unsichtbare Zeichen in Namen, dazu alle Prüfungen aus M1
+- Verschoben: einheitliche Groß-/Kleinschreibung (kommt mit M3), Pfadschema (kommt mit M4)
 - Albumliste mit Filter nach Regel, Detailseite mit Begründung je Befund
 - Ausnahmen pro Album, Künstler oder Regel
 - `docker compose up -d` als Standardweg
 - **Fertig, wenn:** die UI bei 50.000 Tracks im Budget bleibt
 
-### M3: Matching (v0.3), das Kernstück
-Zeigt Treffer nur an, geschrieben wird erst ab M4.
+### M3: Bearbeiten (v0.3)
+Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
+
+**Fundament**
+- Schreiben ist aus, bis es pro Bibliothek eingeschaltet wird; der Musikordner muss dafür ohne `:ro` eingebunden sein
+- Jede Änderung zuerst als Vorschau (vorher/nachher), dann Freigabe einzeln oder für alle
+- Journal mit Undo pro Änderung und pro Lauf
+- Sicheres Schreiben: temporäre Datei, fsync, rename; Rechte, Besitzer und xattrs bleiben erhalten
+- Hardlinks erkennen und standardmäßig nicht anfassen
+- **Zuständigkeit pro Bibliothek:** Lidarr oder groovelint. In Lidarr-Ordnern bleibt das Schreiben gesperrt, solange Lidarr dort Tags schreibt; es würde die Änderungen sonst wieder überschreiben
+
+**Genres zusammenführen**
+- Seite mit allen Genres und Anzahl, ähnliche Schreibweisen stehen beieinander
+- Mehrere anhaken, Zielgenre wählen, alle betroffenen Dateien bekommen es
+- Die Zuordnung wird gemerkt (`Hip-Hop`, `HipHop`, `Rap` → `Hip Hop`) und bei neuen Dateien wieder vorgeschlagen
+- Dateien mit mehreren Genres: nur das gewählte ersetzen oder alles durch das Zielgenre
+- Leeres Genre für ganze Ordner oder Künstler setzen
+
+**Cover**
+- Von einer Datei, einem Album oder einer Bilddatei auf andere kopieren, auch per Upload
+- `cover.jpg` in alle Tracks einbetten oder eingebettetes Cover als Datei ablegen
+- Auf Wunsch zu große Bilder verkleinern
+
+**Tags**
+- Felder für einen oder viele Tracks von Hand ändern
+- **Tags aus dem Dateinamen:** `Avoure - Aura (Extended Remix).mp3` wird zu Künstler und Titel, mit frei wählbarem Muster
+- Ein-Klick-Korrekturen für Leerzeichen, HTML-Reste, Album-Künstler, Disc- und Tracknummern, einheitliche Schreibweise
+
+**Fertig, wenn:** ein Abbruch an jeder Stelle keine beschädigte Datei hinterlässt und Undo die Tags exakt wiederherstellt
+
+### M4: Sortieren (v0.4)
+**Pfade aus Tokens**, je eine Vorlage pro Fall statt Bedingungen in einer Zeile:
+
+```toml
+[sort]
+album       = "<genre>/<albumartist>/<album>[ (<year>)]/<track> - <title>"
+multidisc   = "<genre>/<albumartist>/<album>[ (<year>)]/CD <disc>/<track> - <title>"
+compilation = "<genre>/Various Artists/<album>[ (<year>)]/<track> - <artist> - <title>"
+single      = "<genre>/<artist>/<artist> - <title>"
+album_from_percent = 50   # ab so viel vom Album gilt es als Album, sonst als Einzeltrack
+```
+
+- Teile in `[ ]` fallen weg, wenn der Token leer ist; die Endung kommt von selbst
+- Fehlt ein nötiger Tag, bleibt die Datei liegen und wird gemeldet, statt unter „Unknown“ zu landen
+- Vorschau als Ordnerbaum, bevor sich etwas bewegt
+- Kollisionen, zu lange Namen, verbotene und unsichtbare Zeichen (auch die von Macs auf Netzlaufwerken) werden behandelt
+- Begleitdateien (Cover, `.lrc`, `.cue`, Booklets) wandern mit, leere Ordner werden entfernt, Undo wie bei Tags
+- `.m3u`-Playlists in der Bibliothek werden auf die neuen Pfade angepasst
+
+**Presets**
+
+| Preset | Aufbau |
+|---|---|
+| Universal (Standard) | `Künstler/Album (Jahr)/01 - Titel`; Einzeltracks im eigenen Ordner |
+| Jellyfin | wie Universal, Discs in Unterordnern |
+| Plex | `Künstler/Album/01 - Titel`, Discs als `301 - Titel` |
+| Navidrome, Kodi, Lidarr, Picard | nach deren Doku, vor dem Bau zu prüfen |
+| Genre zuerst (DJ) | `Genre/Künstler/...` wie oben |
+
+Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jellyfin.org/docs/general/server/media/music)). Mehrere Einzeltracks in `Genre/Künstler/` können dort zu einem falschen Album verschmelzen. Die Vorschau warnt davor, das Universal-Preset vermeidet es.
+
+**Standardpfad**
+- Eine Vorlage pro Bibliothek; eine neue Regel `path-wrong` zeigt, was falsch liegt
+- Nach einer Änderung (z. B. neues Genre) schlägt groovelint den neuen Platz gleich mit vor; auf Wunsch ohne Nachfrage
+
+**Fertig, wenn:** eine komplette Umsortierung samt Undo wieder exakt den Ausgangszustand ergibt
+
+### M5: Cover und Daten aus dem Netz (v0.5)
+**Zuerst Cover:** Suche nach Künstler und Album bei Cover Art Archive, Deezer und iTunes. Vorschläge mit Größe nebeneinander, ein Klick übernimmt. Braucht noch kein automatisches Matching.
+
+**Dann das Matching**, über dieselbe Vorschau und dasselbe Journal wie jede andere Änderung.
 
 **Finden, von sicher nach unsicher:**
 1. Vorhandene MusicBrainz-IDs in den Tags
@@ -117,36 +191,30 @@ Zeigt Treffer nur an, geschrieben wird erst ab M4.
 
 Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehltreffer wird ein neuer Testfall.
 
-### M4: Fixer (v0.4)
-- Inbox mit Vorher/Nachher-Diff; Einzel-, Mehrfach- und „alle dieser Regel“-Freigabe
-- Fixes getrennt nach Feld (Jahr annehmen, Genre ablehnen)
-- Journal mit Undo pro Änderung und pro Lauf
-- Sicheres Schreiben: temporäre Datei, fsync, rename; Rechte, Besitzer und xattrs bleiben erhalten
-- Hardlinks erkennen und standardmäßig nicht anfassen
-- Umbenennen mit Kollisionsprüfung; Begleitdateien (`.lrc`, `.cue`, Booklets) wandern mit
-- **Fertig, wenn:** Prozessabbruch an jeder Stelle keine beschädigte Datei hinterlässt und Fix plus Undo die Tags exakt wiederherstellt
-
-### M5: Dauerbetrieb und Integrationen (v0.5)
+### M6: Automatik und Integrationen (v0.6)
+- **Eingangsordner:** Neues hineinwerfen, groovelint prüft, ergänzt und sortiert nach dem Standardpfad ein; Unklares bleibt liegen
 - Dateiwatcher plus periodischer Scan (inotify sieht Änderungen auf NFS/CIFS nicht zuverlässig)
-- Automatik pro Regel mit Ruhezeit nach dem Import, damit halbfertige Alben unberührt bleiben
-- **Lidarr:** Webhook beim Import, Rescan nach Änderungen; Pfade ändert nur Lidarr, sonst hält es umbenannte Dateien für fehlend und lädt sie womöglich neu. Tags schreibt nur eines von beiden
-- **Lidarr-Tag-Modus prüfen (schon ab M4):** Steht Lidarr auf „All files; keep in sync with MusicBrainz“, kann es Fixes wieder überschreiben; mit „Vorhandene Tags entfernen“ gehen dabei alle übrigen Felder verloren. groovelint liest die Einstellung per API und sperrt Tag-Fixes für diese Alben, solange Lidarr Tags schreibt
-- **Jellyfin:** Scan nach Änderungen auslösen, gebündelt
+- Automatik pro Regel mit Ruhezeit, damit halbfertige Alben unberührt bleiben
+- **Lidarr:** Webhook beim Import, Rescan nach Änderungen. Pfade ändert in Lidarr-Bibliotheken nur Lidarr, sonst hält es Dateien für fehlend und lädt sie womöglich neu
+- **Jellyfin, Navidrome:** Scan nach Änderungen auslösen, gebündelt
+- **Tdarr:** groovelint meldet Kandidaten (WAV, falsches Format, verdächtige Dateien) und stößt Tdarr per API an. Danach prüft es, ob Tags und Cover die Umwandlung überstanden haben, und stellt sie wieder her
 - Benachrichtigungen über Apprise, Prometheus-Endpoint `/metrics`
-- **Fertig, wenn:** ein Import über Lidarr ohne Umbenennungs-Pingpong in Jellyfin ankommt
+- **Fertig, wenn:** eine neue Datei ohne Handgriff richtig getaggt und einsortiert in Jellyfin ankommt
 
-### M6: Offline-Index und Duplikate (v0.6)
-- Optionaler lokaler Suchindex aus den MusicBrainz-Dumps, damit der Abgleich nicht mehr am Anfragelimit hängt; Machbarkeit und Größe zuerst als Prototyp prüfen
-- Duplikate nach Fingerprint, Qualität und Dauer; Deluxe-Discs und Live-Versionen gelten nicht als Duplikat
+### M7: Qualität und Duplikate (v0.7)
+- Duplikate nach Fingerprint, Qualität und Dauer; Deluxe-Discs, Remixe und Live-Versionen gelten nicht als Duplikat
 - Duplikate landen im Papierkorb, nie direkt gelöscht
+- **Qualitätsprüfung:** niedrige Bitrate, abgeschnittene oder defekte Dateien, FLAC aus MP3 erkannt am Frequenzverlauf
+- Optionaler Offline-Index aus den MusicBrainz-Dumps, damit der Abgleich nicht am Anfragelimit hängt; zuerst als Prototyp prüfen
 
-### M7: v1.0
+### M8: v1.0
 - Regelformat und API stabil, OpenAPI-Beschreibung, DB-Migrationen getestet
 - Login optional, Reverse-Proxy- und OIDC-tauglich
-- Doku, Regel-Vorlagen (Jellyfin, Navidrome, „nur Cover“)
+- Doku und Regel-Vorlagen
 
 ### Danach
-Playlists reparieren (`.m3u`), Klassik-Regeln, ReplayGain, Lyrics, Regeln als Plugin (WASM).
+- **DJ-Paket:** BPM und Tonart anzeigen, prüfen und in Tags schreiben; Pfade in rekordbox- und Traktor-Sammlungen nach dem Sortieren anpassen
+- Statistikseite (Genres, Jahre, Formate, Wachstum), ReplayGain, Lyrics, Klassik-Regeln, Regeln als Plugin (WASM)
 
 ## Installation
 
@@ -170,9 +238,8 @@ services:
 |---|---|
 | Release-Binaries (Linux statisch, macOS) | v0.1 |
 | Docker Compose | v0.2 |
-| Homebrew-Tap, crates.io / `cargo binstall` | v0.2 |
-| `.deb` mit systemd-Unit | v0.3 |
-| Proxmox-LXC (auf Basis des `.deb`) | v0.5 |
+| Homebrew-Tap, `.deb` mit systemd-Unit | v0.4 |
+| crates.io / `cargo binstall`, Proxmox-LXC | v0.6 |
 
 ## Was die bliss-Nutzer wollten
 
@@ -181,21 +248,22 @@ Stimmen aus dem [bliss-Ideenforum](https://ideas.blisshq.com/forums/21939-bliss/
 | Wunsch | Stimmen | Bei uns |
 |---|---|---|
 | Alben von Regeln ausnehmen | 149 | M2 |
-| Album-Artist automatisch ergänzen | 129 | M2 / M3 |
+| Album-Artist automatisch ergänzen | 129 | M3 |
 | Nach Regelverstoß filtern | 101 | M2 |
-| Einheitliche Groß-/Kleinschreibung | 94 | M2 |
+| Einheitliche Groß-/Kleinschreibung | 94 | M3 |
 | Mehrere Bibliotheken | 83 | M1 |
-| Tags säubern (Leerzeichen, HTML) | 80 | M2 |
-| Tracknummern automatisch korrigieren | 78 | M2 / M4 |
-| Ungetaggte Dateien erkennen | 62 | M3 |
-| Sehen, was geändert wurde | 53 | M4 |
+| Tags säubern (Leerzeichen, HTML) | 80 | M2 / M3 |
+| Tracknummern automatisch korrigieren | 78 | M2 / M3 |
+| Ungetaggte Dateien erkennen | 62 | M3 / M5 |
+| Sehen, was geändert wurde | 53 | M3 |
 
 ## Risiken
 
 | Risiko | Gegenmaßnahme |
 |---|---|
 | Datenverlust beim Schreiben | Nur-Lesen als Standard, Journal, Abbruchtests in CI |
-| Lidarr und wir benennen gegeneinander um | Nur ein Werkzeug besitzt die Pfade |
+| Lidarr und wir arbeiten gegeneinander | Zuständigkeit pro Bibliothek, ab M3 |
+| Umsortieren bricht Pfade in Playlists und DJ-Software | `.m3u` wird angepasst, Vorschau und Undo; rekordbox und Traktor erst später, bis dahin Hinweis vor dem Sortieren |
 | Falsche Online-Treffer | Schwelle plus Abstand zum Zweitplatzierten, Testset in CI |
 | [AcoustID](https://acoustid.org/webservice) verlangt ab 1.1.2027 auch beim Nachschlagen einen Benutzer-Key; nur nicht-kommerziell, max. 3 Anfragen/s | Key in der Konfiguration, ohne Key läuft alles außer Fingerprints |
 | Große Dateien werden für kleine Tag-Änderungen komplett neu geschrieben | Padding nutzen, Schreibvorgänge pro Datei bündeln |
@@ -203,5 +271,6 @@ Stimmen aus dem [bliss-Ideenforum](https://ideas.blisshq.com/forums/21939-bliss/
 
 ## Offen
 
-- Ab M4: Wer schreibt die Tags, Lidarr oder groovelint? Bis dahin bleibt Lidarr, wie es ist
+- Was genau soll Tdarr übernehmen: umwandeln, prüfen oder beides?
+- Welche DJ-Software, falls überhaupt?
 - Größe und Formate der echten Bibliothek, für realistische Budgets

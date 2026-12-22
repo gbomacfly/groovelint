@@ -34,10 +34,10 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 // paths are blobs: file names on Unix need not be valid UTF-8
 const SCHEMA: &str = "
-CREATE TABLE library (
+CREATE TABLE IF NOT EXISTS library (
     id INTEGER PRIMARY KEY,
     path BLOB NOT NULL UNIQUE
 );
@@ -51,12 +51,17 @@ CREATE TABLE file (
     title TEXT, artist TEXT, album TEXT, album_artist TEXT, genre TEXT, date TEXT,
     track_number TEXT, track_total TEXT, disc_number TEXT, mb_release_id TEXT,
     embedded_pictures INTEGER NOT NULL,
+    embedded_pixels INTEGER NOT NULL,
     duration_ms INTEGER NOT NULL,
     PRIMARY KEY (library_id, path)
 ) WITHOUT ROWID;
 CREATE TABLE cover (
     library_id INTEGER NOT NULL REFERENCES library(id) ON DELETE CASCADE,
     path BLOB NOT NULL,
+    size INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    ctime_ns INTEGER NOT NULL,
+    pixels INTEGER NOT NULL,
     PRIMARY KEY (library_id, path)
 ) WITHOUT ROWID;
 ";
@@ -73,6 +78,14 @@ pub struct File {
     /// Relative to the library root.
     pub path: PathBuf,
     pub track: std::result::Result<Track, String>,
+}
+
+/// A cover file in an album folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cover {
+    pub path: PathBuf,
+    /// Shorter side in pixels, 0 if unknown.
+    pub pixels: i64,
 }
 
 pub struct Db {
@@ -102,10 +115,18 @@ impl Db {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         conn.pragma_update(None, "foreign_keys", true)?;
+        // the container has no /tmp
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         match version {
             0 => {
+                tx.execute_batch(SCHEMA)?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            // only a cache: the next scan fills it again
+            1 => {
+                tx.execute_batch("DROP TABLE file; DROP TABLE cover;")?;
                 tx.execute_batch(SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
@@ -165,9 +186,13 @@ impl Db {
     }
 
     pub fn stamps(&self, library: i64) -> Result<HashMap<PathBuf, Stamp>> {
-        let mut q = self
-            .conn
-            .prepare("SELECT path, size, mtime_ns, ctime_ns FROM file WHERE library_id = ?1")?;
+        self.stamps_of("file", library)
+    }
+
+    fn stamps_of(&self, table: &str, library: i64) -> Result<HashMap<PathBuf, Stamp>> {
+        let mut q = self.conn.prepare(&format!(
+            "SELECT path, size, mtime_ns, ctime_ns FROM {table} WHERE library_id = ?1"
+        ))?;
         let rows = q.query_map([library], |r| {
             let stamp = Stamp {
                 size: r.get(1)?,
@@ -188,7 +213,7 @@ impl Db {
         {
             let mut q = tx.prepare_cached(
                 "INSERT OR REPLACE INTO file VALUES
-                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)",
+                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
             )?;
             let none = Track::default();
             for (entry, result) in batch {
@@ -214,6 +239,7 @@ impl Db {
                     t.disc_number,
                     t.mb_release_id,
                     t.embedded_pictures,
+                    t.embedded_pixels,
                     t.duration_ms,
                 ])?;
             }
@@ -232,29 +258,49 @@ impl Db {
         Ok(())
     }
 
-    pub fn covers(&self, library: i64) -> Result<Vec<PathBuf>> {
+    pub fn covers(&self, library: i64) -> Result<Vec<Cover>> {
         let mut q = self
             .conn
-            .prepare("SELECT path FROM cover WHERE library_id = ?1 ORDER BY path")?;
-        let rows = q.query_map([library], |r| path(r, 0))?;
+            .prepare("SELECT path, pixels FROM cover WHERE library_id = ?1 ORDER BY path")?;
+        let rows = q.query_map([library], |r| {
+            Ok(Cover {
+                path: path(r, 0)?,
+                pixels: r.get(1)?,
+            })
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Stores new covers and drops vanished ones, except below `keep`.
+    /// Stores new and changed covers, measured with `pixels`, and drops vanished
+    /// ones, except below `keep`.
     pub fn sync_covers(
         &mut self,
         library: i64,
-        found: &[PathBuf],
+        found: &[Entry],
+        pixels: impl Fn(&Path) -> i64,
         keep: impl Fn(&Path) -> bool,
     ) -> Result<()> {
-        let known: HashSet<PathBuf> = self.covers(library)?.into_iter().collect();
-        let found: HashSet<&PathBuf> = found.iter().collect();
+        let known = self.stamps_of("cover", library)?;
+        // measured first: the database must not stay locked while a slow disk works
+        let changed: Vec<(&Entry, i64)> = found
+            .iter()
+            .filter(|e| known.get(&e.path) != Some(&e.stamp))
+            .map(|e| (e, pixels(&e.path)))
+            .collect();
+        let found: HashSet<&PathBuf> = found.iter().map(|e| &e.path).collect();
         let tx = self.conn.transaction()?;
-        for p in found.iter().filter(|p| !known.contains(**p)) {
-            tx.prepare_cached("INSERT OR IGNORE INTO cover VALUES (?1, ?2)")?
-                .execute(params![library, blob(p)])?;
+        for (e, pixels) in changed {
+            tx.prepare_cached("INSERT OR REPLACE INTO cover VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?
+                .execute(params![
+                    library,
+                    blob(&e.path),
+                    e.stamp.size,
+                    e.stamp.mtime_ns,
+                    e.stamp.ctime_ns,
+                    pixels
+                ])?;
         }
-        for p in known.iter().filter(|p| !found.contains(p) && !keep(p)) {
+        for p in known.keys().filter(|p| !found.contains(p) && !keep(p)) {
             tx.prepare_cached("DELETE FROM cover WHERE library_id = ?1 AND path = ?2")?
                 .execute(params![library, blob(p)])?;
         }
@@ -264,12 +310,25 @@ impl Db {
 
     /// All files of a library, ordered by path.
     pub fn files(&self, library: i64) -> Result<Vec<File>> {
+        self.files_below(library, Path::new(""))
+    }
+
+    /// The files in `folder` and its subfolders, ordered by path.
+    pub fn files_below(&self, library: i64, folder: &Path) -> Result<Vec<File>> {
+        // "X/" <= path < "X0": '0' is the character after '/'
+        let (mut from, mut to) = (blob(folder).to_vec(), blob(folder).to_vec());
+        if from.is_empty() {
+            to = vec![0xff; 8];
+        } else {
+            from.push(b'/');
+            to.push(b'0');
+        }
         let mut q = self.conn.prepare(
             "SELECT path, error, title, artist, album, album_artist, genre, date, track_number,
-                    track_total, disc_number, mb_release_id, embedded_pictures, duration_ms
-             FROM file WHERE library_id = ?1 ORDER BY path",
+                    track_total, disc_number, mb_release_id, embedded_pictures, embedded_pixels, duration_ms
+             FROM file WHERE library_id = ?1 AND path >= ?2 AND path < ?3 ORDER BY path",
         )?;
-        let rows = q.query_map([library], |r| {
+        let rows = q.query_map(params![library, from, to], |r| {
             let error: Option<String> = r.get(1)?;
             let track = match error {
                 Some(e) => Err(e),
@@ -285,7 +344,8 @@ impl Db {
                     disc_number: r.get(10)?,
                     mb_release_id: r.get(11)?,
                     embedded_pictures: r.get(12)?,
-                    duration_ms: r.get(13)?,
+                    embedded_pixels: r.get(13)?,
+                    duration_ms: r.get(14)?,
                 }),
             };
             Ok(File {

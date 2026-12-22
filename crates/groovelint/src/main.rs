@@ -1,12 +1,18 @@
+mod report;
+mod server;
+mod ui;
+
 use anyhow::{bail, Context, Result};
 use clap::{Args, Parser, Subcommand};
-use groovelint_core::album::{group, Kind};
-use groovelint_core::check::{check, Covers, Finding};
+use groovelint_core::album::Kind;
+use groovelint_core::config::Config;
 use groovelint_core::db::{Db, Library};
 use groovelint_core::scan::{scan, Summary};
+use groovelint_core::text::visible;
+use report::{report, Report};
 use serde::Serialize;
-use std::collections::BTreeMap;
 use std::io::{self, BufWriter, IsTerminal, Write};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
@@ -25,6 +31,9 @@ struct Cli {
     /// Database file [default: ~/.local/share/groovelint/groovelint.db]
     #[arg(long, global = true, env = "GROOVELINT_DB", value_name = "FILE")]
     db: Option<PathBuf>,
+    /// Configuration file [default: groovelint.toml next to the database]
+    #[arg(long, global = true, env = "GROOVELINT_CONFIG", value_name = "FILE")]
+    config: Option<PathBuf>,
     #[command(subcommand)]
     command: Command,
 }
@@ -50,6 +59,27 @@ enum Command {
         #[arg(long, conflicts_with = "allow_empty")]
         no_scan: bool,
     },
+    /// Web UI; scans at the start and then regularly
+    Serve {
+        /// Music folders; they are remembered. Without any: all known ones
+        dirs: Vec<PathBuf>,
+        #[arg(long, env = "GROOVELINT_LISTEN", default_value = "127.0.0.1:3230")]
+        listen: SocketAddr,
+        /// Hours between two scans, 0 = only on request
+        #[arg(
+            long,
+            env = "GROOVELINT_SCAN_HOURS",
+            default_value_t = 6,
+            value_name = "HOURS"
+        )]
+        scan_hours: u32,
+    },
+    /// Check whether the web UI answers (for the container health check)
+    #[command(hide = true)]
+    Health {
+        #[arg(long, env = "GROOVELINT_LISTEN", default_value = "127.0.0.1:3230")]
+        listen: SocketAddr,
+    },
     /// List known music folders
     Libraries,
     /// Forget a music folder (removes it from the database, not from the disk)
@@ -71,7 +101,7 @@ fn main() -> ExitCode {
         // `groovelint check | head` is not an error
         Err(e) if is_broken_pipe(&e) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("groovelint: {}", clean(&format!("{e:#}")));
+            eprintln!("groovelint: {}", visible(&format!("{e:#}")));
             ExitCode::from(2)
         }
     }
@@ -87,7 +117,14 @@ fn is_broken_pipe(e: &anyhow::Error) -> bool {
 }
 
 fn run(cli: Cli) -> Result<ExitCode> {
-    let mut db = open(cli.db)?;
+    if let Command::Health { listen } = cli.command {
+        return server::health(listen);
+    }
+    let db_file = db_file(cli.db)?;
+    let config_file = cli
+        .config
+        .unwrap_or_else(|| db_file.with_file_name("groovelint.toml"));
+    let mut db = open(&db_file)?;
     let mut out = BufWriter::new(io::stdout().lock());
     let code = match cli.command {
         Command::Scan { target, json } => {
@@ -115,11 +152,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 for lib in &libraries {
                     let s = scan_library(&mut db, lib, target.allow_empty)?;
                     for e in &s.summary.errors {
-                        eprintln!("groovelint: {}", clean(e));
+                        eprintln!("groovelint: {}", visible(e));
                     }
                 }
             }
-            let report = report(&db, &libraries)?;
+            let config = Config::load(&config_file).map_err(anyhow::Error::msg)?;
+            let report = report(&db, &libraries, &config)?;
             if json {
                 serde_json::to_writer_pretty(&mut out, &report)?;
                 writeln!(out)?;
@@ -128,10 +166,28 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             ExitCode::from(u8::from(report.summary.findings > 0))
         }
+        Command::Serve {
+            dirs,
+            listen,
+            scan_hours,
+        } => {
+            let libraries = select(&db, &dirs)?;
+            drop(out);
+            server::serve(server::Options {
+                db,
+                db_file,
+                config_file,
+                libraries,
+                listen,
+                scan_hours,
+            })?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        Command::Health { .. } => unreachable!("handled above"),
         Command::Libraries => {
             for lib in db.libraries()? {
                 let n = db.file_count(lib.id)?;
-                writeln!(out, "{}  ({n} files)", clean(&lib.path.to_string_lossy()))?;
+                writeln!(out, "{}  ({n} files)", visible(&lib.path.to_string_lossy()))?;
             }
             ExitCode::SUCCESS
         }
@@ -148,22 +204,28 @@ fn run(cli: Cli) -> Result<ExitCode> {
     Ok(code)
 }
 
-fn open(file: Option<PathBuf>) -> Result<Db> {
-    let file = match file {
-        Some(f) => f,
-        None => {
-            let base = std::env::var_os("XDG_DATA_HOME")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
-                .context("HOME is not set, please pass --db")?;
-            base.join("groovelint/groovelint.db")
-        }
-    };
+fn db_file(file: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(f) = file {
+        return Ok(f);
+    }
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")))
+        .context("HOME is not set, please pass --db")?;
+    Ok(base.join("groovelint/groovelint.db"))
+}
+
+fn open(file: &Path) -> Result<Db> {
     if let Some(dir) = file.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    Db::open(&file).with_context(|| format!("opening {}", file.display()))
+    Db::open(file).with_context(|| {
+        format!(
+            "opening {} (is the folder writable for this user?)",
+            file.display()
+        )
+    })
 }
 
 fn select(db: &Db, dirs: &[PathBuf]) -> Result<Vec<Library>> {
@@ -218,75 +280,16 @@ fn scan_library(db: &mut Db, lib: &Library, allow_empty: bool) -> Result<Scan> {
 
 fn print_scan(out: &mut impl Write, s: &Scan) -> Result<()> {
     let r = &s.summary;
-    writeln!(out, "{}", clean(&s.library))?;
+    writeln!(out, "{}", visible(&s.library))?;
     writeln!(
         out,
         "  {} files: {} read, {} unchanged, {} removed, {} unreadable ({:.1} s)",
         r.files, r.read, r.unchanged, r.removed, r.unreadable, s.seconds
     )?;
     for e in &r.errors {
-        writeln!(out, "  not listed: {}", clean(e))?;
+        writeln!(out, "  not listed: {}", visible(e))?;
     }
     Ok(())
-}
-
-#[derive(Serialize)]
-struct Report {
-    summary: Totals,
-    albums: Vec<AlbumReport>,
-}
-
-#[derive(Default, Serialize)]
-struct Totals {
-    files: usize,
-    albums: usize,
-    albums_with_findings: usize,
-    findings: usize,
-    by_rule: BTreeMap<&'static str, usize>,
-}
-
-/// Only albums with findings are listed.
-#[derive(Serialize)]
-struct AlbumReport {
-    library: String,
-    folder: String,
-    artist: Option<String>,
-    title: Option<String>,
-    kind: Kind,
-    files: usize,
-    findings: Vec<Finding>,
-}
-
-fn report(db: &Db, libraries: &[Library]) -> Result<Report> {
-    let mut summary = Totals::default();
-    let mut albums = Vec::new();
-    for lib in libraries {
-        let files = db.files(lib.id)?;
-        let covers = Covers::new(&db.covers(lib.id)?);
-        summary.files += files.len();
-        for album in group(&files) {
-            summary.albums += 1;
-            let findings = check(&album, &covers);
-            if findings.is_empty() {
-                continue;
-            }
-            summary.albums_with_findings += 1;
-            summary.findings += findings.len();
-            for f in &findings {
-                *summary.by_rule.entry(f.rule).or_default() += 1;
-            }
-            albums.push(AlbumReport {
-                library: lib.path.to_string_lossy().into_owned(),
-                folder: album.folder.to_string_lossy().into_owned(),
-                artist: album.artist,
-                title: album.title,
-                kind: album.kind,
-                files: album.files.len(),
-                findings,
-            });
-        }
-    }
-    Ok(Report { summary, albums })
 }
 
 fn print_report(out: &mut impl Write, r: &Report) -> Result<()> {
@@ -297,15 +300,15 @@ fn print_report(out: &mut impl Write, r: &Report) -> Result<()> {
         } else {
             ""
         };
-        writeln!(out, "{}{note}", clean(&path.to_string_lossy()))?;
+        writeln!(out, "{}{note}", visible(&path.to_string_lossy()))?;
         for f in &a.findings {
-            writeln!(out, "  {:<17} {}", f.rule, clean(&f.message))?;
+            writeln!(out, "  {:<17} {}", f.rule, visible(&f.message))?;
             // names only where they help to find something in the folder
             if f.files.len() < a.files && f.files.len() <= 5 {
                 for file in &f.files {
                     let short = Path::new(file).strip_prefix(&a.folder);
                     let short = short.unwrap_or(Path::new(file)).to_string_lossy();
-                    writeln!(out, "  {:<17}   {}", "", clean(&short))?;
+                    writeln!(out, "  {:<17}   {}", "", visible(&short))?;
                 }
             }
         }
@@ -321,12 +324,4 @@ fn print_report(out: &mut impl Write, r: &Report) -> Result<()> {
         writeln!(out, "  {rule:<17} {n}")?;
     }
     Ok(())
-}
-
-/// Tags and file names are foreign data: without this they could send escape
-/// sequences to the terminal.
-fn clean(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
-        .collect()
 }

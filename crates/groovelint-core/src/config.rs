@@ -1,0 +1,210 @@
+//! The configuration file `groovelint.toml`. The web UI edits the same file.
+
+use crate::album::{key, Album};
+use crate::check::{REQUIRED, RULES};
+use serde::{Deserialize, Serialize};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    /// Rules that are switched off.
+    pub disabled: Vec<String>,
+    pub required_tags: Vec<String>,
+    /// Require an album artist even if all tracks have the same artist.
+    pub always_album_artist: bool,
+    /// `track-missing` only if at least this share of the album exists.
+    pub min_album_percent: u8,
+    /// `cover-small` below this size (shorter side).
+    pub min_cover_pixels: u32,
+    /// Allowed genres; empty allows all.
+    pub genres: Vec<String>,
+    pub ignore: Vec<Ignore>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            disabled: Vec::new(),
+            required_tags: REQUIRED.iter().map(|(n, _)| (*n).to_owned()).collect(),
+            always_album_artist: false,
+            min_album_percent: 50,
+            min_cover_pixels: 300,
+            genres: Vec::new(),
+            ignore: Vec::new(),
+        }
+    }
+}
+
+/// An exception. All given conditions must match; at least a folder or an artist
+/// is needed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ignore {
+    /// Without a rule, all rules are ignored.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    /// Relative to the music folder; includes everything below.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// Album artist, compared without case and punctuation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub artist: Option<String>,
+}
+
+impl Ignore {
+    fn matches(&self, rule: &str, album: &Album<'_>) -> bool {
+        self.rule.as_deref().is_none_or(|r| r == rule)
+            && self
+                .folder
+                .as_deref()
+                .is_none_or(|f| album.folder.starts_with(f))
+            && self.artist.as_deref().is_none_or(|a| {
+                album
+                    .artist
+                    .as_deref()
+                    .is_some_and(|artist| key(artist) == key(a))
+            })
+    }
+}
+
+const HEADER: &str = "\
+# groovelint configuration. The web UI rewrites this file, comments get lost.
+# Reference: https://github.com/gbomacfly/groovelint#configuration
+
+";
+
+impl Config {
+    /// A missing file means defaults.
+    pub fn load(file: &Path) -> Result<Self, String> {
+        match std::fs::read_to_string(file) {
+            Ok(text) => Self::parse(&text).map_err(|e| format!("{}: {e}", file.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(format!("{}: {e}", file.display())),
+        }
+    }
+
+    pub fn parse(text: &str) -> Result<Self, String> {
+        let config: Self = toml::from_str(text).map_err(|e| e.to_string())?;
+        config.validate()?;
+        Ok(config)
+    }
+
+    /// Typos must not silently switch a rule off or leave it on.
+    pub fn validate(&self) -> Result<(), String> {
+        let rule = |name: &String| match RULES.iter().any(|(r, _)| r == name) {
+            true => Ok(()),
+            false => Err(format!("unknown rule {name:?}")),
+        };
+        self.disabled.iter().try_for_each(rule)?;
+        self.ignore
+            .iter()
+            .filter_map(|i| i.rule.as_ref())
+            .try_for_each(rule)?;
+        if let Some(t) = self
+            .required_tags
+            .iter()
+            .find(|t| !REQUIRED.iter().any(|(r, _)| r == t))
+        {
+            return Err(format!("unknown tag {t:?} in required_tags"));
+        }
+        if self.min_album_percent > 100 {
+            return Err("min_album_percent must be between 0 and 100".to_owned());
+        }
+        for i in &self.ignore {
+            if i.folder.is_none() && i.artist.is_none() {
+                return Err("an [[ignore]] entry needs a folder or an artist".to_owned());
+            }
+            if i.folder.as_deref().is_some_and(|f| f.starts_with('/')) {
+                return Err("folder in [[ignore]] is relative to the music folder".to_owned());
+            }
+        }
+        Ok(())
+    }
+
+    /// Written to a temporary file first, so a crash never leaves half a file.
+    pub fn save(&self, file: &Path) -> Result<(), String> {
+        self.validate()?;
+        let text = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
+        let mut temp = file.as_os_str().to_owned();
+        temp.push(".new");
+        let temp = PathBuf::from(temp);
+        let write = || -> std::io::Result<()> {
+            let mut f = std::fs::File::create(&temp)?;
+            f.write_all(HEADER.as_bytes())?;
+            f.write_all(text.as_bytes())?;
+            f.sync_all()?;
+            std::fs::rename(&temp, file)
+        };
+        write().map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    pub fn wants(&self, rule: &str, album: &Album<'_>) -> bool {
+        !self.disabled.iter().any(|r| r == rule)
+            && !self.ignore.iter().any(|i| i.matches(rule, album))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::album::Kind;
+
+    fn album(folder: &str, artist: &str) -> Album<'static> {
+        Album {
+            folder: folder.into(),
+            title: None,
+            artist: Some(artist.into()),
+            kind: Kind::Album,
+            files: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn exceptions() {
+        let c = Config::parse(
+            "disabled = ['whitespace']\n\
+             [[ignore]]\nfolder = 'Techno/Mac Fly'\n\
+             [[ignore]]\nartist = 'the hacker'\nrule = 'cover-missing'\n",
+        )
+        .unwrap();
+        assert!(!c.wants("cover-missing", &album("Techno/Mac Fly/Mixes", "X")));
+        assert!(c.wants("cover-missing", &album("Techno/Mac Flyer", "X")));
+        assert!(!c.wants("cover-missing", &album("A", "The Hacker")));
+        assert!(c.wants("tag-missing", &album("A", "The Hacker")));
+        assert!(!c.wants("whitespace", &album("A", "B")));
+    }
+
+    #[test]
+    fn mistakes_are_reported() {
+        for text in [
+            "disabled = ['cover-mising']",
+            "required_tags = ['composer']",
+            "min_cover_pixel = 3",
+            "min_album_percent = 101",
+            "[[ignore]]\nrule = 'whitespace'",
+            "[[ignore]]\nfolder = '/music/x'",
+        ] {
+            assert!(Config::parse(text).is_err(), "{text}");
+        }
+    }
+
+    #[test]
+    fn save_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("groovelint.toml");
+        assert_eq!(Config::load(&file).unwrap(), Config::default());
+        let c = Config {
+            genres: vec!["Drum & \"Bass\"".into()],
+            ignore: vec![Ignore {
+                folder: Some("Größe/02\u{f022}15".into()),
+                ..Ignore::default()
+            }],
+            ..Config::default()
+        };
+        c.save(&file).unwrap();
+        assert_eq!(Config::load(&file).unwrap(), c);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+}

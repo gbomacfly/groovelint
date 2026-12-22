@@ -5,15 +5,19 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-# not on crates.io before the first usable release (v0.1)
+# distributed as Docker image and binaries; crates.io follows later
 publish = false
 
 [dependencies]
 anyhow.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "query", "tokio"] }
 clap = { workspace = true, features = ["env"] }
+form_urlencoded = "1"
 groovelint-core.workspace = true
+maud = "0.28"
 serde.workspace = true
 serde_json.workspace = true
+tokio = { version = "1", features = ["net", "rt-multi-thread", "signal", "time"] }
 
 # musl's own allocator serialises all threads
 [target.'cfg(target_env = "musl")'.dependencies]

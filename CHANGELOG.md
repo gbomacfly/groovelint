@@ -3,6 +3,22 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-23
+
+### Added
+- Web UI (`groovelint serve`): problems by rule, search, album pages with cover and all
+  tags, live scan progress, settings. Scans at the start and every 6 hours.
+- Docker image for amd64 and arm64: `ghcr.io/gbomacfly/groovelint`, with `compose.yaml`.
+- Configuration file `groovelint.toml`: switch rules off, required tags, limits, allowed
+  genres, and exceptions by folder, artist and rule. The web UI edits the same file.
+- New checks: `cover-small` (below 300 pixels), `genre-unknown` (if you set a list of
+  genres), `filename-hidden` (invisible characters in names, for example from a Mac).
+- `/api/report` returns the same JSON as `check --json`.
+
+### Changed
+- Invisible characters in names are shown as `<U+F022>` instead of vanishing.
+- The first scan after the update reads all files again, for the cover sizes.
+
 ## [0.1.2] - 2026-12-22
 
 Fewer false alarms, after a first run on a real collection with many single tracks.

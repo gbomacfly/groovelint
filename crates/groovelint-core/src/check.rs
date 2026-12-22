@@ -1,11 +1,41 @@
-//! The built-in checks of v0.1. Configurable rules follow with v0.2.
+//! The checks. What they expect comes from the [`Config`].
 
 use crate::album::{disc_folder, key, Album, Kind};
-use crate::db::File;
+use crate::config::Config;
+use crate::db::{Cover, File};
+use crate::text::{hidden_char, visible};
 use crate::Track;
 use serde::Serialize;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+
+/// All rules with a short explanation, in the order they are shown.
+pub const RULES: &[(&str, &str)] = &[
+    ("unreadable", "Damaged files whose tags cannot be read"),
+    (
+        "filename-hidden",
+        "Invisible or private characters in file or folder names",
+    ),
+    ("tag-missing", "Required tags that are empty"),
+    (
+        "tag-inconsistent",
+        "Different album titles or album artists within an album",
+    ),
+    ("whitespace", "Spaces at the start or end of tags"),
+    ("html-entity", "HTML code such as &amp; in tags"),
+    ("genre-unknown", "Genres that are not in your list"),
+    (
+        "disc-missing",
+        "Only some tracks of a set have a disc number",
+    ),
+    (
+        "track-missing",
+        "Gaps in the numbering or missing tracks at the end",
+    ),
+    ("track-duplicate", "The same track number twice"),
+    ("cover-missing", "No cover, neither as file nor embedded"),
+    ("cover-small", "The best cover is smaller than you want"),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Finding {
@@ -15,9 +45,10 @@ pub struct Finding {
     pub files: Vec<String>,
 }
 
-type Field = (&'static str, fn(&Track) -> Option<&str>);
+pub type Field = (&'static str, fn(&Track) -> Option<&str>);
 
-const REQUIRED: &[Field] = &[
+/// Tags that can be required, by their name in the configuration.
+pub const REQUIRED: &[Field] = &[
     ("title", |t| t.title.as_deref()),
     ("artist", |t| t.artist.as_deref()),
     ("album", |t| t.album.as_deref()),
@@ -39,30 +70,103 @@ const UNIFORM: &[Field] = &[
     ("album artist", |t| t.album_artist.as_deref()),
 ];
 
-/// Folders that hold a cover file.
-pub struct Covers(HashSet<PathBuf>);
+/// Best cover size by folder.
+pub struct Covers(HashMap<PathBuf, i64>);
 
 impl Covers {
-    pub fn new(files: &[PathBuf]) -> Self {
-        let parent = |f: &PathBuf| f.parent().unwrap_or(Path::new("")).to_path_buf();
-        Self(files.iter().map(parent).collect())
+    pub fn new(covers: &[Cover]) -> Self {
+        let mut best: HashMap<PathBuf, i64> = HashMap::new();
+        for c in covers {
+            let folder = c.path.parent().unwrap_or(Path::new("")).to_path_buf();
+            let pixels = best.entry(folder).or_default();
+            *pixels = (*pixels).max(c.pixels);
+        }
+        Self(best)
     }
 }
 
-pub fn check(album: &Album<'_>, covers: &Covers) -> Vec<Finding> {
+pub fn check(album: &Album<'_>, covers: &Covers, config: &Config) -> Vec<Finding> {
     let mut out = Vec::new();
     unreadable(album, &mut out);
-    if album.tracks().next().is_none() {
-        return out; // nothing else can be said
+    hidden_names(album, &mut out);
+    // if no file is readable, nothing else can be said
+    if album.tracks().next().is_some() {
+        missing_tags(album, config, &mut out);
+        dirty_text(album, &mut out);
+        genres(album, config, &mut out);
+        if album.kind != Kind::Loose {
+            inconsistent(album, &mut out);
+            track_numbers(album, config, &mut out);
+            cover(album, covers, config, &mut out);
+        }
     }
-    missing_tags(album, &mut out);
-    dirty_text(album, &mut out);
-    if album.kind != Kind::Loose {
-        inconsistent(album, &mut out);
-        track_numbers(album, &mut out);
-        cover(album, covers, &mut out);
-    }
+    out.retain(|f| config.wants(f.rule, album));
     out
+}
+
+fn hidden_names(album: &Album<'_>, out: &mut Vec<Finding>) {
+    let hint = |c: char| match c {
+        // how macOS and Samba store characters that Windows shares do not allow
+        '\u{f020}' => " (stands for a quotation mark)",
+        '\u{f021}' => " (stands for *)",
+        '\u{f022}' => " (stands for :, shown as / on a Mac)",
+        '\u{f023}' => " (stands for <)",
+        '\u{f024}' => " (stands for >)",
+        '\u{f025}' => " (stands for ?)",
+        '\u{f026}' => " (stands for a backslash)",
+        '\u{f027}' => " (stands for |)",
+        '\u{f028}' => " (stands for a space at the end)",
+        '\u{f029}' => " (stands for a dot at the end)",
+        _ => "",
+    };
+    let message = |what: &str, name: &str, c: char| {
+        format!(
+            "hidden character in {what} \"{}\"{}",
+            visible(name),
+            hint(c)
+        )
+    };
+    let folder = album.folder.to_string_lossy();
+    if let Some(c) = hidden_char(&folder) {
+        out.push(Finding {
+            rule: "filename-hidden",
+            message: message("folder", &folder, c),
+            files: Vec::new(),
+        });
+    }
+    for f in &album.files {
+        let file = f.path.strip_prefix(&album.folder).unwrap_or(&f.path);
+        let file = file.to_string_lossy();
+        if let Some(c) = hidden_char(&file) {
+            out.push(Finding {
+                rule: "filename-hidden",
+                message: message("file", &file, c),
+                files: vec![name(f)],
+            });
+        }
+    }
+}
+
+fn genres(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
+    if config.genres.is_empty() {
+        return;
+    }
+    let mut unknown: BTreeMap<&str, Vec<String>> = BTreeMap::new();
+    for (f, t) in album.tracks() {
+        let genre = t.genre.as_deref().filter(|g| !g.trim().is_empty());
+        if let Some(g) = genre.filter(|g| !config.genres.iter().any(|k| k == g)) {
+            unknown.entry(g).or_default().push(name(f));
+        }
+    }
+    for (genre, files) in unknown {
+        let similar = config.genres.iter().find(|k| key(k) == key(genre));
+        let hint = similar.map_or(String::new(), |k| format!(", did you mean {k:?}?"));
+        out.push(Finding {
+            rule: "genre-unknown",
+            message: format!("genre {genre:?} is not in your list{hint}"),
+            files,
+        });
+    }
 }
 
 fn name(f: &File) -> String {
@@ -83,7 +187,7 @@ fn unreadable(album: &Album<'_>, out: &mut Vec<Finding>) {
 
 /// Fields missing on the same files are reported together: a file without any
 /// tags is one problem, not seven.
-fn missing_tags(album: &Album<'_>, out: &mut Vec<Finding>) {
+fn missing_tags(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
     let total = album.tracks().count();
     let loose = album.kind == Kind::Loose;
     let artists: BTreeSet<String> = album
@@ -92,9 +196,12 @@ fn missing_tags(album: &Album<'_>, out: &mut Vec<Finding>) {
         .collect();
     let mut groups: Vec<(Vec<String>, Vec<&str>)> = Vec::new();
     for (field, get) in REQUIRED {
+        if !config.required_tags.iter().any(|t| t == field) {
+            continue;
+        }
         let needed = match *field {
             // players fall back to the artist, which only works if there is just one
-            "album artist" => !loose && artists.len() > 1,
+            "album artist" => !loose && (config.always_album_artist || artists.len() > 1),
             // the order of a single track is no question
             "track number" => !loose && total > 1,
             _ => true,
@@ -194,7 +301,7 @@ fn number(text: Option<&str>) -> Option<u32> {
     text?.split('/').next()?.trim().parse().ok()
 }
 
-fn track_numbers(album: &Album<'_>, out: &mut Vec<Finding>) {
+fn track_numbers(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
     #[derive(Default)]
     struct Disc {
         tracks: BTreeMap<u32, Vec<String>>,
@@ -292,7 +399,8 @@ fn track_numbers(album: &Album<'_>, out: &mut Vec<Finding>) {
         }
     }
     // single tracks picked from an album are a choice, not a gap
-    if complete && present > 1 && present * 2 >= expected {
+    let enough = present * 100 >= expected * usize::from(config.min_album_percent);
+    if complete && present > 1 && enough {
         out.append(&mut gaps);
     }
 }
@@ -316,19 +424,38 @@ fn ranges(numbers: &[u32]) -> String {
     parts.iter().map(text).collect::<Vec<_>>().join(", ")
 }
 
-fn cover(album: &Album<'_>, covers: &Covers, out: &mut Vec<Finding>) {
-    let embedded = album.tracks().any(|(_, t)| t.embedded_pictures > 0);
-    let in_folder = covers.0.contains(&album.folder)
-        || album
-            .files
-            .iter()
-            .any(|f| f.path.parent().is_some_and(|p| covers.0.contains(p)));
-    if !embedded && !in_folder {
+fn cover(album: &Album<'_>, covers: &Covers, config: &Config, out: &mut Vec<Finding>) {
+    let folders = album.files.iter().filter_map(|f| f.path.parent());
+    let file = folders
+        .chain([album.folder.as_path()])
+        .filter_map(|p| covers.0.get(p))
+        .max();
+    let embedded = album
+        .tracks()
+        .filter(|(_, t)| t.embedded_pictures > 0)
+        .map(|(_, t)| t.embedded_pixels)
+        .max();
+    let mut finding = |rule, message| {
         out.push(Finding {
-            rule: "cover-missing",
-            message: "no cover, neither as file nor embedded".to_owned(),
+            rule,
+            message,
             files: Vec::new(),
         });
+    };
+    match file.copied().max(embedded) {
+        None => finding(
+            "cover-missing",
+            "no cover, neither as file nor embedded".to_owned(),
+        ),
+        // 0: the size could not be determined
+        Some(best) if best > 0 && best < i64::from(config.min_cover_pixels) => finding(
+            "cover-small",
+            format!(
+                "the best cover has only {best} pixels, wanted are {}",
+                config.min_cover_pixels
+            ),
+        ),
+        Some(_) => {}
     }
 }
 
@@ -359,7 +486,7 @@ mod tests {
     fn findings(files: &[File]) -> Vec<String> {
         let albums = group(files);
         assert_eq!(albums.len(), 1);
-        check(&albums[0], &Covers::new(&[]))
+        check(&albums[0], &Covers::new(&[]), &Config::default())
             .into_iter()
             .map(|f| format!("{}: {}", f.rule, f.message))
             .collect()
@@ -378,6 +505,44 @@ mod tests {
             findings(&f),
             ["track-missing: 4 of 8 tracks missing: 3-4, 7-8"]
         );
+    }
+
+    #[test]
+    fn hidden_characters_in_names() {
+        let mut f = track(1, 1, None);
+        f.path = "Top 02\u{f022}2015/95. Song.mp3".into();
+        assert_eq!(
+            findings(&[f]),
+            [
+                "filename-hidden: hidden character in folder \"Top 02<U+F022>2015\" \
+              (stands for :, shown as / on a Mac)"
+            ]
+        );
+    }
+
+    #[test]
+    fn config_changes_the_result() {
+        let mut f: Vec<File> = [1, 8].map(|n| track(1, n, None)).into();
+        for file in &mut f {
+            let t = file.track.as_mut().unwrap();
+            t.album_artist = None;
+            t.genre = Some("hip-hop".into());
+            t.embedded_pixels = 400;
+        }
+        assert!(findings(&f).is_empty());
+        let config = Config {
+            always_album_artist: true,
+            min_album_percent: 0,
+            min_cover_pixels: 500,
+            genres: vec!["Hip Hop".into()],
+            disabled: vec!["cover-small".into()],
+            ..Config::default()
+        };
+        let albums = group(&f);
+        let found = check(&albums[0], &Covers::new(&[]), &config);
+        let rules: Vec<_> = found.iter().map(|f| f.rule).collect();
+        assert_eq!(rules, ["tag-missing", "genre-unknown", "track-missing"]);
+        assert!(found[1].message.ends_with("did you mean \"Hip Hop\"?"));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use crate::db::{Db, Error, Library, Result};
-use crate::read_track;
 use crate::walk::{walk, Entry, WalkError};
+use crate::{cover_size, read_track};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -82,7 +82,8 @@ pub fn scan(
         .filter(|p| !present.contains(p) && !unlisted(p))
         .collect();
     db.remove_files(library.id, &removed)?;
-    db.sync_covers(library.id, &found.covers, unlisted)?;
+    let pixels = |p: &Path| cover_size(&root.join(p));
+    db.sync_covers(library.id, &found.covers, pixels, unlisted)?;
 
     Ok(Summary {
         files: found.audio.len(),

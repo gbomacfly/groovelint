@@ -59,7 +59,7 @@ pub struct WalkError {
 #[derive(Debug, Default)]
 pub struct Walk {
     pub audio: Vec<Entry>,
-    pub covers: Vec<PathBuf>,
+    pub covers: Vec<Entry>,
     pub errors: Vec<WalkError>,
 }
 
@@ -84,27 +84,30 @@ pub fn walk(root: &Path) -> Walk {
         if !entry.file_type().is_file() {
             continue;
         }
-        if is_audio(entry.path()) {
-            match entry.metadata() {
-                Ok(m) => out.audio.push(Entry {
-                    path: relative(entry.path()),
-                    stamp: Stamp {
-                        size: m.size() as i64,
-                        mtime_ns: nanos(m.mtime(), m.mtime_nsec()),
-                        ctime_ns: nanos(m.ctime(), m.ctime_nsec()),
-                    },
-                }),
-                Err(e) => out.errors.push(WalkError {
-                    path: Some(relative(entry.path())),
-                    message: e.to_string(),
-                }),
-            }
+        let list = if is_audio(entry.path()) {
+            &mut out.audio
         } else if is_cover(entry.path()) {
-            out.covers.push(relative(entry.path()));
+            &mut out.covers
+        } else {
+            continue;
+        };
+        match entry.metadata() {
+            Ok(m) => list.push(Entry {
+                path: relative(entry.path()),
+                stamp: Stamp {
+                    size: m.size() as i64,
+                    mtime_ns: nanos(m.mtime(), m.mtime_nsec()),
+                    ctime_ns: nanos(m.ctime(), m.ctime_nsec()),
+                },
+            }),
+            Err(e) => out.errors.push(WalkError {
+                path: Some(relative(entry.path())),
+                message: e.to_string(),
+            }),
         }
     }
     out.audio.sort_by(|a, b| a.path.cmp(&b.path));
-    out.covers.sort();
+    out.covers.sort_by(|a, b| a.path.cmp(&b.path));
     out
 }
 

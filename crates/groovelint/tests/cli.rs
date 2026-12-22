@@ -47,10 +47,9 @@ impl Env {
 fn snapshot(root: &Path) -> BTreeMap<std::path::PathBuf, Vec<u8>> {
     let found = groovelint_core::walk(root);
     assert!(found.errors.is_empty());
-    let audio = found.audio.into_iter().map(|e| e.path);
-    audio
-        .chain(found.covers)
-        .map(|p| (p.clone(), fs::read(root.join(p)).unwrap()))
+    let files = found.audio.into_iter().chain(found.covers);
+    files
+        .map(|e| (e.path.clone(), fs::read(root.join(e.path)).unwrap()))
         .collect()
 }
 
@@ -79,8 +78,7 @@ fn check_finds_exactly_the_known_defects() {
     for a in &m.albums {
         let got = found.remove(a.path.as_str()).unwrap_or_default();
         let (rule, text) = match a.defect {
-            // the size of covers is checked from v0.2 on
-            None | Some(Defect::CoverTooSmall) => {
+            None => {
                 assert!(got.is_empty(), "{}: {got:?}", a.path);
                 continue;
             }
@@ -89,6 +87,7 @@ fn check_finds_exactly_the_known_defects() {
                 assert!(got.is_empty(), "{}: {got:?}", a.path);
                 continue;
             }
+            Some(Defect::CoverTooSmall) => ("cover-small", "120"),
             Some(Defect::CoverMissing) => ("cover-missing", ""),
             Some(Defect::AlbumArtistMissing) => ("tag-missing", "album artist"),
             Some(Defect::DateMissing) => ("tag-missing", "date"),
@@ -194,4 +193,24 @@ fn errors_exit_with_2() {
     for args in [&["check"][..], &["scan", "/does/not/exist"], &["bogus"]] {
         assert_eq!(env.run(args).status.code(), Some(2), "{args:?}");
     }
+}
+
+#[test]
+fn configuration_file() {
+    let env = Env::new();
+    env.library(600, 100);
+    let music = env.music();
+    let music = music.to_str().unwrap();
+    let (_, all) = env.json(&["check", "--json", music]);
+    assert!(all["summary"]["by_rule"]["cover-small"].as_u64() > Some(0));
+
+    let file = env.dir.path().join("groovelint.toml");
+    fs::write(&file, "disabled = ['cover-small']").unwrap();
+    let (_, some) = env.json(&["check", "--json", "--no-scan"]);
+    assert_eq!(some["summary"]["by_rule"]["cover-small"].as_u64(), None);
+
+    fs::write(&file, "disabled = ['cover-smal']").unwrap();
+    let o = env.run(&["check", "--no-scan"]);
+    assert_eq!(o.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("cover-smal"));
 }

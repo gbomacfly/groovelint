@@ -19,6 +19,8 @@ pub struct Track {
     pub disc_number: Option<String>,
     pub mb_release_id: Option<String>,
     pub embedded_pictures: i64,
+    /// Shorter side of the largest embedded picture in pixels, 0 if unknown.
+    pub embedded_pixels: i64,
     pub duration_ms: i64,
 }
 
@@ -53,5 +55,35 @@ fn read(path: &Path) -> Result<Track, Box<dyn std::error::Error + Send + Sync>> 
     track.disc_number = get(ItemKey::DiscNumber);
     track.mb_release_id = get(ItemKey::MusicBrainzReleaseId);
     track.embedded_pictures = tag.pictures().len() as i64;
+    track.embedded_pixels = tag
+        .pictures()
+        .iter()
+        .filter_map(|p| shorter_side(imagesize::blob_size(p.data())))
+        .max()
+        .unwrap_or(0);
     Ok(track)
+}
+
+fn shorter_side(size: imagesize::ImageResult<imagesize::ImageSize>) -> Option<i64> {
+    size.ok().map(|s| s.width.min(s.height) as i64)
+}
+
+/// Shorter side of an image file in pixels; reads the header only.
+pub fn cover_size(path: &Path) -> i64 {
+    shorter_side(imagesize::size(path)).unwrap_or(0)
+}
+
+/// The first embedded picture.
+pub fn embedded_cover(path: &Path) -> Option<Vec<u8>> {
+    let read = || {
+        let file = Probe::open(path)
+            .ok()?
+            .guess_file_type()
+            .ok()?
+            .read()
+            .ok()?;
+        let tag = file.primary_tag().or_else(|| file.first_tag())?;
+        Some(tag.pictures().first()?.data().to_vec())
+    };
+    std::panic::catch_unwind(read).ok().flatten()
 }

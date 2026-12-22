@@ -11,8 +11,8 @@ preview. Self-hosted, written in Rust, built for speed. The idea comes from
 code with it.
 
 > [!NOTE]
-> **Early version, strictly read-only.** v0.1 is a command line tool that finds problems.
-> The web UI, Docker image and configurable rules come with v0.2, fixes with v0.4. Plan:
+> **Strictly read-only.** groovelint finds problems, it does not change your music.
+> Editing comes with v0.3, sorting files with v0.4, matching with v0.5. Plan:
 > [Roadmap (German)](docs/ROADMAP.de.md).
 
 > [!WARNING]
@@ -20,16 +20,30 @@ code with it.
 > (Claude, Anthropic). **No human has reviewed the code line by line.** Use at your own
 > risk, see [LICENSE](LICENSE).
 
-## Usage
+## Installation
 
-Linux and macOS, binaries under
-[Releases](https://github.com/gbomacfly/groovelint/releases), or from source:
+**Docker Compose** (amd64 and arm64):
 
 ```sh
-cargo install --git https://github.com/gbomacfly/groovelint groovelint
+mkdir -p groovelint/config && cd groovelint
+curl -fsSLO https://raw.githubusercontent.com/gbomacfly/groovelint/main/compose.yaml
+vim compose.yaml          # set your music folder
+docker compose up -d
 ```
 
+Then open `http://<host>:3230`. The user in `compose.yaml` (1000:1000) must be able to
+write to `config` and to read the music, which is mounted read-only.
+
+> [!IMPORTANT]
+> There is no login. Only use it in your own network or behind a reverse proxy with one.
+
+**Binaries** for Linux and macOS: [Releases](https://github.com/gbomacfly/groovelint/releases).
+From source: `cargo install --git https://github.com/gbomacfly/groovelint groovelint`.
+
+## Usage
+
 ```sh
+groovelint serve /path/to/music          # web UI on http://127.0.0.1:3230
 groovelint check /path/to/music          # scan and list all problems
 groovelint check                         # again, reads only what has changed
 groovelint check --json > report.json
@@ -51,10 +65,35 @@ Exit codes: `0` no problems, `1` problems found, `2` error. The database is
 | `disc-missing` | only some tracks of a set have a disc number |
 | `track-missing` | gaps in the numbering, or fewer tracks than the tags say, if at least half of the album is there |
 | `track-duplicate` | the same track number twice |
+| `cover-small` | the best cover is smaller than 300 pixels |
+| `genre-unknown` | genres that are not in your list (off until you set one) |
+| `filename-hidden` | invisible characters in file or folder names |
 | `cover-missing` | neither a cover file (`cover`, `folder`, `front`, `album`) nor embedded art |
 
 An album is a folder; disc folders such as `CD 01` belong to the album above them.
 Single tracks without a common album count as loose tracks.
+
+## Configuration
+
+`groovelint.toml` next to the database (in the container: `/config`). Everything can also
+be set in the web UI. All entries are optional; these are the defaults, plus examples for
+exceptions:
+
+```toml
+disabled = []                     # rules to switch off, e.g. ["cover-small"]
+required_tags = ["title", "artist", "album", "album artist", "date", "genre", "track number"]
+always_album_artist = false       # true: even if all tracks have the same artist
+min_album_percent = 50            # track-missing only if this much of the album is there
+min_cover_pixels = 300
+genres = []                       # allowed genres, empty = all
+
+[[ignore]]                        # everything below this folder
+folder = "Techno/My Mixes"
+
+[[ignore]]                        # one rule for one artist
+artist = "The Hacker"
+rule = "cover-missing"
+```
 
 ## Development
 
