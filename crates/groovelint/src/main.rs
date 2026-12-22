@@ -253,6 +253,7 @@ struct AlbumReport {
     artist: Option<String>,
     title: Option<String>,
     kind: Kind,
+    files: usize,
     findings: Vec<Finding>,
 }
 
@@ -280,6 +281,7 @@ fn report(db: &Db, libraries: &[Library]) -> Result<Report> {
                 artist: album.artist,
                 title: album.title,
                 kind: album.kind,
+                files: album.files.len(),
                 findings,
             });
         }
@@ -290,11 +292,16 @@ fn report(db: &Db, libraries: &[Library]) -> Result<Report> {
 fn print_report(out: &mut impl Write, r: &Report) -> Result<()> {
     for a in &r.albums {
         let path = Path::new(&a.library).join(&a.folder);
-        writeln!(out, "{}", clean(&path.to_string_lossy()))?;
+        let note = if a.kind == Kind::Loose {
+            "  (loose tracks)"
+        } else {
+            ""
+        };
+        writeln!(out, "{}{note}", clean(&path.to_string_lossy()))?;
         for f in &a.findings {
             writeln!(out, "  {:<17} {}", f.rule, clean(&f.message))?;
-            // a problem of single files is useless without their names
-            if (1..=3).contains(&f.files.len()) {
+            // names only where they help to find something in the folder
+            if f.files.len() < a.files && f.files.len() <= 5 {
                 for file in &f.files {
                     let short = Path::new(file).strip_prefix(&a.folder);
                     let short = short.unwrap_or(Path::new(file)).to_string_lossy();

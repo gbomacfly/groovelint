@@ -266,7 +266,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",
@@ -280,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint-core"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "lofty",
  "rayon",
@@ -292,7 +292,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint-testlib"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "clap",

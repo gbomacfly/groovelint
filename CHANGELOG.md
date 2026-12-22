@@ -3,6 +3,24 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.2] - 2026-12-22
+
+Fewer false alarms, after a first run on a real collection with many single tracks.
+
+### Changed
+- `track-missing` only if at least half of the album is there: single tracks picked from
+  a compilation are no longer reported.
+- Missing album artist only if the tracks have different artists; missing track number
+  only if there is more than one track.
+- Single tracks without a common album are grouped as "loose tracks" and are not checked
+  like an album.
+- Missing tags are combined into one line, and file names are only listed where they help.
+
+### Added
+- `disc-missing`: some tracks of a set have no disc number. Replaces the misleading
+  gaps and duplicates that follow from it.
+- `check --json`: `files` per album, and the kind `loose`.
+
 ## [0.1.1] - 2026-12-22
 
 ### Fixed

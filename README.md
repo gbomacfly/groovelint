@@ -44,15 +44,17 @@ Exit codes: `0` no problems, `1` problems found, `2` error. The database is
 | Check | Finds |
 |---|---|
 | `unreadable` | damaged files |
-| `tag-missing` | no title, artist, album, album artist, date, genre or track number |
+| `tag-missing` | no title, artist, album, date or genre; no album artist if there are several artists; no track number if there are several tracks |
 | `tag-inconsistent` | different album titles or album artists within an album |
 | `whitespace` | spaces at the start or end of tags |
 | `html-entity` | HTML code such as `&amp;` in tags |
-| `track-missing` | gaps in the numbering, or fewer tracks than the tags say |
+| `disc-missing` | only some tracks of a set have a disc number |
+| `track-missing` | gaps in the numbering, or fewer tracks than the tags say, if at least half of the album is there |
 | `track-duplicate` | the same track number twice |
 | `cover-missing` | neither a cover file (`cover`, `folder`, `front`, `album`) nor embedded art |
 
 An album is a folder; disc folders such as `CD 01` belong to the album above them.
+Single tracks without a common album count as loose tracks.
 
 ## Development
 

@@ -44,15 +44,17 @@ Exit-Codes: `0` keine Probleme, `1` Probleme gefunden, `2` Fehler. Die Datenbank
 | Prüfung | Findet |
 |---|---|
 | `unreadable` | beschädigte Dateien |
-| `tag-missing` | kein Titel, Künstler, Album, Album-Künstler, Datum, Genre oder keine Tracknummer |
+| `tag-missing` | kein Titel, Künstler, Album, Datum oder Genre; kein Album-Künstler bei mehreren Künstlern; keine Tracknummer bei mehreren Tracks |
 | `tag-inconsistent` | verschiedene Albumtitel oder Album-Künstler innerhalb eines Albums |
 | `whitespace` | Leerzeichen am Anfang oder Ende von Tags |
 | `html-entity` | HTML-Code wie `&amp;` in Tags |
-| `track-missing` | Lücken in der Nummerierung oder weniger Tracks als in den Tags angegeben |
+| `disc-missing` | nur ein Teil der Tracks hat eine Disc-Nummer |
+| `track-missing` | Lücken in der Nummerierung oder weniger Tracks als in den Tags angegeben, wenn mindestens das halbe Album da ist |
 | `track-duplicate` | dieselbe Tracknummer doppelt |
 | `cover-missing` | weder Cover-Datei (`cover`, `folder`, `front`, `album`) noch eingebettetes Bild |
 
 Ein Album ist ein Ordner; Disc-Ordner wie `CD 01` gehören zum Album darüber.
+Einzelne Tracks ohne gemeinsames Album zählen als lose Tracks.
 
 ## Entwicklung
 

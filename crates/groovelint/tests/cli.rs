@@ -1,4 +1,4 @@
-use groovelint_testlib::generate::{generate, Defect, Manifest, Options};
+use groovelint_testlib::generate::{generate, Defect, Kind, Manifest, Options};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -81,6 +81,11 @@ fn check_finds_exactly_the_known_defects() {
         let (rule, text) = match a.defect {
             // the size of covers is checked from v0.2 on
             None | Some(Defect::CoverTooSmall) => {
+                assert!(got.is_empty(), "{}: {got:?}", a.path);
+                continue;
+            }
+            // the artist is a good enough album artist unless there are several
+            Some(Defect::AlbumArtistMissing) if a.kind != Kind::Compilation => {
                 assert!(got.is_empty(), "{}: {got:?}", a.path);
                 continue;
             }

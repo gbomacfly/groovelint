@@ -14,6 +14,9 @@ use std::path::{Path, PathBuf};
 /// count as mistakes and not as separate albums.
 const DOMINANT_PERCENT: usize = 75;
 
+/// In a folder with several albums, smaller groups count as loose tracks.
+const SMALLEST_ALBUM: usize = 3;
+
 const DISC_WORDS: &[&str] = &[
     "cd",
     "disc",
@@ -33,6 +36,8 @@ const DISC_WORDS: &[&str] = &[
 pub enum Kind {
     Album,
     Compilation,
+    /// Single tracks in a folder without a common album.
+    Loose,
 }
 
 #[derive(Debug)]
@@ -90,7 +95,7 @@ fn album_folder(file: &Path) -> &Path {
 
 /// Spelling variants of a title compare equal: case, spaces, punctuation.
 /// Titles made of nothing else (like "!!!") are kept as they are.
-fn key(title: &str) -> String {
+pub(crate) fn key(title: &str) -> String {
     let k: String = title
         .chars()
         .filter(|c| c.is_alphanumeric())
@@ -124,9 +129,23 @@ pub fn group(files: &[File]) -> Vec<Album<'_>> {
         if largest * 100 >= titled * DOMINANT_PERCENT {
             albums.push(build(folder, files));
         } else {
-            albums.extend(titles.into_values().map(|f| build(folder, f)));
-            if !untitled.is_empty() {
-                albums.push(build(folder, untitled));
+            let mut loose = untitled;
+            for group in titles.into_values() {
+                if group.len() >= SMALLEST_ALBUM {
+                    albums.push(build(folder, group));
+                } else {
+                    loose.extend(group);
+                }
+            }
+            if !loose.is_empty() {
+                loose.sort_by(|a, b| a.path.cmp(&b.path));
+                albums.push(Album {
+                    folder: folder.to_path_buf(),
+                    title: None,
+                    artist: None,
+                    kind: Kind::Loose,
+                    files: loose,
+                });
             }
         }
     }
@@ -149,12 +168,15 @@ fn build<'a>(folder: &Path, files: Vec<&'a File>) -> Album<'a> {
     };
     Album {
         folder: folder.to_path_buf(),
-        title,
-        kind: if compilation {
+        // readable, but not one album title
+        kind: if title.is_none() && !tracks.is_empty() {
+            Kind::Loose
+        } else if compilation {
             Kind::Compilation
         } else {
             Kind::Album
         },
+        title,
         artist: album_artist.or(if compilation { None } else { artist }),
         files,
     }
@@ -231,7 +253,8 @@ mod tests {
         let loose: Vec<File> = (0..4)
             .map(|i| file(&format!("Mix/{i}.mp3"), Some(&format!("Album {i}")), "A"))
             .collect();
-        assert_eq!(group(&loose).len(), 4);
+        let a = group(&loose);
+        assert_eq!((a.len(), a[0].kind), (1, Kind::Loose));
 
         let mut typo: Vec<File> = (0..9)
             .map(|i| file(&format!("X/{i}.mp3"), Some("Right"), "A"))
@@ -241,6 +264,18 @@ mod tests {
         let a = group(&typo);
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].title.as_deref(), Some("Right"));
+    }
+
+    #[test]
+    fn real_albums_in_a_mixed_folder_stay_albums() {
+        let mut f: Vec<File> = (0..5)
+            .map(|i| file(&format!("Mix/a{i}.mp3"), Some("Whole"), "A"))
+            .collect();
+        f.extend((0..4).map(|i| file(&format!("Mix/b{i}.mp3"), Some(&format!("S {i}")), "A")));
+        let a = group(&f);
+        assert_eq!(a.len(), 2);
+        assert_eq!((a[0].kind, a[0].files.len()), (Kind::Album, 5));
+        assert_eq!((a[1].kind, a[1].files.len()), (Kind::Loose, 4));
     }
 
     #[test]
@@ -257,7 +292,7 @@ mod tests {
         let f = [file("X/1.mp3", None, "A"), file("X/2.mp3", None, "A")];
         let a = group(&f);
         assert_eq!((a.len(), a[0].files.len()), (1, 2));
-        assert_eq!(a[0].title, None);
+        assert_eq!((&a[0].title, a[0].kind), (&None, Kind::Loose));
     }
 
     #[test]

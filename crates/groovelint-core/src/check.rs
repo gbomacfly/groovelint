@@ -1,6 +1,6 @@
 //! The built-in checks of v0.1. Configurable rules follow with v0.2.
 
-use crate::album::{disc_folder, Album};
+use crate::album::{disc_folder, key, Album, Kind};
 use crate::db::File;
 use crate::Track;
 use serde::Serialize;
@@ -56,10 +56,12 @@ pub fn check(album: &Album<'_>, covers: &Covers) -> Vec<Finding> {
         return out; // nothing else can be said
     }
     missing_tags(album, &mut out);
-    inconsistent(album, &mut out);
     dirty_text(album, &mut out);
-    track_numbers(album, &mut out);
-    cover(album, covers, &mut out);
+    if album.kind != Kind::Loose {
+        inconsistent(album, &mut out);
+        track_numbers(album, &mut out);
+        cover(album, covers, &mut out);
+    }
     out
 }
 
@@ -79,21 +81,50 @@ fn unreadable(album: &Album<'_>, out: &mut Vec<Finding>) {
     }
 }
 
+/// Fields missing on the same files are reported together: a file without any
+/// tags is one problem, not seven.
 fn missing_tags(album: &Album<'_>, out: &mut Vec<Finding>) {
     let total = album.tracks().count();
+    let loose = album.kind == Kind::Loose;
+    let artists: BTreeSet<String> = album
+        .tracks()
+        .filter_map(|(_, t)| t.artist.as_deref().map(key))
+        .collect();
+    let mut groups: Vec<(Vec<String>, Vec<&str>)> = Vec::new();
     for (field, get) in REQUIRED {
+        let needed = match *field {
+            // players fall back to the artist, which only works if there is just one
+            "album artist" => !loose && artists.len() > 1,
+            // the order of a single track is no question
+            "track number" => !loose && total > 1,
+            _ => true,
+        };
+        if !needed {
+            continue;
+        }
         let files: Vec<String> = album
             .tracks()
             .filter(|(_, t)| get(t).is_none_or(|v| v.trim().is_empty()))
             .map(|(f, _)| name(f))
             .collect();
-        if !files.is_empty() {
-            out.push(Finding {
-                rule: "tag-missing",
-                message: format!("no {field} on {} of {total} tracks", files.len()),
-                files,
-            });
+        if files.is_empty() {
+            continue;
         }
+        match groups.iter_mut().find(|(f, _)| *f == files) {
+            Some((_, fields)) => fields.push(field),
+            None => groups.push((files, vec![field])),
+        }
+    }
+    for (files, fields) in groups {
+        out.push(Finding {
+            rule: "tag-missing",
+            message: format!(
+                "no {} on {} of {total} tracks",
+                fields.join(", "),
+                files.len()
+            ),
+            files,
+        });
     }
 }
 
@@ -170,19 +201,18 @@ fn track_numbers(album: &Album<'_>, out: &mut Vec<Finding>) {
         totals: BTreeSet<Option<u32>>,
     }
     let mut discs: BTreeMap<u32, Disc> = BTreeMap::new();
+    let mut without_disc = Vec::new();
     let mut complete = album.files.iter().all(|f| f.track.is_ok());
     for (f, t) in album.tracks() {
         let folder = || {
             let dir = f.path.parent()?.file_name()?;
             disc_folder(&dir.to_string_lossy())
         };
-        let disc = discs
-            .entry(
-                number(t.disc_number.as_deref())
-                    .or_else(folder)
-                    .unwrap_or(1),
-            )
-            .or_default();
+        let disc_number = number(t.disc_number.as_deref()).or_else(folder);
+        if disc_number.is_none() {
+            without_disc.push(name(f));
+        }
+        let disc = discs.entry(disc_number.unwrap_or(1)).or_default();
         disc.totals.insert(number(t.track_total.as_deref()));
         match number(t.track_number.as_deref()) {
             Some(n) => disc.tracks.entry(n).or_default().push(name(f)),
@@ -191,7 +221,24 @@ fn track_numbers(album: &Album<'_>, out: &mut Vec<Finding>) {
         }
     }
 
+    // Nobody knows which disc these belong to, so gaps and duplicates would only
+    // be consequences of this one mistake.
+    if !without_disc.is_empty() && discs.keys().any(|d| *d > 1) {
+        out.push(Finding {
+            rule: "disc-missing",
+            message: format!(
+                "no disc number on {} of {} tracks, the others have one",
+                without_disc.len(),
+                album.tracks().count()
+            ),
+            files: without_disc,
+        });
+        return;
+    }
+
     let several = discs.len() > 1;
+    let mut gaps = Vec::new();
+    let (mut present, mut expected) = (0, 0);
     let mut previous_last = 0;
     for (disc_number, disc) in &discs {
         let place = if several {
@@ -222,14 +269,17 @@ fn track_numbers(album: &Album<'_>, out: &mut Vec<Finding>) {
             _ => 0,
         };
         let end = last.max(total);
-        if !complete || last > 999 {
+        if last > 999 {
+            complete = false;
             continue;
         }
         let missing: Vec<u32> = (start..=end)
             .filter(|n| !disc.tracks.contains_key(n))
             .collect();
+        present += disc.tracks.len();
+        expected += disc.tracks.len() + missing.len();
         if !missing.is_empty() {
-            out.push(Finding {
+            gaps.push(Finding {
                 rule: "track-missing",
                 message: format!(
                     "{} of {} tracks missing{place}: {}",
@@ -240,6 +290,10 @@ fn track_numbers(album: &Album<'_>, out: &mut Vec<Finding>) {
                 files: Vec::new(),
             });
         }
+    }
+    // single tracks picked from an album are a choice, not a gap
+    if complete && present > 1 && present * 2 >= expected {
+        out.append(&mut gaps);
     }
 }
 
@@ -319,10 +373,60 @@ mod tests {
 
     #[test]
     fn gaps_and_missing_end() {
-        let f: Vec<File> = [1, 2, 5].map(|n| track(1, n, Some(8))).into();
+        let f: Vec<File> = [1, 2, 5, 6].map(|n| track(1, n, Some(8))).into();
         assert_eq!(
             findings(&f),
-            ["track-missing: 5 of 8 tracks missing: 3-4, 6-8"]
+            ["track-missing: 4 of 8 tracks missing: 3-4, 7-8"]
+        );
+    }
+
+    #[test]
+    fn picked_tracks_are_no_gap() {
+        assert!(findings(&[track(1, 8, Some(12))]).is_empty());
+        assert!(findings(&[track(1, 1, Some(2))]).is_empty());
+        let f: Vec<File> = [4, 9].map(|n| track(1, n, None)).into();
+        assert!(findings(&f).is_empty());
+    }
+
+    #[test]
+    fn missing_disc_number_is_one_finding() {
+        // disc 2 lacks its number on tracks 5 and 6
+        let mut f: Vec<File> = (1..=6).map(|n| track(1, n, None)).collect();
+        f.extend((1..=6).map(|n| track(2, n, None)));
+        for file in &mut f[10..] {
+            file.track.as_mut().unwrap().disc_number = None;
+        }
+        assert_eq!(
+            findings(&f),
+            ["disc-missing: no disc number on 2 of 12 tracks, the others have one"]
+        );
+    }
+
+    #[test]
+    fn album_artist_is_needed_for_several_artists_only() {
+        let mut f: Vec<File> = (1..=3).map(|n| track(1, n, None)).collect();
+        for file in &mut f {
+            file.track.as_mut().unwrap().album_artist = None;
+        }
+        assert!(findings(&f).is_empty());
+        f[2].track.as_mut().unwrap().artist = Some("B".into());
+        assert_eq!(
+            findings(&f),
+            ["tag-missing: no album artist on 3 of 3 tracks"]
+        );
+    }
+
+    #[test]
+    fn untagged_files_are_one_finding() {
+        let f: Vec<File> = (1..=3)
+            .map(|n| File {
+                path: format!("X/{n}.mp3").into(),
+                track: Ok(Track::default()),
+            })
+            .collect();
+        assert_eq!(
+            findings(&f),
+            ["tag-missing: no title, artist, album, date, genre on 3 of 3 tracks"]
         );
     }
 
