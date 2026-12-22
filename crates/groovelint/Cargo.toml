@@ -15,6 +15,10 @@ groovelint-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 
+# musl's own allocator serialises all threads
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = { version = "0.1", default-features = false }
+
 [dev-dependencies]
 groovelint-testlib = { path = "../testlib" }
 tempfile = "3"

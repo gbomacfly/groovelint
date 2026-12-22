@@ -11,6 +11,11 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+// The allocator of musl makes parallel scans several times slower.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 /// A linter for your music library. Never writes to your music folders.
 ///
 /// Exit codes: 0 = fine, 1 = `check` found problems, 2 = error.

@@ -3,6 +3,12 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-22
+
+### Fixed
+- The static Linux binaries scanned about five times slower than a normal build, because
+  the memory allocator of musl blocks parallel threads. They now use mimalloc.
+
 ## [0.1.0] - 2026-12-22
 
 First usable version: command line only, strictly read-only.

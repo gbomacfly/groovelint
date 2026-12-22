@@ -14,6 +14,17 @@ for target in ${TARGETS//,/ }; do
     cp "target/$target/release/groovelint" README.md README.de.md CHANGELOG.md LICENSE "$dist"
     # smoke test; an Intel binary need not run on an Apple Silicon runner
     if [[ $target != x86_64-apple-darwin ]]; then "$dist/groovelint" --version; fi
+    # speed of the packed binary: static builds have been far slower before
+    if [[ $target == *-linux-musl ]]; then
+        if [[ ! -d target/bench-lib ]]; then
+            cargo run -q --release --locked -p groovelint-testlib -- generate target/bench-lib --tracks 50000
+        fi
+        for run in 1 2; do
+            rm -f target/bench.db*
+            echo "first scan, run $run:"
+            time "$dist/groovelint" --db target/bench.db scan target/bench-lib
+        done
+    fi
     file=groovelint-v$version-$target.tar.gz
     tar czf "$file" -C "$dist" .
     shasum -a 256 "$file" >"$file.sha256"
