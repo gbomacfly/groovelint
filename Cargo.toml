@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = ["crates/groovelint", "crates/groovelint-core", "crates/testlib"]
+default-members = ["crates/groovelint"]
+
+[workspace.package]
+version = "0.0.1"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/gbomacfly/groovelint"
+
+[workspace.dependencies]
+groovelint-core = { path = "crates/groovelint-core" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+lofty = "0.26"
+rayon = "1.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "3"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

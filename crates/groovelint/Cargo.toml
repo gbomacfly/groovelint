@@ -1,0 +1,12 @@
+[package]
+name = "groovelint"
+description = "A linter for your music library: rules, checks and safe fixes"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+# not on crates.io before the first usable release (v0.1)
+publish = false
+
+[dependencies]
+clap.workspace = true

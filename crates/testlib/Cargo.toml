@@ -1,0 +1,21 @@
+[package]
+name = "groovelint-testlib"
+description = "Generates synthetic music libraries and measures raw tag reading speed"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+groovelint-core.workspace = true
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+lofty.workspace = true
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
