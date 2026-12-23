@@ -3,7 +3,8 @@
 use super::*;
 use groovelint_core::db::{Browse, Column, File, Group};
 use groovelint_core::edit::{Details, Field, Fields};
-use groovelint_core::journal::{Status, Values};
+use groovelint_core::journal::Status;
+use groovelint_core::steps::{current, plan, Step};
 
 /// Rows per page.
 pub const ROWS: usize = 500;
@@ -69,6 +70,8 @@ pub struct Panel {
     pub picture: bool,
     pub locked: bool,
     pub problem: Option<String>,
+    pub mp3: bool,
+    pub groups: Vec<String>,
 }
 
 pub enum Shown {
@@ -203,29 +206,18 @@ fn known(app: &App, names: &[String]) -> Result<Vec<(Library, File)>> {
     Ok(out)
 }
 
-/// The present values, from the scan if it knows all of these fields.
-fn current(
-    library: &Library,
-    file: &File,
-    fields: &[Field],
-) -> std::result::Result<Fields, String> {
-    match &file.track {
-        Ok(track) if fields.iter().all(|f| f.scanned()) => {
-            let values = |f: Field| -> Vec<String> {
-                let v = f.of(track).into_iter().flat_map(|v| v.split('\0'));
-                v.map(str::to_owned).collect()
-            };
-            Ok(fields.iter().map(|f| (*f, values(*f))).collect())
-        }
-        _ => edit::read(&library.path.join(&file.path), fields.iter().copied()),
-    }
-}
-
 fn panel(app: &App, names: &[String]) -> Result<Panel> {
     let files = known(app, names)?;
     let config = app.fresh_view()?;
     let mut panel = Panel {
         locked: files.iter().any(|(l, _)| !config.config.may_write(&l.path)),
+        mp3: files.iter().any(|(_, f)| edit::is_mp3(&f.path)),
+        groups: config
+            .config
+            .action_group
+            .iter()
+            .map(|g| g.name.clone())
+            .collect(),
         ..Panel::default()
     };
     let fields: Vec<Field> = match files.len() > READ_ALL {
@@ -238,7 +230,7 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
         let path = file.path.to_string_lossy();
         let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
         panel.files.push((format!("{}:{path}", library.id), name));
-        let values = match current(library, file, &fields) {
+        let values = match current(&library.path, file, &fields) {
             Ok(v) if edit::supported(&file.path) => v,
             Ok(v) => {
                 panel.problem = Some(format!("{path}: this file type cannot be changed yet"));
@@ -284,7 +276,7 @@ pub(super) async fn show(State(app): State<Arc<App>>, body: Bytes) -> Reply {
 }
 
 /// Values as typed: only the genre can be several.
-fn typed(field: Field, text: &str) -> Vec<String> {
+pub(super) fn typed(field: Field, text: &str) -> Vec<String> {
     let parts: Vec<&str> = match field {
         Field::Genre => text.split(';').collect(),
         _ => vec![text],
@@ -303,156 +295,48 @@ fn field_named(name: &str) -> Option<Field> {
     serde_json::from_value(name.into()).ok()
 }
 
-/// What to do with each file.
-enum Edit {
-    Set(Fields),
-    Copy {
-        from: Field,
-        to: Field,
-    },
-    Number {
-        start: usize,
-        per_folder: bool,
-        total: bool,
-    },
-    Names(Box<filename::Options>),
-}
-
-fn wanted(form: &[(String, String)]) -> std::result::Result<Edit, String> {
-    let get = |name: &str| field(form, name).unwrap_or_default();
-    Ok(match get("action") {
-        "copy" => match (field_named(get("from")), field_named(get("to"))) {
-            (Some(from), Some(to)) if from != to => Edit::Copy { from, to },
-            _ => return Err("Choose two different fields.".to_owned()),
-        },
-        "number" => Edit::Number {
-            start: get("start").parse().unwrap_or(1),
-            per_folder: field(form, "per_folder").is_some(),
-            total: field(form, "with_total").is_some(),
-        },
-        "names" => Edit::Names(Box::new(names(form)?)),
-        _ => {
-            let mut set = Fields::new();
-            for f in Field::ALL {
-                let name = name_of(f);
-                // unlike `field`, an empty text counts
-                let part = |kind: &str| {
-                    let name = format!("{kind}.{name}");
-                    let found = form.iter().find(|(n, _)| *n == name);
-                    found.map(|(_, v)| v.as_str())
-                };
-                if part("x").is_some() {
-                    set.insert(f, Vec::new());
-                } else if let (Some(new), Some(old)) = (part("f"), part("o")) {
-                    // browsers turn line breaks into CR LF
-                    if new.replace("\r\n", "\n") != old.replace("\r\n", "\n") {
-                        set.insert(f, typed(f, new));
-                    }
-                }
-            }
-            if set.is_empty() {
-                return Err("Nothing has been changed.".to_owned());
-            }
-            Edit::Set(set)
-        }
-    })
-}
-
-fn names(form: &[(String, String)]) -> std::result::Result<filename::Options, String> {
-    let get = |name: &str| field(form, name).unwrap_or_default().trim();
-    let text = match get("custom") {
-        "" => get("pattern"),
-        custom => custom,
-    };
-    Ok(filename::Options {
-        pattern: match text {
-            "" => None,
-            text => Some(filename::Pattern::parse(text)?),
-        },
-        overwrite: true,
-        drop_brackets: field(form, "brackets").is_some(),
-    })
-}
-
-/// Plans for the files, and those left out with the reason.
-fn plans(files: &[(Library, File)], edit: &Edit) -> (Vec<Plan>, Vec<String>) {
-    let mut out = Vec::new();
-    let mut problems = Vec::new();
-    let folder = |f: &File| f.path.parent().map(Path::to_path_buf);
-    let mut counts: BTreeMap<Option<(i64, Option<PathBuf>)>, usize> = BTreeMap::new();
-    let key = |l: &Library, f: &File| match edit {
-        Edit::Number {
-            per_folder: true, ..
-        } => Some((l.id, folder(f))),
-        _ => None,
-    };
-    for (l, f) in files {
-        *counts.entry(key(l, f)).or_default() += 1;
+/// What the buttons of the form ask for, with a title.
+fn wanted(
+    app: &App,
+    form: &[(String, String)],
+) -> std::result::Result<(Vec<Step>, String), String> {
+    let action = field(form, "action").unwrap_or_default();
+    if action == "group" {
+        let name = field(form, "group").unwrap_or_default();
+        let config = &app.view().config;
+        let group = config.action_group.iter().find(|g| g.name == name);
+        let group = group.ok_or("Choose an action group.")?;
+        return Ok((group.steps.clone(), group.name.clone()));
     }
-    let mut next: BTreeMap<Option<(i64, Option<PathBuf>)>, usize> = BTreeMap::new();
-    for (l, f) in files {
-        let path = f.path.to_string_lossy();
-        if !edit::supported(&f.path) {
-            problems.push(format!("{path}: this file type cannot be changed yet"));
-            continue;
-        }
-        let mut read = Vec::new();
-        let mut after = match edit {
-            Edit::Set(set) => set.clone(),
-            Edit::Copy { from, to } => {
-                read.push(*from);
-                [(*to, Vec::new())].into()
-            }
-            Edit::Number { start, total, .. } => {
-                let key = key(l, f);
-                let n = next.entry(key.clone()).or_insert(*start);
-                let mut after: Fields = [(Field::TrackNumber, vec![n.to_string()])].into();
-                *n += 1;
-                if *total {
-                    let last = start + counts[&key] - 1;
-                    after.insert(Field::TrackTotal, vec![last.to_string()]);
-                }
-                after
-            }
-            Edit::Names(options) => match filename::read(&f.path, options) {
-                Some(found) => found,
-                None => {
-                    problems.push(format!("{path}: the name does not fit the pattern"));
-                    continue;
-                }
-            },
-        };
-        read.extend(after.keys());
-        let before = match current(l, f, &read) {
-            Ok(b) => b,
-            Err(e) => {
-                problems.push(format!("{path}: {e}"));
-                continue;
-            }
-        };
-        if let Edit::Copy { from, to } = edit {
-            // an empty source would only destroy something
-            if before[from].is_empty() {
-                continue;
-            }
-            after.insert(*to, before[from].clone());
-        }
-        after.retain(|field, new| before[field] != *new);
-        if after.is_empty() {
-            continue;
-        }
-        let before: Fields = before
-            .into_iter()
-            .filter(|(field, _)| after.contains_key(field))
-            .collect();
-        out.push(Plan {
-            library: l.path.clone(),
-            path: f.path.clone(),
-            before: Values::Tags(before),
-            after: Values::Tags(after),
-        });
+    if !matches!(action, "save" | "preview" | "") {
+        let step = groups::step(form)?;
+        let title = step.describe();
+        return Ok((vec![step], title));
     }
-    (out, problems)
+    let mut steps = Vec::new();
+    let mut names = Vec::new();
+    for f in Field::ALL {
+        let name = name_of(f);
+        // unlike `field`, an empty text counts
+        let part = |kind: &str| {
+            let name = format!("{kind}.{name}");
+            let found = form.iter().find(|(n, _)| *n == name);
+            found.map(|(_, v)| v.as_str())
+        };
+        // browsers turn line breaks into CR LF
+        let plain = |t: &str| t.replace("\r\n", "\n");
+        let values = match (part("x"), part("f"), part("o")) {
+            (Some(_), ..) => Vec::new(),
+            (None, Some(new), Some(old)) if plain(new) != plain(old) => typed(f, new),
+            _ => continue,
+        };
+        steps.push(Step::Set { field: f, values });
+        names.push(f.name());
+    }
+    if steps.is_empty() {
+        return Err("Nothing has been changed.".to_owned());
+    }
+    Ok((steps, format!("Edit {}", names.join(", "))))
 }
 
 pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Reply {
@@ -483,8 +367,8 @@ fn store(app: &App, form: &[(String, String)]) -> Result<std::result::Result<(i6
             "Files are still being changed. Try again in a moment.".to_owned()
         ));
     }
-    let edit = match wanted(form) {
-        Ok(e) => e,
+    let (steps, title) = match wanted(app, form) {
+        Ok(w) => w,
         Err(e) => return Ok(Err(e)),
     };
     let names = chosen_files(form);
@@ -499,35 +383,41 @@ fn store(app: &App, form: &[(String, String)]) -> Result<std::result::Result<(i6
             l.path.to_string_lossy()
         )));
     }
-    let (plans, problems) = plans(&files, &edit);
-    if plans.is_empty() {
-        let text = problems.first().cloned();
-        return Ok(Err(
-            text.unwrap_or_else(|| "Nothing has to be changed.".to_owned())
-        ));
-    }
-    let what = match &edit {
-        Edit::Set(set) => {
-            let names: Vec<&str> = set.keys().map(|f| f.name()).collect();
-            format!("Edit {}", names.join(", "))
-        }
-        Edit::Copy { from, to } => format!("Copy {} to {}", from.name(), to.name()),
-        Edit::Number { .. } => "Number tracks".to_owned(),
-        Edit::Names(_) => "Tags from file names".to_owned(),
+    let list: Vec<(&Path, &File)> = files.iter().map(|(l, f)| (l.path.as_path(), f)).collect();
+    let (plans, left_out) = match plan(&list, &steps) {
+        Ok(p) => p,
+        Err(e) => return Ok(Err(e)),
     };
-    let mut title = match plans.as_slice() {
-        [one] => format!("{what}: {}", one.path.to_string_lossy()),
-        _ => what,
+    let run = match store_plans(app, title, &plans, &left_out)? {
+        Ok(run) => run,
+        Err(e) => return Ok(Err(e)),
     };
-    if !problems.is_empty() {
-        title += &format!(" ({} files left out)", problems.len());
-    }
-    let run = lock(&app.db).add_run(&title, now(), &[], &plans)?;
     let apply = field(form, "action") == Some("save");
     if apply {
         app.request(Task::Apply(run));
     }
     Ok(Ok((run, apply)))
+}
+
+/// Creates the preview, or says why there is none.
+pub(super) fn store_plans(
+    app: &App,
+    mut title: String,
+    plans: &[Plan],
+    left_out: &[String],
+) -> Result<std::result::Result<i64, String>> {
+    if plans.is_empty() {
+        let text = left_out.first().cloned();
+        let text = text.unwrap_or_else(|| "Nothing has to be changed.".to_owned());
+        return Ok(Err(text));
+    }
+    if let [one] = plans {
+        title += &format!(": {}", one.path.to_string_lossy());
+    }
+    if !left_out.is_empty() {
+        title += &format!(" ({} files left out)", left_out.len());
+    }
+    Ok(Ok(lock(&app.db).add_run(&title, now(), &[], plans)?))
 }
 
 #[derive(Deserialize)]
@@ -621,6 +511,22 @@ fn best(all: BTreeMap<String, usize>, text: &str) -> Vec<String> {
         .collect()
 }
 
+fn name_options(form: &[(String, String)]) -> std::result::Result<filename::Options, String> {
+    let get = |name: &str| field(form, name).unwrap_or_default().trim();
+    let text = match get("custom") {
+        "" => get("pattern"),
+        own => own,
+    };
+    Ok(filename::Options {
+        pattern: match text {
+            "" => None,
+            text => Some(filename::Pattern::parse(text)?),
+        },
+        overwrite: true,
+        drop_brackets: field(form, "brackets").is_some(),
+    })
+}
+
 /// Reads the names of one file, to fill in the form.
 pub(super) async fn from_name(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let form = fields(&body);
@@ -629,7 +535,7 @@ pub(super) async fn from_name(State(app): State<Arc<App>>, body: Bytes) -> Reply
         let Some((_, file)) = files.first() else {
             return Ok(serde_json::json!({ "error": "This file is unknown." }));
         };
-        let options = match names(&form) {
+        let options = match name_options(&form) {
             Ok(o) => o,
             Err(e) => return Ok(serde_json::json!({ "error": e })),
         };

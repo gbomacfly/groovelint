@@ -8,6 +8,7 @@
 //! 3. Files that cannot be handled safely are refused with a reason.
 
 mod field;
+pub mod id3v1;
 mod id3v2;
 mod picture;
 mod tail;
@@ -51,8 +52,11 @@ pub fn read(path: &Path, fields: impl Iterator<Item = Field>) -> Result<Fields> 
         let tag = file.primary_tag().or_else(|| file.first_tag());
         let values = |f: Field| {
             let of = |key: &ItemKey| -> Vec<String> {
-                let values = tag.into_iter().flat_map(|t| t.get_strings(*key));
-                let values = values.filter(|v| !v.is_empty());
+                let items = tag.into_iter().flat_map(|t| t.get_items(*key));
+                // comments with a description belong to other programs
+                let items = items.filter(|i| f != Field::Comment || i.description().is_empty());
+                let values = items.filter_map(|i| i.value().text());
+                let values = values.filter(|v| crate::track::says_something(f, v));
                 values.map(str::to_owned).collect()
             };
             let mut all = f.keys().iter().map(of);
@@ -100,11 +104,16 @@ pub fn details(path: &Path) -> Result<Details> {
         let mut others = Vec::new();
         let tag = file.primary_tag().or_else(|| file.first_tag());
         for item in tag.into_iter().flat_map(|t| t.items()) {
-            if known.contains(&item.key()) {
+            let about = item.description();
+            if known.contains(&item.key()) && (item.key() != ItemKey::Comment || about.is_empty()) {
                 continue;
             }
             if let Some(text) = item.value().text() {
-                others.push((format!("{:?}", item.key()), text.to_owned()));
+                let name = match about {
+                    "" => format!("{:?}", item.key()),
+                    about => format!("{:?} ({about})", item.key()),
+                };
+                others.push((name, text.to_owned()));
             }
         }
         if format(path) == Some(Format::Mp3) {
@@ -197,6 +206,8 @@ pub fn front(path: &Path, image: &[u8]) -> Result<Raw> {
 struct Wanted<'a> {
     fields: &'a Fields,
     pictures: Option<&'a Pictures>,
+    /// The ID3v1 tag, or that there is to be none.
+    id3v1: Option<Option<&'a [u8]>>,
 }
 
 /// Sets these fields and nothing else. `change` only serves to name the temporary
@@ -206,8 +217,32 @@ pub fn write(path: &Path, change: i64, fields: &Fields) -> Result<()> {
     let wanted = Wanted {
         fields,
         pictures: None,
+        id3v1: None,
     };
     replace(path, change, |temp| build(path, temp, format, wanted))
+}
+
+/// Sets fields of ID3v2 and replaces the whole ID3v1 tag, in MP3 files.
+pub fn write_id3(path: &Path, change: i64, fields: &Fields, id3v1: Option<&[u8]>) -> Result<()> {
+    if !is_mp3(path) {
+        return Err("only MP3 files have ID3v1 tags".to_owned());
+    }
+    let wanted = Wanted {
+        fields,
+        pictures: None,
+        id3v1: Some(id3v1),
+    };
+    replace(path, change, |temp| build(path, temp, Format::Mp3, wanted))
+}
+
+pub fn is_mp3(path: &Path) -> bool {
+    format(path) == Some(Format::Mp3)
+}
+
+/// The ID3v1 tag of an MP3 file.
+pub fn read_id3v1(path: &Path) -> Result<Option<Vec<u8>>> {
+    let mut file = context("reading the file", File::open(path))?;
+    Ok(read_mp3(&mut file)?.tail.id3v1().map(<[u8]>::to_vec))
 }
 
 /// Replaces all embedded pictures and nothing else.
@@ -216,6 +251,7 @@ pub fn write_pictures(path: &Path, change: i64, pictures: &Pictures) -> Result<(
     let wanted = Wanted {
         fields: &Fields::new(),
         pictures: Some(pictures),
+        id3v1: None,
     };
     replace(path, change, |temp| build(path, temp, format, wanted))
 }
@@ -451,7 +487,22 @@ fn mp3(old: &mut File, new: &mut File, track: &Track, wanted: Wanted<'_>) -> Res
             Some(v) => v.split('\0').map(str::to_owned).collect(),
             None => Vec::new(),
         };
-        tail.set(*field, &old_values, &fields[field]);
+        // otherwise the caller decides what ID3v1 says
+        if wanted.id3v1.is_none() {
+            tail.set(*field, &old_values, &fields[field]);
+        }
+    }
+    let mut old_tail = old_tail;
+    if let Some(tag) = wanted.id3v1 {
+        // the APE tag still follows
+        for (field, values) in fields {
+            let old = field
+                .of(track)
+                .map(|v| v.split('\0').map(str::to_owned).collect());
+            tail.set(*field, &old.unwrap_or_else(Vec::new), values);
+        }
+        tail.set_id3v1(tag);
+        old_tail.set_id3v1(tag);
     }
     if let Some(p) = wanted.pictures {
         ids.push(PICTURE);
@@ -586,7 +637,9 @@ fn set_ogg_pictures(
 }
 
 fn change(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<()> {
-    let Wanted { fields, pictures } = wanted;
+    let Wanted {
+        fields, pictures, ..
+    } = wanted;
     let options = WriteOptions::default();
     let set = |c: &mut VorbisComments| {
         for (field, values) in fields {
@@ -722,7 +775,9 @@ fn mp4_idents(field: Field) -> Vec<AtomIdent<'static>> {
 
 /// Everything in the file that must not change, as comparable pieces.
 fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<Vec<u8>>> {
-    let Wanted { fields, pictures } = wanted;
+    let Wanted {
+        fields, pictures, ..
+    } = wanted;
     let keep_pictures = pictures.is_none();
     let comments = |c: &VorbisComments| -> Vec<Vec<u8>> {
         let items = c

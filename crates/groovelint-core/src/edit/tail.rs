@@ -67,6 +67,14 @@ impl Tail {
         self.id3v1.is_some()
     }
 
+    pub fn id3v1(&self) -> Option<&[u8]> {
+        self.id3v1.as_deref()
+    }
+
+    pub fn set_id3v1(&mut self, tag: Option<&[u8]>) {
+        self.id3v1 = tag.map(<[u8]>::to_vec);
+    }
+
     /// The comment of the ID3v1 tag.
     pub fn comment(&self) -> Option<String> {
         let t = self.id3v1.as_ref()?;
@@ -149,7 +157,7 @@ fn is_key(item: &Item, field: Field) -> bool {
     keys.any(|k| item.key.eq_ignore_ascii_case(k.as_bytes()))
 }
 
-fn id3v1_range(field: Field) -> Option<std::ops::Range<usize>> {
+pub(super) fn id3v1_range(field: Field) -> Option<std::ops::Range<usize>> {
     Some(match field {
         Field::Title => 3..33,
         Field::Artist => 33..63,
@@ -162,7 +170,7 @@ fn id3v1_range(field: Field) -> Option<std::ops::Range<usize>> {
     })
 }
 
-fn id3v1_value(field: Field, values: &[String]) -> Vec<u8> {
+pub(super) fn id3v1_value(field: Field, values: &[String]) -> Vec<u8> {
     let first = values.first().map_or("", String::as_str);
     match field {
         Field::TrackNumber => vec![first.parse().unwrap_or(0)],
@@ -172,9 +180,8 @@ fn id3v1_value(field: Field, values: &[String]) -> Vec<u8> {
             vec![number.map_or(0xff, |n| n as u8)] // 255: none
         }
         _ => {
-            let bytes = first.chars().map(|c| u8::try_from(c).unwrap_or(b'?'));
             let length = id3v1_range(field).map_or(30, |r| r.len());
-            let mut out: Vec<u8> = bytes.take(length).collect();
+            let mut out = super::id3v1::latin(first);
             out.resize(length, 0);
             out
         }

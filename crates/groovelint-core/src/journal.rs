@@ -96,6 +96,11 @@ pub enum Values {
         #[serde(default)]
         area: Option<usize>,
     },
+    /// Fields of ID3v2 and the whole ID3v1 tag, as hexadecimal digits.
+    Id3 {
+        tags: Fields,
+        id3v1: Option<String>,
+    },
     /// A cover file; `None`: it does not exist.
     File {
         file: Option<Hash>,
@@ -128,6 +133,11 @@ impl Values {
     pub fn read(&self, path: &Path) -> std::result::Result<(Self, Vec<Raw>), String> {
         Ok(match self {
             Self::Tags(f) => (Self::Tags(edit::read(path, f.keys().copied())?), Vec::new()),
+            Self::Id3 { tags, .. } => {
+                let found = edit::read(path, tags.keys().copied())?;
+                let v1 = edit::read_id3v1(path)?;
+                (edit::id3v1::values(found, v1.as_deref()), Vec::new())
+            }
             Self::Embedded { .. } => {
                 let found = edit::read_pictures(path)?;
                 let mut values = Self::embedded(&found.raw);
@@ -150,6 +160,13 @@ impl Values {
         };
         Ok(match self {
             Self::Tags(f) => edit::write(path, change, f),
+            Self::Id3 { tags, id3v1 } => {
+                let damaged = || Error::Message("damaged ID3v1 tag in the journal".to_owned());
+                let tag = id3v1
+                    .as_deref()
+                    .map(|t| edit::id3v1::from_hex(t).ok_or_else(damaged));
+                edit::write_id3(path, change, tags, tag.transpose()?.as_deref())
+            }
             Self::Embedded { pictures, area } => {
                 let raw = pictures.iter().map(picture).collect::<Result<_>>()?;
                 edit::write_pictures(path, change, &Pictures { raw, area: *area })
@@ -345,6 +362,21 @@ impl Db {
         Ok(())
     }
 
+    /// Puts other values in place of the planned ones, right before a change.
+    pub fn set_plan(&self, change: i64, before: &Values, after: &Values) -> Result<()> {
+        self.conn.execute(
+            "UPDATE change SET before = ?2, after = ?3 WHERE id = ?1",
+            params![change, encode(before)?, encode(after)?],
+        )?;
+        Ok(())
+    }
+
+    /// How many changes could still be undone.
+    pub fn undoable(&self) -> Result<i64> {
+        let sql = "SELECT count(*) FROM change WHERE status = 'done'";
+        Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
+    }
+
     /// Newest first.
     pub fn runs(&self) -> Result<Vec<Run>> {
         let mut q = self
@@ -506,6 +538,8 @@ mod tests {
             },
             Values::file(None),
             Values::file(Some(b"x")),
+            edit::id3v1::values(Fields::new(), None),
+            edit::id3v1::values([(Field::Title, vec![])].into(), Some(&[1; 128])),
         ] {
             assert_eq!(decode(&encode(&v).unwrap()).unwrap(), v);
         }

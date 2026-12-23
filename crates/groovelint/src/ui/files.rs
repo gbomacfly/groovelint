@@ -300,13 +300,6 @@ pub fn panel(p: &Panel) -> Html {
         return html! { p .empty { "Select files to see and edit their tags." } };
     }
     let one = p.files.len() == 1;
-    let select = |name: &str, chosen: Field| {
-        html! {
-            select name=(name) aria-label=(name) {
-                @for f in Field::ALL { option value=(self::name(&f)) selected[f == chosen] { (f.name()) } }
-            }
-        }
-    };
     html! {
         form #tags method="post" action="/files/change" autocomplete="off" {
             @for (id, _) in &p.files { input type="hidden" name="file" value=(id); }
@@ -348,29 +341,20 @@ pub fn panel(p: &Panel) -> Html {
                 button .primary name="action" value="save" disabled[p.locked] { "Save" }
                 button name="action" value="preview" disabled[p.locked] { "Preview" }
             }
-            details {
-                summary { "From the file name" }
-                select name="pattern" aria-label="Pattern" {
-                    option value="" { "Automatic" }
-                    @for s in SUGGESTIONS { option value=(s) { (s) } }
-                }
-                input type="text" name="custom" placeholder="or your own pattern" aria-label="Your own pattern";
-                label .check { input type="checkbox" name="brackets" value="1"; span { "Remove [brackets] at the end" } }
-                button name="action" value="names" data-fill[one] disabled[p.locked] { @if one { "Fill in" } @else { "Preview" } }
-            }
-            @if !one {
+            @if !p.groups.is_empty() {
                 details {
-                    summary { "Number the tracks" }
-                    label { "In the order of the list, starting with " input type="number" name="start" value="1" min="0" max="9999"; }
-                    label .check { input type="checkbox" name="per_folder" value="1" checked; span { "Start again in every folder" } }
-                    label .check { input type="checkbox" name="with_total" value="1" checked; span { "Also set the track total" } }
-                    button name="action" value="number" disabled[p.locked] { "Preview" }
+                    summary { "Action group" }
+                    select name="group" aria-label="Action group" { @for g in &p.groups { option value=(g) { (visible(g)) } } }
+                    button name="action" value="group" disabled[p.locked] { "Preview" }
                 }
             }
-            details {
-                summary { "Copy a field" }
-                (select("from", Field::Artist)) " to " (select("to", Field::AlbumArtist))
-                button name="action" value="copy" disabled[p.locked] { "Preview" }
+            @for (kind, title, inputs) in tools::all(!one).into_iter().filter(|(k, ..)| *k != "id3v1" || p.mp3) {
+                details {
+                    summary { (title) }
+                    (inputs)
+                    @let fill = one && kind == "names";
+                    button name="action" value=(kind) data-fill[fill] disabled[p.locked] { @if fill { "Fill in" } @else { "Preview" } }
+                }
             }
             @if let Some(d) = p.details.as_ref().filter(|d| !d.others.is_empty()) {
                 details {

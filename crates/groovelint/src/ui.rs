@@ -4,6 +4,8 @@ pub mod access;
 pub mod backups;
 pub mod covers;
 pub mod files;
+pub mod groups;
+pub mod tools;
 
 use crate::report::AlbumReport;
 use crate::server::{App, Filter, ScanState, View};
@@ -11,6 +13,7 @@ use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
 use groovelint_core::config::Ignore;
 use groovelint_core::db::Library;
+use groovelint_core::edit::id3v1::{self, Sync};
 use groovelint_core::edit::Fields;
 use groovelint_core::filename::SUGGESTIONS;
 use groovelint_core::journal::{Change, Hash, Run, Status, Values};
@@ -40,6 +43,7 @@ fn folder_url(library: i64, folder: &str) -> String {
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/tag/");
+const GUIDE: &str = "https://github.com/gbomacfly/groovelint/blob/";
 
 fn page(title: &str, content: Html) -> Html {
     html! {
@@ -121,8 +125,10 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                 a href="/genres" { "Genres" }
                 a href="/filenames" { "File names" }
                 a href="/covers" { "Covers" }
+                a href="/groups" { "Actions" }
                 a href="/changes" { "Changes" }
                 a href="/settings" { "Settings" }
+                a href={ (GUIDE) "v" (VERSION) "/docs/GUIDE.md" } rel="noreferrer" { "Help" }
             }
         }
         @if let Some(e) = &view.config_error {
@@ -205,6 +211,9 @@ pub fn index(app: &App, view: &View, filter: &Filter) -> Html {
                     input type="search" name="q" value=(filter.q) placeholder="Album, artist or folder"
                         aria-label="Search";
                     button { "Search" }
+                }
+                @if matches!(filter.rule.as_str(), "whitespace" | "html-entity") && !hits.is_empty() {
+                    div .notice .row { span { "groovelint can clean this up everywhere at once, with a preview." } (fix_button("", &filter.rule)) }
                 }
                 @if hits.is_empty() && totals.findings > 0 { p { "Nothing matches this filter." } }
                 ul .albums {
@@ -341,6 +350,7 @@ pub fn folder(
                                 @for f in findings {
                                     li {
                                         span { (finding(f)) }
+                                        (fix_button(folder, f.rule))
                                         @if can_ignore {
                                             (ignore_button(&Ignore {
                                                 rule: Some(f.rule.to_owned()),
@@ -427,7 +437,7 @@ pub fn settings(app: &App, view: &View) -> Html {
             main .narrow {
                 (settings_links("/settings"))
                 h1 { "Settings" }
-                form method="post" action="/settings" {
+                form .cards method="post" action="/settings" {
                     fieldset {
                         legend { "Rules" }
                         @for (rule, about) in RULES {
@@ -488,6 +498,21 @@ pub fn settings(app: &App, view: &View) -> Html {
                             label .check {
                                 input type="checkbox" name="writable" value=(path) checked[c.may_write(&lib.path)];
                                 span { "groovelint may change files in " (visible(&path)) }
+                            }
+                        }
+                    }
+                    fieldset {
+                        legend { "ID3v1 in MP3 files" }
+                        p .muted {
+                            "What happens to the old tag at the end of the file whenever groovelint changes an MP3. "
+                            "To treat files without another change, use “ID3v1 and ID3v2” in the file browser or an action group."
+                        }
+                        @for s in Sync::ALL {
+                            label .check {
+                                input type="radio" name="id3v1" value=(tools::sync_name(s)) checked[c.id3v1 == s];
+                                span {
+                                    @if s == Sync::Off { "Only follow where it said the same before" } @else { (s.describe()) }
+                                }
                             }
                         }
                     }
@@ -704,6 +729,26 @@ pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBu
     )
 }
 
+pub fn bytes(n: u64) -> String {
+    match n {
+        0..=1_048_575 => format!("{} KB", n.div_ceil(1024)),
+        1_048_576..=1_073_741_823 => format!("{:.1} MB", n as f64 / 1_048_576.0),
+        _ => format!("{:.2} GB", n as f64 / 1_073_741_824.0),
+    }
+}
+
+/// For problems that need no decision.
+fn fix_button(folder: &str, rule: &str) -> Html {
+    html! {
+        @if matches!(rule, "whitespace" | "html-entity") {
+            form method="post" action="/fix" {
+                input type="hidden" name="folder" value=(folder);
+                button { "Fix" }
+            }
+        }
+    }
+}
+
 fn ago(created: i64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let minutes = (now.map_or(0, |d| d.as_secs() as i64) - created).max(0) / 60;
@@ -891,6 +936,9 @@ fn difference(run: i64, before: &Values, after: &Values) -> Html {
     };
     match (before, after) {
         (Values::Tags(before), Values::Tags(after)) => fields(before, after),
+        (Values::Id3 { tags: a, id3v1: x }, Values::Id3 { tags: b, id3v1: y }) => {
+            html! { (fields(a, b)) @if x != y { (id3v1_change(x.as_deref(), y.as_deref())) } }
+        }
         (Values::Embedded { pictures: old, .. }, Values::Embedded { pictures: new, .. }) => {
             pictures("embedded", old, new)
         }
@@ -898,6 +946,22 @@ fn difference(run: i64, before: &Values, after: &Values) -> Html {
             pictures("file", old.as_slice(), new.as_slice())
         }
         _ => html! {},
+    }
+}
+
+fn id3v1_change(before: Option<&str>, after: Option<&str>) -> Html {
+    let read = |t: Option<&str>| {
+        let tag = t.and_then(id3v1::from_hex);
+        tag.map(|t| id3v1::parse(&t)).unwrap_or_default()
+    };
+    let (old, mut new) = (read(before), read(after));
+    if after.is_none() {
+        return html! { div { span .muted { "ID3v1: " } em { "removed" } } };
+    }
+    new.retain(|f, v| old.get(f).map_or(!v.is_empty(), |o| o != v));
+    html! {
+        @if before.is_none() { div { span .muted { "ID3v1: " } "new" } }
+        div .indent { (fields(&old, &new)) }
     }
 }
 

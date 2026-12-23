@@ -1,0 +1,221 @@
+//! Action groups, and steps from forms.
+
+use super::files::store_plans;
+use super::*;
+use groovelint_core::db::File;
+use groovelint_core::edit::{id3v1::Sync, Field};
+use groovelint_core::steps::{plan, Case, Group, Step};
+
+/// Files of one preview.
+const MAX_FILES: usize = 20_000;
+
+type Answer<T> = std::result::Result<T, String>;
+
+/// The inputs of each step have their own beginning, as the file browser has all of
+/// them in one form.
+pub(super) fn step(form: &[(String, String)]) -> Answer<Step> {
+    // spaces can matter in searches
+    let raw = |name: &str| field(form, name).unwrap_or_default().to_owned();
+    let on = |name: &str| field(form, name).is_some();
+    let one = |name: &str| Field::by_name(&raw(name)).ok_or("Choose a field.");
+    // empty: the main fields
+    let some = |name: &str| Field::by_name(&raw(name)).into_iter().collect::<Vec<_>>();
+    let step = match raw("action").as_str() {
+        "replace" => Step::Replace {
+            fields: some("r.field"),
+            find: raw("r.find"),
+            with: raw("r.with"),
+            regex: on("r.regex"),
+            match_case: on("r.case"),
+            whole_words: on("r.words"),
+        },
+        "case" => Step::Case {
+            fields: some("c.field"),
+            to: match raw("c.to").as_str() {
+                "upper" => Case::Upper,
+                "lower" => Case::Lower,
+                "sentence" => Case::Sentence,
+                _ => Case::Title,
+            },
+        },
+        "clean" => Step::Clean {
+            fields: some("k.field"),
+        },
+        "copy" => Step::Copy {
+            from: one("from")?,
+            to: one("to")?,
+            only_empty: on("only_empty"),
+        },
+        "compose" => Step::Compose {
+            to: one("m.to")?,
+            pattern: raw("m.pattern"),
+        },
+        "set" => {
+            let field = one("s.field")?;
+            Step::Set {
+                field,
+                values: files::typed(field, &raw("s.value")),
+            }
+        }
+        "number" => Step::Number {
+            start: raw("start").parse().unwrap_or(1),
+            per_folder: on("per_folder"),
+            total: on("with_total"),
+        },
+        "names" => Step::Names {
+            pattern: match raw("custom").trim() {
+                "" => raw("pattern"),
+                own => own.to_owned(),
+            },
+            overwrite: on("overwrite"),
+            drop_brackets: on("brackets"),
+        },
+        "id3v1" => Step::Id3v1 {
+            sync: match raw("v1").as_str() {
+                "to_v1" => Sync::ToV1,
+                "to_v2" => Sync::ToV2,
+                "both" => Sync::Both,
+                "remove" => Sync::Remove,
+                _ => return Err("Choose a direction.".to_owned()),
+            },
+        },
+        _ => return Err("Choose what to do.".to_owned()),
+    };
+    step.check()?;
+    Ok(step)
+}
+
+pub(super) async fn page(State(app): State<Arc<App>>) -> Reply {
+    let page = blocking(move || Ok(ui::groups::page(&app, &*app.fresh_view()?)));
+    Ok(html(page.await?))
+}
+
+fn refuse(text: &str) -> Response {
+    let page = html(ui::message("This does not work", text));
+    (StatusCode::BAD_REQUEST, page).into_response()
+}
+
+/// Everything that changes the groups themselves.
+pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    let form = fields(&body);
+    let error = blocking(move || {
+        let mut problem = None;
+        app.change_config(|c| problem = edit_group(&mut c.action_group, &form).err())?;
+        Ok(problem)
+    });
+    Ok(match error.await {
+        Ok(None) => Redirect::to("/groups").into_response(),
+        Ok(Some(e)) => refuse(&e),
+        Err(e) => refuse(&format!("{:#}", e.0)),
+    })
+}
+
+fn edit_group(groups: &mut Vec<Group>, form: &[(String, String)]) -> Answer<()> {
+    let name = field(form, "group").unwrap_or_default().trim().to_owned();
+    let what = field(form, "what").unwrap_or_default();
+    if what == "create" {
+        if name.is_empty() || groups.iter().any(|g| g.name == name) {
+            return Err("The group needs a name that is not used yet.".to_owned());
+        }
+        groups.push(Group {
+            name,
+            steps: Vec::new(),
+        });
+        return Ok(());
+    }
+    let at = groups.iter().position(|g| g.name == name);
+    let at = at.ok_or("This group does not exist (any more).")?;
+    let steps = &mut groups[at].steps;
+    let index = field(form, "index").and_then(|i| i.parse::<usize>().ok());
+    let index = index.filter(|i| *i < steps.len());
+    match (what, index) {
+        ("delete", _) => {
+            groups.remove(at);
+        }
+        ("add", _) => steps.push(step(form)?),
+        ("drop", Some(i)) => {
+            steps.remove(i);
+        }
+        ("up", Some(i)) if i > 0 => steps.swap(i, i - 1),
+        _ => {}
+    }
+    Ok(())
+}
+
+/// All files in a folder of all music folders that may be changed.
+fn files_in(app: &App, folder: &str) -> Result<Vec<(Library, File)>> {
+    let view = app.fresh_view()?;
+    let db = lock(&app.db);
+    let mut out = Vec::new();
+    for lib in app
+        .libraries
+        .iter()
+        .filter(|l| view.config.may_write(&l.path))
+    {
+        let files = db.files_below(lib.id, Path::new(folder))?;
+        out.extend(files.into_iter().map(|f| (lib.clone(), f)));
+    }
+    Ok(out)
+}
+
+fn preview(app: &App, folder: &str, title: &str, steps: &[Step]) -> Result<Answer<i64>> {
+    let files = files_in(app, folder)?;
+    if files.is_empty() {
+        return Ok(Err(
+            "There are no files here that groovelint may change.".to_owned()
+        ));
+    }
+    if files.len() > MAX_FILES {
+        let n = files.len();
+        return Ok(Err(format!(
+            "{n} files are too many at once, choose a folder."
+        )));
+    }
+    let list: Vec<(&Path, &File)> = files.iter().map(|(l, f)| (l.path.as_path(), f)).collect();
+    let (plans, mut left_out) = match plan(&list, steps) {
+        Ok(p) => p,
+        Err(e) => return Ok(Err(e)),
+    };
+    // that WAV files are not supported is no news in a whole folder
+    left_out.retain(|m| !m.ends_with("cannot be changed yet"));
+    let mut title = title.to_owned();
+    if !folder.is_empty() {
+        title += &format!(" in {folder}");
+    }
+    store_plans(app, title, &plans, &left_out)
+}
+
+/// Runs a group on a folder or on everything.
+pub(super) async fn run(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    if let Some(r) = still_changing(&app) {
+        return Ok(r);
+    }
+    let form = fields(&body);
+    let answer = blocking(move || {
+        let name = field(&form, "group").unwrap_or_default();
+        let view = app.fresh_view()?;
+        let group = view.config.action_group.iter().find(|g| g.name == name);
+        match group {
+            None => Ok(Err("This group does not exist (any more).".to_owned())),
+            Some(g) => preview(&app, &folder_field(&form), &g.name, &g.steps),
+        }
+    });
+    Ok(match answer.await? {
+        Ok(run) => to_run(Some(run)),
+        Err(e) => refuse(&e),
+    })
+}
+
+/// One click for the problems that a machine can solve alone.
+pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    if let Some(r) = still_changing(&app) {
+        return Ok(r);
+    }
+    let folder = folder_field(&fields(&body));
+    let steps = [Step::Clean { fields: Vec::new() }];
+    let answer = blocking(move || preview(&app, &folder, "Clean up spaces and HTML codes", &steps));
+    Ok(match answer.await? {
+        Ok(run) => to_run(Some(run)),
+        Err(e) => refuse(&e),
+    })
+}

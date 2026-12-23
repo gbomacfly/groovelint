@@ -11,9 +11,9 @@ reparieren. Selbst gehostet, in Rust, auf Geschwindigkeit ausgelegt. Die Idee st
 keinen Code davon.
 
 > [!NOTE]
-> **Liest nur, bis du Änderungen erlaubst.** Bisher kann groovelint Genres zusammenführen,
-> Tags aus Dateinamen ergänzen und Cover ändern, mit Vorschau und Undo. Es folgen weiteres Bearbeiten, Sortieren (v0.4) und Abgleich im
-> Netz (v0.5). Plan: [Roadmap](docs/ROADMAP.de.md).
+> **Liest nur, bis du Änderungen erlaubst.** Bisher kann groovelint Tags bearbeiten,
+> Genres zusammenführen, Tags aus Dateinamen ergänzen und Cover ändern, mit Vorschau und Undo.
+> Es folgen Sortieren (v0.4) und Abgleich im Netz (v0.5). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 > [!WARNING]
 > **Komplett „vibe-gecoded“.** Code, Tests und dieses README stammen von einer KI
@@ -26,12 +26,12 @@ keinen Code davon.
 
 ```sh
 mkdir -p groovelint/config groovelint/backup && cd groovelint
-curl -fsSLO https://raw.githubusercontent.com/gbomacfly/groovelint/main/compose.yaml
-vim compose.yaml          # Musikordner eintragen
+curl -fsSLO https://raw.githubusercontent.com/gbomacfly/groovelint/main/docker-compose.yaml
+vim docker-compose.yaml   # Musikordner eintragen
 docker compose up -d
 ```
 
-Danach `http://<host>:3230` öffnen. Der Benutzer in `compose.yaml` (1000:1000) muss
+Danach `http://<host>:3230` öffnen. Der Benutzer in `docker-compose.yaml` (1000:1000) muss
 `config` und `backup` schreiben und die Musik lesen können. Die Musik ist nur lesend eingebunden.
 Wie groovelint Dateien ändern darf, steht unter [Dateien ändern](#dateien-ändern).
 
@@ -43,6 +43,8 @@ Wie groovelint Dateien ändern darf, steht unter [Dateien ändern](#dateien-änd
 Aus dem Quellcode: `cargo install --git https://github.com/gbomacfly/groovelint groovelint`.
 
 ## Benutzung
+
+Die Web-UI erklärt die **[Anleitung](docs/GUIDE.de.md)**. Auf der Kommandozeile:
 
 ```sh
 groovelint serve /pfad/zur/musik         # Web-UI auf http://127.0.0.1:3230
@@ -78,7 +80,7 @@ Einzelne Tracks ohne gemeinsames Album zählen als lose Tracks.
 
 ## Dateien ändern
 
-Standardmäßig aus. Zum Einschalten in `compose.yaml` das `:ro` beim Musikordner entfernen,
+Standardmäßig aus. Zum Einschalten in `docker-compose.yaml` das `:ro` beim Musikordner entfernen,
 sicherstellen, dass der Benutzer dort schreiben darf, und den Ordner unter *Settings →
 Changing files* anhaken. Für Ordner, deren Tags ein anderes Programm wie Lidarr verwaltet,
 bleibt es besser aus.
@@ -99,7 +101,12 @@ Ordner enthalten: `<genre>/<artist>/<album>/<track> - <title>`. `<skip>` steht f
 wegbleibt.
 
 **Files** ist ein Dateibrowser mit Tag-Editor: Dateien mit Maus oder Tastatur wählen, rechts
-die Tags ändern, mit einem Klick zurücknehmen.
+die Tags ändern, mit einem Klick zurücknehmen. Werkzeuge für viele Dateien: Suchen und Ersetzen,
+Groß- und Kleinschreibung, Aufräumen, Felder kopieren und zusammensetzen, Tracks nummerieren.
+
+**Actions** sind mehrere dieser Schritte unter einem Namen, mit einer Vorschau und einem Undo.
+
+**ID3v1 und ID3v2** lassen sich bei jeder Änderung oder von Hand abgleichen, in jede Richtung.
 
 **Covers** übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
 Bild, für die Bilddatei im Ordner und für die Tags. Alte Cover bleiben fürs Undo in der
@@ -107,7 +114,7 @@ Datenbank, sie wächst also mit jedem geänderten Cover.
 
 ## Backup
 
-Ist wie in `compose.yaml` ein Ordner als `/backup` eingebunden, sichert groovelint jede Nacht
+Ist wie in `docker-compose.yaml` ein Ordner als `/backup` eingebunden, sichert groovelint jede Nacht
 die Datenbank mit der ganzen Undo-Historie, alten Covern, Ausnahmen und Einstellungen. Behalten
 werden die letzten 7 Tage, 4 Wochen und 6 Monate. Zeit, Anzahl und Ziele stehen unter
 *Settings → Backup*.
@@ -150,6 +157,7 @@ min_cover_pixels = 300
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
+id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
 
 [backup]
 every = "day"                     # oder "week" (sonntags), "never"
@@ -162,6 +170,14 @@ remotes = []                      # Ziele von rclone, z. B. ["nas:backup/groovel
 
 [genre_map]                       # zusammengeführte Genres, füllt die Web-UI
 "Hip-Hop" = "Hip Hop"
+
+[[action_group]]                  # füllt die Seite Actions
+name = "Neue Musik aufräumen"
+steps = [
+  { do = "clean" },
+  { do = "replace", find = "ft.", with = "feat.", whole_words = true },
+  { do = "copy", from = "artist", to = "album_artist", only_empty = true },
+]
 
 [[ignore]]                        # alles unterhalb dieses Ordners
 folder = "Techno/Meine Mixe"
@@ -196,6 +212,16 @@ cargo run --release -p groovelint-testlib -- generate /tmp/lib --tracks 1000
 | `groovelint` | das Programm |
 | `groovelint-core` | Scanner, Datenbank, Alben, Prüfungen |
 | `testlib` | Testbibliotheken und Lese-Benchmark |
+
+Dateien mit kaputten und seltenen Tags gibt es in
+[jamp3-testfiles](https://github.com/ffalt/jamp3-testfiles) und
+[id3-test-files](https://github.com/miniBill/id3-test-files). Das hier ändert Kopien davon, nimmt alles
+zurück und vergleicht; abgelehnte Dateien sind in Ordnung, `WRONG` nicht:
+
+```sh
+git clone --depth 1 https://github.com/ffalt/jamp3-testfiles /tmp/corpus
+cargo run --release -p groovelint-core --example corpus -- /tmp/corpus "$(mktemp -d)"
+```
 
 Die Testdateien enthalten drei Sekunden Stille und sind damit viel kleiner als echte
 Musik. Damit gemessene Geschwindigkeiten sind eine Obergrenze.

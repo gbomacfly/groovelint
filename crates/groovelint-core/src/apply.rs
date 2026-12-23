@@ -1,7 +1,7 @@
 //! Carries out planned changes and takes them back.
 
 use crate::db::{Db, Error, Library, Result};
-use crate::edit;
+use crate::edit::{self, id3v1};
 use crate::journal::{Change, Status, Values};
 use crate::walk::{Entry, Stamp};
 use crate::{cover_size, read_track};
@@ -17,10 +17,16 @@ pub struct Outcome {
 pub fn apply(
     db: &mut Db,
     run: i64,
+    sync: id3v1::Sync,
     writable: impl Fn(&Path) -> bool,
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
-    let changes = db.changes_with(run, &[Status::Planned, Status::Failed])?;
+    let mut changes = db.changes_with(run, &[Status::Planned, Status::Failed])?;
+    if sync != id3v1::Sync::Off {
+        for c in &mut changes {
+            extend(db, c, sync)?;
+        }
+    }
     db.start_run(run)?;
     process(db, &changes, Direction::Apply, writable, progress)
 }
@@ -83,6 +89,32 @@ fn process(
     Ok(outcome)
 }
 
+/// Lets ID3v1 take part in a change of tags. If that fails, so will the change itself,
+/// which then says why.
+fn extend(db: &Db, c: &mut Change, sync: id3v1::Sync) -> Result<()> {
+    let Values::Tags(tags) = &c.plan.after else {
+        return Ok(());
+    };
+    let path = c.plan.library.join(&c.plan.path);
+    if !edit::is_mp3(&path) {
+        return Ok(());
+    }
+    // a file that has changed since the preview must be refused as always
+    let as_planned = c
+        .plan
+        .before
+        .read(&path)
+        .is_ok_and(|(v, _)| v.same(&c.plan.before));
+    if !as_planned {
+        return Ok(());
+    }
+    if let Ok(Some((before, after))) = id3v1::extend(&path, tags, sync) {
+        db.set_plan(c.id, &before, &after)?;
+        (c.plan.before, c.plan.after) = (before, after);
+    }
+    Ok(())
+}
+
 /// A change that could not be undone is still applied.
 fn refuse(db: &Db, c: &Change, direction: Direction, message: &str) -> Result<()> {
     let status = match direction {
@@ -114,7 +146,7 @@ fn one(db: &mut Db, library: &Library, c: &Change, direction: Direction) -> Resu
         // never overwrite what somebody has changed in the meantime
         if !current.same(from) {
             let message = match &current {
-                Values::Tags(_) => format!(
+                Values::Tags(_) | Values::Id3 { .. } => format!(
                     "the file has other values by now ({}), so nothing was changed",
                     describe(&current)
                 ),
@@ -148,7 +180,7 @@ fn one(db: &mut Db, library: &Library, c: &Change, direction: Direction) -> Resu
 }
 
 fn describe(values: &Values) -> String {
-    let Values::Tags(fields) = values else {
+    let (Values::Tags(fields) | Values::Id3 { tags: fields, .. }) = values else {
         return String::new();
     };
     let parts = fields

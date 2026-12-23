@@ -12,6 +12,8 @@ struct Server {
     child: Child,
     address: String,
     dir: tempfile::TempDir,
+    /// What it said until it was ready.
+    log: String,
 }
 
 impl Drop for Server {
@@ -48,8 +50,10 @@ impl Server {
             .spawn()
             .unwrap();
         let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+        let mut log = String::new();
         let address = loop {
             let line = lines.next().expect("server ended").unwrap();
+            log += &(line.clone() + "\n");
             if let Some((_, a)) = line.split_once("http://") {
                 break a.to_owned();
             }
@@ -60,6 +64,7 @@ impl Server {
             child,
             address,
             dir,
+            log,
         };
         server.wait_for_scan();
         server
@@ -1243,4 +1248,256 @@ fn albums_with_mp3(s: &Server) -> PathBuf {
         p.extension().is_some_and(|e| e == "mp3") && t.as_ref().is_ok_and(|t| t.title.is_some())
     });
     all.next().unwrap().0
+}
+
+/// Bytes of an MP3 file without ID3v1, and one with.
+fn with_and_without_id3v1(s: &Server) -> (PathBuf, Vec<u8>) {
+    let file = albums_with_mp3(s);
+    let data = fs::read(s.music().join(&file)).unwrap();
+    assert!(!data[data.len() - 128..].starts_with(b"TAG"));
+    (file, data)
+}
+
+#[test]
+fn id3v1_and_id3v2() {
+    let s = Server::start(300);
+    s.allow_changes();
+    let (file, original) = with_and_without_id3v1(&s);
+    let full = s.music().join(&file);
+    let id = format!("1:{}", file.to_str().unwrap());
+    let sync = |to: &str| {
+        let form = [("file", id.as_str()), ("action", "id3v1"), ("v1", to)];
+        change(&s, &form)
+    };
+    let apply = |run: &serde_json::Value| {
+        let url = format!("/changes/{}", run["run"]);
+        s.post(&url, "action=apply");
+        s.wait_until_idle();
+        let page = s.get(&url).body;
+        assert!(page.contains("1 files: 1 changed"), "{page}");
+        url
+    };
+    let v1 = || {
+        let tag = edit::read_id3v1(&full).unwrap();
+        tag.map(|t| edit::id3v1::parse(&t))
+    };
+    let v2 = |f: Field| edit::read(&full, [f].into_iter()).unwrap()[&f].clone();
+
+    // from ID3v2 to ID3v1, and back to the very same bytes
+    let url = apply(&sync("to_v1"));
+    assert_eq!(v1().unwrap()[&Field::Artist], v2(Field::Artist));
+    assert_eq!(sync("to_v1")["error"], "Nothing has to be changed.");
+    let copied = fs::read(&full).unwrap();
+    assert_eq!(copied.len(), original.len() + 128);
+    s.post(&url, "action=undo");
+    s.wait_until_idle();
+    assert!(fs::read(&full).unwrap() == original);
+
+    // an old tag that knows more
+    let mut tag = edit::id3v1::build(&[(Field::Comment, vec!["Old comment".to_owned()])].into());
+    tag.as_mut().unwrap()[33..38].copy_from_slice(b"Wrong");
+    let old = [original.as_slice(), tag.as_ref().unwrap()].concat();
+    fs::write(&full, &old).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let artist = v2(Field::Artist);
+    for (to, has_v1) in [("to_v2", true), ("both", true), ("remove", false)] {
+        let url = apply(&sync(to));
+        assert_eq!(v2(Field::Comment), ["Old comment"], "{to}");
+        assert_eq!(v2(Field::Artist), artist, "ID3v2 is right");
+        assert_eq!(v1().is_some(), has_v1, "{to}");
+        if to == "both" {
+            assert_eq!(v1().unwrap()[&Field::Artist], artist);
+        }
+        s.post(&url, "action=undo");
+        s.wait_until_idle();
+        assert_eq!(v2(Field::Comment), Vec::<String>::new());
+        assert_eq!(edit::read_id3v1(&full).unwrap(), tag, "{to}");
+    }
+
+    // with every change, as set
+    let config = s.dir.path().join("groovelint.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("id3v1 = \"both\"\n{text}")).unwrap();
+    let form = [
+        ("file", id.as_str()),
+        ("action", "save"),
+        ("o.title", "x"),
+        ("f.title", "Neu"),
+    ];
+    let run = change(&s, &form);
+    s.wait_until_idle();
+    let now = v1().unwrap();
+    assert_eq!(
+        (now[&Field::Title][0].as_str(), &now[&Field::Artist]),
+        ("Neu", &artist)
+    );
+    assert_eq!(v2(Field::Comment), ["Old comment"]);
+    s.post(&format!("/changes/{}", run["run"]), "action=undo");
+    s.wait_until_idle();
+    assert_eq!(edit::read_id3v1(&full).unwrap(), tag);
+    assert!(v2(Field::Comment).is_empty() && v2(Field::Title) != ["Neu"]);
+}
+
+#[test]
+fn groups_and_fixes() {
+    let s = Server::start(400);
+    s.allow_changes();
+    let post = |form: &[(&str, &str)]| s.post("/groups", &encode(form)).status;
+    assert_eq!(post(&[("what", "create"), ("group", "Tidy")]), 303);
+    assert_eq!(post(&[("what", "create"), ("group", "Tidy")]), 400);
+    let add = [("what", "add"), ("group", "Tidy")];
+    let step = |more: &[(&str, &str)]| post(&[&add[..], more].concat());
+    assert_eq!(
+        step(&[("action", "case"), ("c.to", "upper"), ("c.field", "title")]),
+        303
+    );
+    assert_eq!(
+        step(&[
+            ("action", "compose"),
+            ("m.to", "comment"),
+            ("m.pattern", "<title>!")
+        ]),
+        303
+    );
+    assert_eq!(step(&[("action", "replace"), ("r.find", "(")]), 303);
+    assert_eq!(
+        step(&[("action", "replace"), ("r.find", "("), ("r.regex", "1")]),
+        400
+    );
+    assert_eq!(
+        step(&[("action", "copy"), ("from", "title"), ("to", "title")]),
+        400
+    );
+    assert_eq!(step(&[("action", "nonsense")]), 400);
+    assert_eq!(
+        post(&[("what", "up"), ("group", "Tidy"), ("index", "2")]),
+        303
+    );
+    assert_eq!(
+        post(&[("what", "drop"), ("group", "Tidy"), ("index", "1")]),
+        303
+    );
+    let page = s.get("/groups").body;
+    assert!(
+        page.contains("UPPER CASE") && !page.contains("Replace “(”"),
+        "{page}"
+    );
+
+    let file = albums_with_mp3(&s);
+    let id = format!("1:{}", file.to_str().unwrap());
+    let panel = s.post("/files/show", &encode(&[("file", &id)])).body;
+    assert!(panel.contains("Action group") && panel.contains("Tidy"));
+    let read = || {
+        let fields = [Field::Title, Field::Comment].into_iter();
+        edit::read(&s.music().join(&file), fields).unwrap()
+    };
+    let before = read();
+    let run = change(&s, &[("file", &id), ("action", "group"), ("group", "Tidy")]);
+    let url = format!("/changes/{}", run["run"]);
+    s.post(&url, "action=apply");
+    s.wait_until_idle();
+    let title = before[&Field::Title][0].to_uppercase();
+    assert_eq!(read()[&Field::Title], [title.as_str()]);
+    assert_eq!(read()[&Field::Comment], [format!("{title}!")]);
+    s.post(&url, "action=undo");
+    s.wait_until_idle();
+    assert_eq!(read(), before);
+
+    // on a folder
+    let folder = file.parent().unwrap().to_str().unwrap();
+    let a = s.post(
+        "/groups/run",
+        &encode(&[("group", "Tidy"), ("folder", folder)]),
+    );
+    assert_eq!(a.status, 303, "{}", a.body);
+    assert_eq!(s.post("/groups/run", "group=nothing").status, 400);
+
+    // the generator has put spaces and HTML entities into some titles
+    let dirty = |s: &Server| {
+        let rules = &s.report()["summary"]["by_rule"];
+        rules["whitespace"].as_u64().unwrap_or(0) + rules["html-entity"].as_u64().unwrap_or(0)
+    };
+    assert!(dirty(&s) > 0);
+    let a = s.post("/fix", "");
+    let url = a
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("location: "))
+        .unwrap()
+        .to_owned();
+    s.post(&url, "action=apply");
+    s.wait_until_idle();
+    assert_eq!(dirty(&s), 0);
+    assert_eq!(post(&[("what", "delete"), ("group", "Tidy")]), 303);
+    assert!(!s.get("/groups").body.contains("Tidy</h2>"));
+}
+
+#[test]
+fn log_at_the_start() {
+    let s = Server::start(50);
+    for part in [
+        concat!("version ", env!("CARGO_PKG_VERSION")),
+        "g.db, ",
+        " KB, 0 changes to undo",
+        "defaults are used",
+        "/music, 0 files known, read-only",
+        "scan only on request",
+        "no backup",
+        "no password",
+    ] {
+        assert!(s.log.contains(part), "{part}: {}", s.log);
+    }
+}
+
+/// iTunes keeps its volume data as a comment with a name.
+#[test]
+fn comments_of_other_programs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.mp3");
+    let opts = Options {
+        tracks: 60,
+        seed: 5,
+        defect_percent: 0,
+    };
+    let music = dir.path().join("music");
+    generate(&music, &opts).unwrap();
+    let mp3 = |p: &&PathBuf| edit::is_mp3(p);
+    let files = contents(&music);
+    fs::copy(music.join(files.keys().find(mp3).unwrap()), &path).unwrap();
+
+    // put a named comment in front of all other frames
+    edit::write(
+        &path,
+        1,
+        &[(Field::Comment, vec!["Mine".to_owned()])].into(),
+    )
+    .unwrap();
+    let mut data = fs::read(&path).unwrap();
+    let frame = b"COMM\0\0\0\x12\0\0\0engiTunNORM\0 0000";
+    let body = frame.len() - 10;
+    let mut frame = frame.to_vec();
+    frame[7] = u8::try_from(body).unwrap();
+    data.splice(10..10, frame.iter().copied());
+    let size = data[6..10].iter().fold(0, |n, b| n << 7 | usize::from(*b)) + frame.len();
+    for (i, b) in data[6..10].iter_mut().enumerate() {
+        *b = u8::try_from(size >> (21 - 7 * i) & 127).unwrap();
+    }
+    fs::write(&path, &data).unwrap();
+
+    let comment =
+        || edit::read(&path, [Field::Comment].into_iter()).unwrap()[&Field::Comment].clone();
+    assert_eq!(comment(), ["Mine"]);
+    let others = edit::details(&path).unwrap().others;
+    let named = |(k, v): &(String, String)| k == "Comment (iTunNORM)" && v == " 0000";
+    assert!(others.iter().any(named), "{others:?}");
+    edit::write(&path, 1, &[(Field::Comment, vec!["New".to_owned()])].into()).unwrap();
+    assert_eq!(comment(), ["New"]);
+    edit::write(
+        &path,
+        1,
+        &[(Field::Comment, vec!["Mine".to_owned()])].into(),
+    )
+    .unwrap();
+    assert!(fs::read(&path).unwrap() == data);
 }

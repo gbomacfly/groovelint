@@ -4,13 +4,6 @@ use super::*;
 use crate::server::backups::Shown;
 use groovelint_core::config::Every;
 
-fn size(bytes: u64) -> String {
-    match bytes {
-        0..=1_048_575 => format!("{} KB", bytes.div_ceil(1024)),
-        _ => format!("{:.1} MB", bytes as f64 / 1_048_576.0),
-    }
-}
-
 pub fn tested() -> Html {
     super::page(
         "It works",
@@ -116,7 +109,7 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
                     h2 { "Backups in the folder" }
                     ul .findings {
                         @for (name, time, bytes) in &s.files {
-                            li { a href={ "/backup/file/" (name) } { (name) } span .muted { (ago(*time)) ", " (size(*bytes)) } }
+                            li { a href={ "/backup/file/" (name) } { (name) } span .muted { (ago(*time)) ", " (super::bytes(*bytes)) } }
                         }
                     }
                     p .muted {

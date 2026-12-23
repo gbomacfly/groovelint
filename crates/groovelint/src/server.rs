@@ -5,6 +5,7 @@ pub mod access;
 pub mod backups;
 pub mod covers;
 pub mod files;
+pub mod groups;
 
 use crate::backup::Paths;
 use crate::login::Login;
@@ -207,6 +208,8 @@ pub fn serve(o: Options) -> Result<()> {
     if _lock.is_none() {
         eprintln!("groovelint: another groovelint uses the same database");
     }
+    let login = Login::load(&o.db_file)?;
+    introduce(&o, &view.config, &login, &paths)?;
     let interrupted = apply::recover(&o.db)?;
     if interrupted > 0 {
         eprintln!("groovelint: checked {interrupted} changes that were interrupted");
@@ -214,7 +217,7 @@ pub fn serve(o: Options) -> Result<()> {
     let (tasks, queue) = mpsc::channel();
     let (backup_now, backup_queue) = mpsc::channel();
     let app = Arc::new(App {
-        login: Login::load(&o.db_file)?,
+        login,
         backups: Mutex::new(backups::Backups {
             running: false,
             state: crate::backup::State::load(&paths),
@@ -253,13 +256,86 @@ pub fn serve(o: Options) -> Result<()> {
             let listener = tokio::net::TcpListener::bind(o.listen)
                 .await
                 .with_context(|| format!("listening on {}", o.listen))?;
-            eprintln!("groovelint: http://{}", listener.local_addr()?);
+            eprintln!("groovelint: ready on http://{}", listener.local_addr()?);
             tokio::select! {
                 r = async { axum::serve(listener, router(app)).await } => r?,
                 () = stop_signal() => {}
             }
             Ok(())
         })
+}
+
+/// What helps to understand a log: which version, which files, which settings.
+fn introduce(o: &Options, config: &Config, login: &Login, paths: &Paths) -> Result<()> {
+    let say = |text: String| eprintln!("groovelint: {}", visible(&text));
+    let size = |end: &str| {
+        let mut path = o.db_file.as_os_str().to_owned();
+        path.push(end);
+        std::fs::metadata(PathBuf::from(path)).map_or(0, |m| m.len())
+    };
+    say(format!(
+        "version {} ({} {})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    ));
+    // recent changes are still in the second file
+    let bytes = size("") + size("-wal");
+    say(format!(
+        "database {}, {}, {} changes to undo",
+        o.db_file.display(),
+        ui::bytes(bytes),
+        o.db.undoable()?
+    ));
+    let found = if o.config_file.exists() {
+        ""
+    } else {
+        " (not there yet, defaults are used)"
+    };
+    say(format!("configuration {}{found}", o.config_file.display()));
+    for lib in &o.libraries {
+        let access = if config.may_write(&lib.path) {
+            "changes allowed"
+        } else {
+            "read-only"
+        };
+        let n = o.db.file_count(lib.id)?;
+        say(format!(
+            "music folder {}, {n} files known, {access}",
+            lib.path.display()
+        ));
+    }
+    say(match o.scan_hours {
+        0 => "scan only on request".to_owned(),
+        n => format!("scan every {n} hours"),
+    });
+    let backup = &config.backup;
+    let now = crate::backup::now();
+    let folder = crate::backup::folder(backup).map(|f| f.display().to_string());
+    let targets: Vec<String> = folder.into_iter().chain(backup.remotes.clone()).collect();
+    say(match crate::backup::next(backup, &now) {
+        Some(next) => format!(
+            "backup to {}, next {}, time zone {}",
+            targets.join(", "),
+            next.strftime("%Y-%m-%d %H:%M"),
+            now.time_zone().iana_name().unwrap_or("UTC")
+        ),
+        None if targets.is_empty() => "no backup: there is no target".to_owned(),
+        None => "backup only by hand".to_owned(),
+    });
+    let last = crate::backup::State::load(paths);
+    if last.failed() {
+        say("the last backup failed, see the page for backups".to_owned());
+    }
+    if !backup.remotes.is_empty() && !crate::backup::has_rclone() {
+        say("rclone is missing for external backups, use the image with \"-rclone\"".to_owned());
+    }
+    say(if login.needed() {
+        "login with password".to_owned()
+    } else {
+        "no password set, everybody who reaches the port has access".to_owned()
+    });
+    Ok(())
 }
 
 /// As process 1 in a container, SIGTERM does nothing without a handler.
@@ -377,7 +453,10 @@ fn change_files(app: &App, db: &mut Db, run: i64, undo: Option<Option<i64>>) -> 
     let writable = |library: &Path| config.may_write(library);
     let progress = |done, total| app.progress(done, total);
     let (name, result) = match undo {
-        None => ("changed", apply::apply(db, run, writable, progress)),
+        None => (
+            "changed",
+            apply::apply(db, run, config.id3v1, writable, progress),
+        ),
         Some(only) => ("restored", apply::undo(db, run, only, writable, progress)),
     };
     match result {
@@ -447,6 +526,9 @@ fn router(app: Arc<App>) -> Router {
         .route("/genres/forget", post(forget_genre))
         .route("/genres/again", post(plan_known_genres))
         .route("/filenames", get(filenames).post(plan_filenames))
+        .route("/groups", get(groups::page).post(groups::save))
+        .route("/groups/run", post(groups::run))
+        .route("/fix", post(groups::fix))
         .route("/changes", get(runs))
         .route("/changes/{run}", get(run).post(run_action))
         .route("/status", get(status))
@@ -648,6 +730,8 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         .filter(|(n, _)| n == "writable")
         .map(|(_, v)| v.clone())
         .collect();
+    let sync = field(&form, "id3v1").unwrap_or("off").to_owned();
+    let sync = serde_json::from_value(sync.into()).unwrap_or_default();
     let refused = blocking(move || {
         let allowed = app.view().config.writable.clone();
         for folder in writable.iter().filter(|w| !allowed.contains(w)) {
@@ -657,6 +741,7 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         }
         app.change_config(|c| {
             c.writable = writable;
+            c.id3v1 = sync;
             c.disabled = disabled;
             c.required_tags = required_tags;
             c.genres = genres;
@@ -670,7 +755,7 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     if let Some(e) = refused {
         let text = format!(
             "{e}. In Docker, the folder must be mounted without :ro and the user in \
-             compose.yaml needs write permission."
+             docker-compose.yaml needs write permission."
         );
         return Ok((
             StatusCode::BAD_REQUEST,

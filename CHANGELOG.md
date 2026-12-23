@@ -3,16 +3,41 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.8] - 2026-12-23
+
+### Added
+- Bring ID3v1 and ID3v2 together: v2 to v1, v1 to v2, both ways, or remove ID3v1. With every
+  change or by hand. (#7)
+- Search and replace in tags, also with regular expressions; upper and lower case; clean up;
+  build a field from others. (#8)
+- Action groups: several steps under one name, with one preview and one undo. (#9)
+- One-click fixes for needless spaces and HTML codes. (#11)
+- User guide in English and German, linked as “Help” in the menu. (#37)
+- The log shows at the start: version, database with size, music folders, scan interval, backup
+  and login. (#39)
+
+### Changed
+- On wide monitors, lists, settings and actions use the space. (#38)
+- `compose.yaml` is now called `docker-compose.yaml`. An existing installation needs no change;
+  do not keep both files in one folder, Docker prefers `compose.yaml`.
+- The database gets a new version. After the update, older versions of groovelint can no
+  longer open it.
+
+### Fixed
+- MP3 files with a comment of another program, such as `iTunNORM` from iTunes, were refused when
+  their comment was changed. Such comments are now listed under “Other data”. (#40)
+- The year 0000 and empty tags count as missing. (#40)
+
 ## [0.3.7] - 2026-12-23
 
 ### Added
 - Backup of the database with the whole undo history, old covers, exceptions and settings:
   every night, checked after writing, with rotation by days, weeks and months. In the
-  container it starts as soon as a folder is mounted as `/backup`.
+  container it starts as soon as a folder is mounted as `/backup`. (#5)
 - External targets with rclone: SFTP and S3 from the web UI, everything else rclone can do.
   Needs the new image with `-rclone` at the end of the tag.
 - Commands `groovelint backup` and `groovelint restore`.
-- Optional login with a password, set in the web UI or from outside.
+- Optional login with a password, set in the web UI or from outside. (#6)
 
 ### Changed
 - `compose.yaml` mounts `./backup` and sets the time zone.
@@ -21,7 +46,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 - File browser: folders, genres, artists, albums and years on the left, files in the
-  middle, tags on the right. Select with Shift and Ctrl or ⌘, or only with the keyboard.
+  middle, tags on the right. Select with Shift and Ctrl or ⌘, or only with the keyboard. (#4)
 - Edit tags of one or many files, with suggestions from the rest of the library. Saving
   can be undone at once.
 - New fields: date, disc, totals, composer, remixer, label, grouping, BPM, key, comment.
@@ -33,7 +58,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Covers: take one from the album, from another album or upload it, and use it for the
-  cover file and any tracks. With preview, thumbnails and undo.
+  cover file and any tracks. With preview, thumbnails and undo. (#3)
 - For the whole library or a folder: embed cover files into tracks without a picture, and
   save embedded covers as files.
 - Pictures in tags are made smaller if they are larger than the chosen size; WebP becomes
@@ -74,7 +99,7 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 - Tags from file names: artist, title, track number, album, album artist and genre, with
   automatic recognition, ready-made patterns or your own such as
-  `<genre>/<artist>/<title> [<skip>]`. Fills gaps by default, with preview and undo.
+  `<genre>/<artist>/<title> [<skip>]`. Fills gaps by default, with preview and undo. (#2)
 - MP3 files without a tag get one. If there is only an old ID3v1 tag, its contents are
   taken over.
 - Genres: a genre for tracks without one, and merging limited to one folder.
@@ -89,7 +114,7 @@ The first version that can change files. This is off until you allow it in the s
 ### Added
 - Merge genres: select several, enter the new one, look at the preview, apply. Works for
   MP3, FLAC, M4A, Opus and Ogg Vorbis. Merged genres are remembered and offered again
-  when they come back with new files (`genre-merged`).
+  when they come back with new files (`genre-merged`). (#1)
 - Changes page with everything that was changed; undo for single files or a whole run.
 - Every file is rewritten next to the original, compared with it, and only then replaces
   it in one step. If anything but the genre would change, the original stays.

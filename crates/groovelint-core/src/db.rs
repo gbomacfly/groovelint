@@ -36,7 +36,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 // paths are blobs: file names on Unix need not be valid UTF-8
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS library (
@@ -388,8 +388,8 @@ impl Db {
                 tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
-            // new: pictures
-            4 => {
+            // new: pictures (5), ID3v1 in the journal (6)
+            4 | 5 => {
                 tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }

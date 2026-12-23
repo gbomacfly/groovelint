@@ -1,0 +1,194 @@
+# User guide
+
+**English** · [Deutsch](GUIDE.de.md) · [Back to the README](../README.md)
+
+This guide belongs to the version it is stored with. For another version, choose its tag on
+GitHub.
+
+- [First steps](#first-steps)
+- [Finding and fixing problems](#finding-and-fixing-problems)
+- [File browser](#file-browser)
+- [Genres](#genres)
+- [Tags from file names](#tags-from-file-names)
+- [Covers](#covers)
+- [Action groups](#action-groups)
+- [ID3v1 and ID3v2](#id3v1-and-id3v2)
+- [Preview and undo](#preview-and-undo)
+- [Backup and moving to another server](#backup-and-moving-to-another-server)
+- [Questions and problems](#questions-and-problems)
+
+## First steps
+
+1. Install groovelint as described in the [README](../README.md#installation) and open
+   `http://<host>:3230`. It reads your music right away; the top bar shows the progress.
+2. Set a password under *Settings → Login*.
+3. Look at *Problems*. At first there are often many; under *Settings* you can switch off rules
+   that do not matter to you.
+4. To let groovelint change files:
+   - remove `:ro` from the music folder in `docker-compose.yaml` and run `docker compose up -d`,
+   - tick the folder under *Settings → Changing files*.
+5. Try it with one album first. Everything can be undone under *Changes*.
+
+What groovelint found is also in the log: `docker compose logs groovelint` shows the version, the
+database and its size, the music folders and whether they may be changed.
+
+> [!TIP]
+> Leave changing off for folders that Lidarr manages. Otherwise both programs overwrite each
+> other's tags.
+
+## Finding and fixing problems
+
+*Problems* lists all albums that break a rule. The buttons at the top show one rule only, the
+search looks at album, artist and folder. A click opens the album with all tracks.
+
+There you can:
+
+- fix needless spaces and HTML codes with one click and a preview,
+- choose a cover with *Change cover*,
+- ignore a rule for this folder or artist. The exceptions are listed under *Settings*.
+
+Files are read again every six hours, or at once with *Scan now*. Only new and changed files are
+read, so this is quick.
+
+## File browser
+
+On the left, choose between folders, genre, artist, album artist, album and year. The files are in
+the middle, their tags on the right. With several files selected, you change all of them at once;
+fields you leave alone stay as they are.
+
+While you type, groovelint suggests values from your own library. *Save* writes at once and offers
+to undo; *Preview* shows the changes first. Several genres are separated by a semicolon.
+
+| Key | Effect |
+|---|---|
+| ↑ ↓ | move; with Shift extend the selection |
+| Home, End | first, last file |
+| Ctrl/⌘ A | select all |
+| Ctrl/⌘ click, Space | add or remove one file |
+| Shift click | select up to here |
+| Enter | edit the tags |
+| Esc | back to the list |
+| Ctrl/⌘ S | save |
+| Ctrl/⌘ Enter | save and go to the next file |
+| ← → | switch between groups and files |
+| / | search |
+
+Below the tags there are tools for the selected files, all with a preview:
+
+| Tool | Use |
+|---|---|
+| Action group | several steps at once, [see below](#action-groups) |
+| Search and replace | in one field or the main fields, also with regular expressions |
+| Upper and lower case | `Every Word`, `Only the first`, `UPPER CASE`, `lower case` |
+| Clean up | needless spaces and codes such as `&amp;` |
+| Copy a field | for example artist to album artist, if you like only where it is empty |
+| Build a field from others | for example `<artist> - <title>` as comment |
+| From the file name | automatically or with a pattern |
+| ID3v1 and ID3v2 | bring the two tags of an MP3 together |
+| Number the tracks | in the order of the list, per folder, with total |
+
+*Other data* shows what else is in the file, for example from Traktor, Serato or iTunes. groovelint
+does not change it.
+
+## Genres
+
+Tick the genres that mean the same, enter the one they should get, and look at the preview. Similar
+spellings are next to each other. With *Remember for new files*, groovelint reports the old genres
+when they turn up again.
+
+A list of allowed genres under *Settings* switches on the rule `genre-unknown`.
+
+## Tags from file names
+
+*File names* fills in missing tags. *Automatic* recognises common names such as
+`01 - Artist - Title.mp3`. For everything else there are patterns:
+
+| Pattern | Fits |
+|---|---|
+| `<artist> - <title>` | `Avoure - Aura.mp3` |
+| `<track>. <title>` | `03. Aura.mp3` |
+| `<genre>/<artist>/<album>/<track> - <title>` | also reads the folders above |
+| `<skip> - <artist> - <title>` | `<skip>` is left out |
+
+Fields: `<artist>`, `<title>`, `<album>`, `<album artist>`, `<track>`, `<genre>`. There must be
+something between two fields. Files that fit no pattern are listed; a click opens them in the file
+browser.
+
+## Covers
+
+Open an album and choose *Change cover*, or start from *Covers* in the menu. A cover can come from the
+album itself, from another album or from your computer, and can be used for the file in the folder,
+for chosen tracks or both.
+
+For a folder or the whole library, groovelint embeds cover files into tracks that have no picture,
+or saves embedded covers as files.
+
+Old covers stay in the database so that they can be restored. It grows with every changed cover.
+
+## Action groups
+
+An action group is a list of steps with a name, for example *Tidy up new music*: clean up, replace
+`ft.` with `feat.`, copy the artist to an empty album artist. The steps run one after the other but
+give one preview and one undo.
+
+Create groups under *Actions*. Run them there for a folder or the whole library, or in the file
+browser for chosen files.
+
+## ID3v1 and ID3v2
+
+MP3 files can have two tags. ID3v2 at the start holds everything. ID3v1 at the end is old, holds only
+30 characters per field, and is still read by some devices. If both differ, ID3v2 wins.
+
+Under *Settings → ID3v1 in MP3 files* you choose what happens with every change:
+
+| Setting | Effect |
+|---|---|
+| Only follow where it said the same before | default; ID3v1 is never created |
+| ID3v2 → ID3v1 | ID3v1 becomes a copy |
+| ID3v1 → ID3v2 | fills gaps in ID3v2 |
+| Both directions | first fills gaps in ID3v2, then copies it to ID3v1 |
+| Remove ID3v1 | first fills gaps in ID3v2 |
+
+For files you do not change otherwise, use the tool in the file browser or an action group.
+groovelint keeps the version of ID3v2 (2.3 or 2.4) that the file has.
+
+## Preview and undo
+
+A preview shows the old and the new value for every file. You can leave out single files. Nothing is
+written before you confirm.
+
+*Changes* lists every run with its files. You can undo a single file or the whole run, even after a
+restart or months later. If another program has changed the file since, groovelint refuses and leaves
+it alone.
+
+## Backup and moving to another server
+
+groovelint saves its database, not your music. Setting it up is described in the
+[README](../README.md#backup).
+
+To move, install groovelint on the new server, copy a backup into its `backup` folder and restore it
+before the first start. The undo history only fits if the music has the same path in the container;
+keep the right side of the volume, such as `:/music`.
+
+After an update that changes the database, an older version can no longer open it; the
+[changelog](../CHANGELOG.md) says when. Make a backup before the update if you may want to go back:
+`docker exec groovelint /groovelint backup`.
+
+## Questions and problems
+
+**The page says that files cannot be changed.** The folder is not ticked under *Settings → Changing
+files*, is still mounted with `:ro`, or the user in `docker-compose.yaml` may not write there.
+
+**A file is refused.** The reason is next to it. Usual ones: hard links, for example from a running
+torrent; an MP3 with ID3v2.2 or only an APE tag; a damaged tag. The file stays as it is.
+
+**An album shows up as loose tracks.** The tracks in the folder have no album in common.
+
+**My comment is empty, although another program shows one.** Comments with a name, such as `iTunNORM`
+from iTunes, belong to other programs and are listed under *Other data*.
+
+**A new file does not show up.** Press *Scan now*. Automatic watching is planned.
+
+**Something is wrong.** Please open an [issue](https://github.com/gbomacfly/groovelint/issues) with the
+version from the top bar and the lines from `docker compose logs groovelint`. For security problems,
+see [SECURITY.md](../SECURITY.md).

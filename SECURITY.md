@@ -25,7 +25,7 @@ Only the latest version gets fixes.
 - Changing files is off until you allow it for a music folder. If you only want checks, mount
   the music read-only (`:ro`).
 - The container needs no root rights: run it with your own user and group, as in
-  [compose.yaml](compose.yaml).
+  [docker-compose.yaml](docker-compose.yaml).
 - The configuration folder holds the hash of the password (`login.json`) and the access data of
   external backup targets (`rclone.conf`). Neither is part of the backups. rclone only obscures
   passwords, it does not encrypt them.

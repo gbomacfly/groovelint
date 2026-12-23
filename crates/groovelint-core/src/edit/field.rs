@@ -73,6 +73,18 @@ impl Field {
         }
     }
 
+    /// As in patterns and forms: "album_artist", also "albumartist" and "track".
+    pub fn by_name(name: &str) -> Option<Self> {
+        let plain = |s: &str| s.replace(['_', ' '], "").to_lowercase();
+        let name = match plain(name).as_str() {
+            "track" => "tracknumber".to_owned(),
+            "disc" => "discnumber".to_owned(),
+            "year" => "date".to_owned(),
+            n => n.to_owned(),
+        };
+        Self::ALL.into_iter().find(|f| plain(f.name()) == name)
+    }
+
     /// Whether the scan knows this field, so that the file need not be read.
     pub fn scanned(self) -> bool {
         self.slot(&mut Track::default()).is_some()

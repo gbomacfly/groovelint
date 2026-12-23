@@ -2,6 +2,8 @@
 
 use crate::album::{key, Album};
 use crate::check::{REQUIRED, RULES};
+use crate::edit::id3v1::Sync;
+use crate::steps::Group;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -25,7 +27,10 @@ pub struct Config {
     pub genre_map: BTreeMap<String, String>,
     /// Music folders in which files may be changed.
     pub writable: Vec<String>,
+    /// What happens to ID3v1 with every change of an MP3 file.
+    pub id3v1: Sync,
     pub backup: Backup,
+    pub action_group: Vec<Group>,
     pub ignore: Vec<Ignore>,
 }
 
@@ -40,6 +45,8 @@ impl Default for Config {
             genres: Vec::new(),
             genre_map: BTreeMap::new(),
             writable: Vec::new(),
+            id3v1: Sync::Off,
+            action_group: Vec::new(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -208,6 +215,15 @@ impl Config {
             return Err("writable needs the full paths of music folders".to_owned());
         }
         self.backup.validate()?;
+        for (i, g) in self.action_group.iter().enumerate() {
+            if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {
+                return Err("every action group needs its own name".to_owned());
+            }
+            for step in &g.steps {
+                step.check()
+                    .map_err(|e| format!("action group {:?}: {e}", g.name))?;
+            }
+        }
         for i in &self.ignore {
             if i.folder.is_none() && i.artist.is_none() {
                 return Err("an [[ignore]] entry needs a folder or an artist".to_owned());

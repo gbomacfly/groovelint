@@ -48,15 +48,18 @@
       },
       {
         "title": "Synchronise ID3v1 and ID3v2",
-        "body": "By hand or automatically with every change; v2 to v1, v1 to v2 or both. Also converting between ID3v2.3 and v2.4 and removing ID3v1."
+        "body": "By hand or automatically with every change; v2 to v1, v1 to v2 or both. Also converting between ID3v2.3 and v2.4 and removing ID3v1.",
+        "done": true
       },
       {
         "title": "Search and replace in tags",
-        "body": "For example \"feat.\" instead of \"ft.\" in all titles."
+        "body": "For example \"feat.\" instead of \"ft.\" in all titles.",
+        "done": true
       },
       {
         "title": "Action groups",
-        "body": "Save several steps under a name, with one preview and one undo. The automation will use the same groups."
+        "body": "Save several steps under a name, with one preview and one undo. The automation will use the same groups.",
+        "done": true
       },
       {
         "title": "Custom fields and several values per field",
@@ -73,6 +76,30 @@
       {
         "title": "Features can be switched off, setup wizard",
         "body": "Everything is optional. A wizard on the first start, which can be opened again at any time."
+      },
+      {
+        "title": "User guide",
+        "body": "In the repository, so that it fits the version, in English and German.",
+        "done": true
+      },
+      {
+        "title": "Layout for wide monitors",
+        "body": "Use the space on large screens, still work on phones.",
+        "done": true
+      },
+      {
+        "title": "More information in the start log",
+        "body": "Version, database with size, music folders, backup, login.",
+        "done": true
+      },
+      {
+        "title": "MP3 files with comments of other programs are refused",
+        "body": "Found with public test files: comments with a description, such as iTunNORM from iTunes, were taken for the comment of the user.",
+        "done": true
+      },
+      {
+        "title": "Convert between ID3v2.3 and ID3v2.4",
+        "body": "Per file or for many at once, with preview and undo."
       }
     ]
   },

@@ -1,3 +1,4 @@
+use crate::edit::Field;
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::ItemKey;
@@ -44,14 +45,22 @@ fn read(path: &Path) -> Result<Track, Box<dyn std::error::Error + Send + Sync>> 
     let Some(tag) = file.primary_tag().or_else(|| file.first_tag()) else {
         return Ok(track);
     };
-    let get = |key: ItemKey| tag.get_string(key).map(str::to_owned);
+    let get = |key: ItemKey| {
+        let text = tag.get_string(key).filter(|t| !t.is_empty());
+        text.map(str::to_owned)
+    };
     track.title = get(ItemKey::TrackTitle);
     track.artist = get(ItemKey::TrackArtist);
     track.album = get(ItemKey::AlbumTitle);
     track.album_artist = get(ItemKey::AlbumArtist);
-    let genres: Vec<&str> = tag.get_strings(ItemKey::Genre).collect();
+    let genres: Vec<&str> = tag
+        .get_strings(ItemKey::Genre)
+        .filter(|g| !g.is_empty())
+        .collect();
     track.genre = (!genres.is_empty()).then(|| genres.join("\0"));
-    track.date = get(ItemKey::RecordingDate).or_else(|| get(ItemKey::Year));
+    track.date = get(ItemKey::RecordingDate)
+        .or_else(|| get(ItemKey::Year))
+        .filter(|d| says_something(Field::Date, d));
     track.track_number = get(ItemKey::TrackNumber);
     track.track_total = get(ItemKey::TrackTotal);
     track.disc_number = get(ItemKey::DiscNumber);
@@ -64,6 +73,11 @@ fn read(path: &Path) -> Result<Track, Box<dyn std::error::Error + Send + Sync>> 
         .max()
         .unwrap_or(0);
     Ok(track)
+}
+
+/// Empty values and the year 0, which some programs write for "unknown", are none.
+pub(crate) fn says_something(field: Field, value: &str) -> bool {
+    !value.is_empty() && (field != Field::Date || !value.trim_matches('0').is_empty())
 }
 
 fn shorter_side(size: imagesize::ImageResult<imagesize::ImageSize>) -> Option<i64> {

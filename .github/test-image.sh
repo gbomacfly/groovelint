@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts both images the way compose.yaml does, waits until they are healthy and
+# Starts both images the way docker-compose.yaml does, waits until they are healthy and
 # makes a backup.
 set -euo pipefail
 work=$(mktemp -d)
@@ -9,8 +9,8 @@ docker build -q -t groovelint-test .
 docker build -q -t groovelint-test-rclone --target with-rclone .
 sed -e "s|ghcr.io/gbomacfly/groovelint:latest|groovelint-test|" \
     -e "s|\./config|$work/config|" -e "s|\./backup|$work/backup|" -e "s|/path/to/music|$work/music|" \
-    compose.yaml >"$work/compose.yaml"
-compose() { docker compose -f "$work/compose.yaml" "$@"; }
+    docker-compose.yaml >"$work/docker-compose.yaml"
+compose() { docker compose -f "$work/docker-compose.yaml" "$@"; }
 trap 'compose logs; compose down' EXIT
 
 healthy() {
@@ -39,7 +39,7 @@ compose run --rm groovelint restore "/backup/$(basename "$backup")"
 printf '[there]\ntype = local\n' >"$work/config/rclone.conf"
 printf '[backup]\nremotes = ["there:/backup/remote"]\n' >"$work/config/groovelint.toml"
 chmod -R a+rwX "$work/config" 2>/dev/null || sudo chmod -R a+rwX "$work/config"
-sed -i "s|image: groovelint-test$|image: groovelint-test-rclone|" "$work/compose.yaml"
+sed -i "s|image: groovelint-test$|image: groovelint-test-rclone|" "$work/docker-compose.yaml"
 compose up -d
 healthy
 docker exec groovelint rclone version
