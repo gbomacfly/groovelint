@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 23.12.2026. v0.3.10: Genres, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent und abschaltbare Funktionen fertig. Als Nächstes Sortieren nach Pfadvorlagen (v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 23.12.2026. v0.3.11: Genres, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent und abschaltbare Funktionen fertig. Als Nächstes Sortieren nach Pfadvorlagen (v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 

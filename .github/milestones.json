@@ -101,6 +101,31 @@
       {
         "title": "Convert between ID3v2.3 and ID3v2.4",
         "body": "Per file or for many at once, with preview and undo."
+      },
+      {
+        "title": "Search fails if a file name is no valid UTF-8",
+        "body": "One such file is enough for an error page.",
+        "done": true
+      },
+      {
+        "title": "Actions are refused for files with several artists",
+        "body": "The scan only keeps the first one, so the preview did not match the file.",
+        "done": true
+      },
+      {
+        "title": "Undo restores FLAC and Ogg entries exactly",
+        "body": "Second names for the same field (YEAR, TOTALTRACKS, ALBUM ARTIST) and numbers such as 03/12.",
+        "done": true
+      },
+      {
+        "title": "The Fix button of an album changes more than the album",
+        "body": "Subfolders, or everything for loose tracks in the music folder.",
+        "done": true
+      },
+      {
+        "title": "Smaller problems from a review of the whole code",
+        "body": "See the changelog of v0.3.11.",
+        "done": true
       }
     ]
   },

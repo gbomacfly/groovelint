@@ -50,34 +50,6 @@ jobs:
             groovelint-*.tar.gz.sha256
           body_path: notes.md
 
-  # Its own job, and only for releases or on request: macOS runners are scarce, and
-  # a missing one must not hold back or fail anything else.
-  macos:
-    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: write
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false   # no job needs git credentials
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
-        with:
-          toolchain: stable
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - run: cargo test --workspace --release --locked
-      - name: build and pack
-        env:
-          TARGETS: aarch64-apple-darwin,x86_64-apple-darwin
-        run: ./.github/pack.sh
-      - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
-        with:
-          files: |
-            groovelint-*.tar.gz
-            groovelint-*.tar.gz.sha256
-          body_path: notes.md
-
   # Tags: x.y.z, x.y and latest. Pushes to main: edge. Pull requests: test only.
   image:
     needs: linux

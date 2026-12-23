@@ -2,7 +2,7 @@
 //! restored by a scan, so migrations must never drop these tables.
 
 use crate::db::{Db, Error, Result};
-use crate::edit::{self, Field, Fields, Pictures, Raw};
+use crate::edit::{self, Field, Fields, Items, Pictures, Raw};
 use rusqlite::{params, OptionalExtension, Row, Transaction};
 use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
@@ -96,6 +96,11 @@ pub enum Values {
         #[serde(default)]
         area: Option<usize>,
     },
+    /// Fields of a FLAC or Ogg file, and the exact entries for them.
+    Items {
+        tags: Fields,
+        items: Items,
+    },
     /// Fields of ID3v2 and the whole ID3v1 tag, as hexadecimal digits.
     Id3 {
         tags: Fields,
@@ -125,7 +130,24 @@ impl Values {
     pub fn same(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Embedded { pictures: a, .. }, Self::Embedded { pictures: b, .. }) => a == b,
+            (Self::Tags(a), Self::Tags(b)) => edit::tidy(a) == edit::tidy(b),
+            (Self::Items { tags: a, items: x }, Self::Items { tags: b, items: y }) => {
+                let sorted = |i: &Items| {
+                    let mut i = i.clone();
+                    i.sort();
+                    i
+                };
+                edit::tidy(a) == edit::tidy(b) && sorted(x) == sorted(y)
+            }
             _ => self == other,
+        }
+    }
+
+    /// The fields, if it is about tags.
+    pub fn tags(&self) -> Option<&Fields> {
+        match self {
+            Self::Tags(f) | Self::Items { tags: f, .. } | Self::Id3 { tags: f, .. } => Some(f),
+            Self::Embedded { .. } | Self::File { .. } => None,
         }
     }
 
@@ -133,6 +155,11 @@ impl Values {
     pub fn read(&self, path: &Path) -> std::result::Result<(Self, Vec<Raw>), String> {
         Ok(match self {
             Self::Tags(f) => (Self::Tags(edit::read(path, f.keys().copied())?), Vec::new()),
+            Self::Items { tags, .. } => {
+                let found = edit::read(path, tags.keys().copied())?;
+                let (items, _) = edit::items(path, tags)?.unwrap_or_default();
+                (Self::Items { tags: found, items }, Vec::new())
+            }
             Self::Id3 { tags, .. } => {
                 let found = edit::read(path, tags.keys().copied())?;
                 let v1 = edit::read_id3v1(path)?;
@@ -160,6 +187,7 @@ impl Values {
         };
         Ok(match self {
             Self::Tags(f) => edit::write(path, change, f),
+            Self::Items { tags, items } => edit::write_items(path, change, tags, items),
             Self::Id3 { tags, id3v1 } => {
                 let damaged = || Error::Message("damaged ID3v1 tag in the journal".to_owned());
                 let tag = id3v1
@@ -377,13 +405,20 @@ impl Db {
         Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
     }
 
+    pub fn run_count(&self) -> Result<usize> {
+        let n: i64 = self
+            .conn
+            .query_row("SELECT count(*) FROM run", [], |r| r.get(0))?;
+        Ok(n as usize)
+    }
+
     /// Newest first.
-    pub fn runs(&self) -> Result<Vec<Run>> {
+    pub fn runs(&self, offset: usize, limit: usize) -> Result<Vec<Run>> {
         let mut q = self
             .conn
-            .prepare("SELECT id FROM run ORDER BY id DESC LIMIT 200")?;
+            .prepare("SELECT id FROM run ORDER BY id DESC LIMIT ?1 OFFSET ?2")?;
         let ids: Vec<i64> = q
-            .query_map([], |r| r.get(0))?
+            .query_map([limit as i64, offset as i64], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         let mut out = Vec::new();
         for id in ids {

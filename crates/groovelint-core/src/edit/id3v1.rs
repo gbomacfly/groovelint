@@ -89,7 +89,14 @@ pub fn parse(tag: &[u8]) -> Fields {
         (Field::Title, text(3..33)),
         (Field::Artist, text(33..63)),
         (Field::Album, text(63..93)),
-        (Field::Date, text(93..97)),
+        (Field::Date, {
+            // "0000" and the like stand for "unknown"
+            let mut year = text(93..97);
+            year.retain(|y| {
+                y.bytes().all(|b| b.is_ascii_digit()) && !y.trim_matches('0').is_empty()
+            });
+            year
+        }),
         (Field::Comment, text(97..if numbered { 125 } else { 127 })),
         (
             Field::TrackNumber,
@@ -215,5 +222,14 @@ mod tests {
         assert_eq!(from_hex(&hex(&tag)), Some(tag));
         assert_eq!(from_hex("5441"), None);
         assert_eq!(build(&Fields::new()), None);
+    }
+
+    #[test]
+    fn no_year() {
+        for year in ["0000", "0\0\0\0", "abcd"] {
+            let mut tag = build(&[(Field::Title, vec!["x".to_owned()])].into()).unwrap();
+            tag[93..97].copy_from_slice(year.as_bytes());
+            assert!(parse(&tag)[&Field::Date].is_empty(), "{year:?}");
+        }
     }
 }

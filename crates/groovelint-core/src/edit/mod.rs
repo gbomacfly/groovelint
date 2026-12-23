@@ -7,12 +7,14 @@
 //!    the same, otherwise the new file is thrown away.
 //! 3. Files that cannot be handled safely are refused with a reason.
 
+mod comments;
 mod field;
 pub mod id3v1;
 mod id3v2;
 mod picture;
 mod tail;
 
+pub use comments::Items;
 pub use field::{Field, Fields};
 pub use picture::{image, with_front, Raw};
 
@@ -57,7 +59,7 @@ pub fn read(path: &Path, fields: impl Iterator<Item = Field>) -> Result<Fields> 
                 let items = items.filter(|i| f != Field::Comment || i.description().is_empty());
                 let values = items.filter_map(|i| i.value().text());
                 let values = values.filter(|v| crate::track::says_something(f, v));
-                values.map(str::to_owned).collect()
+                distinct(values.map(str::to_owned))
             };
             let mut all = f.keys().iter().map(of);
             let found = all.find(|v| !v.is_empty());
@@ -70,6 +72,23 @@ pub fn read(path: &Path, fields: impl Iterator<Item = Field>) -> Result<Fields> 
     };
     let read = std::panic::AssertUnwindSafe(read);
     std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
+}
+
+/// The same value under two names, or twice, counts once.
+fn distinct(values: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for v in values {
+        if !out.contains(&v) {
+            out.push(v);
+        }
+    }
+    out
+}
+
+/// Fields the way `read` returns them. Journals of old versions have repeated values.
+pub fn tidy(fields: &Fields) -> Fields {
+    let one = |(f, v): (&Field, &Vec<String>)| (*f, distinct(v.iter().cloned()));
+    fields.iter().map(one).collect()
 }
 
 /// What else is in a file, only for showing it.
@@ -208,6 +227,8 @@ struct Wanted<'a> {
     pictures: Option<&'a Pictures>,
     /// The ID3v1 tag, or that there is to be none.
     id3v1: Option<Option<&'a [u8]>>,
+    /// The exact entries for these fields in FLAC and Ogg files.
+    items: Option<&'a Items>,
 }
 
 /// Sets these fields and nothing else. `change` only serves to name the temporary
@@ -215,11 +236,75 @@ struct Wanted<'a> {
 pub fn write(path: &Path, change: i64, fields: &Fields) -> Result<()> {
     let format = format(path).ok_or(UNSUPPORTED)?;
     let wanted = Wanted {
-        fields,
+        fields: &tidy(fields),
         pictures: None,
         id3v1: None,
+        items: None,
     };
     replace(path, change, |temp| build(path, temp, format, wanted))
+}
+
+fn has_comments(format: Format) -> bool {
+    matches!(format, Format::Flac | Format::Opus | Format::Vorbis)
+}
+
+/// The entries for these fields as they are in the file, and how `after` would change
+/// them. `None` for other types of files.
+pub fn items(path: &Path, after: &Fields) -> Result<Option<(Items, Items)>> {
+    let Some(format) = format(path).filter(|f| has_comments(*f)) else {
+        return Ok(None);
+    };
+    let mut file = context("reading the file", File::open(path))?;
+    let read = std::panic::AssertUnwindSafe(|| items_of(&mut file, format, after));
+    let old = std::panic::catch_unwind(read)
+        .unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))?;
+    let new = comments::change(old.clone(), after);
+    Ok(Some((old, new)))
+}
+
+fn items_of(file: &mut File, format: Format, fields: &Fields) -> Result<Items> {
+    context("reading tags", file.rewind())?;
+    let all = |c: &VorbisComments| -> Items {
+        let own = |k: &str| fields.keys().any(|f| comments::touches(*f, k));
+        let items = c.items().filter(|(k, _)| own(k));
+        items.map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
+    };
+    Ok(match format {
+        Format::Flac => {
+            let f = context("reading tags", FlacFile::read_from(file, as_stored()))?;
+            f.vorbis_comments().map(all).unwrap_or_default()
+        }
+        Format::Opus => {
+            let f = context("reading tags", OpusFile::read_from(file, as_stored()))?;
+            all(f.vorbis_comments())
+        }
+        Format::Vorbis => {
+            let f = context("reading tags", VorbisFile::read_from(file, as_stored()))?;
+            all(f.vorbis_comments())
+        }
+        Format::Mp3 | Format::Mp4 => Vec::new(),
+    })
+}
+
+/// Sets fields of FLAC and Ogg files by their exact entries.
+pub fn write_items(path: &Path, change: i64, fields: &Fields, items: &Items) -> Result<()> {
+    let format = format(path)
+        .filter(|f| has_comments(*f))
+        .ok_or(UNSUPPORTED)?;
+    let wanted = Wanted {
+        fields: &tidy(fields),
+        pictures: None,
+        id3v1: None,
+        items: Some(items),
+    };
+    replace(path, change, |temp| build(path, temp, format, wanted))
+}
+
+/// "3/12" in one entry must not become two just because the title changes.
+fn as_stored() -> ParseOptions {
+    let mut options = ParseOptions::new();
+    options.implicit_conversions(false);
+    options
 }
 
 /// Sets fields of ID3v2 and replaces the whole ID3v1 tag, in MP3 files.
@@ -231,6 +316,7 @@ pub fn write_id3(path: &Path, change: i64, fields: &Fields, id3v1: Option<&[u8]>
         fields,
         pictures: None,
         id3v1: Some(id3v1),
+        items: None,
     };
     replace(path, change, |temp| build(path, temp, Format::Mp3, wanted))
 }
@@ -252,6 +338,7 @@ pub fn write_pictures(path: &Path, change: i64, pictures: &Pictures) -> Result<(
         fields: &Fields::new(),
         pictures: Some(pictures),
         id3v1: None,
+        items: None,
     };
     replace(path, change, |temp| build(path, temp, format, wanted))
 }
@@ -359,6 +446,15 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
             change(&mut new, format, wanted)?;
             if snapshot(&mut new, format, wanted)? != before {
                 return Err(MORE.to_owned());
+            }
+            if let Some(items) = wanted.items {
+                let sorted = |mut i: Items| {
+                    i.sort();
+                    i
+                };
+                if sorted(items_of(&mut new, format, fields)?) != sorted(items.clone()) {
+                    return Err(MORE.to_owned());
+                }
             }
         }
     }
@@ -544,7 +640,9 @@ fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
             // "4/12": the other half stays
             Some(second) => {
                 let text = head.text(id).unwrap_or_default();
-                let (n, total) = text.split_once('/').unwrap_or((&text, ""));
+                // many programs end their texts with a zero
+                let text = text.trim_end_matches('\0');
+                let (n, total) = text.split_once('/').unwrap_or((text, ""));
                 let new = values.first().map_or("", String::as_str);
                 let (n, total) = if second { (n, new) } else { (new, total) };
                 let text = match (n, total) {
@@ -641,21 +739,25 @@ fn change(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<()> {
         fields, pictures, ..
     } = wanted;
     let options = WriteOptions::default();
+    let new = match wanted.items {
+        Some(i) => i.clone(),
+        None => comments::change(items_of(file, format, fields)?, fields),
+    };
     let set = |c: &mut VorbisComments| {
-        for (field, values) in fields {
-            // names ignore case, but `remove` does not
-            let keys = c.items().map(|(k, _)| k.to_owned());
-            let old: Vec<String> = keys.filter(|k| is_comment(*field, k)).collect();
-            for key in old {
-                c.remove(&key).for_each(drop);
-            }
-            for v in values {
-                c.push(field.vorbis()[0].to_owned(), v.clone());
-            }
+        // names ignore case, but `remove` does not
+        let keys = c.items().map(|(k, _)| k.to_owned());
+        let old: Vec<String> = keys
+            .filter(|k| fields.keys().any(|f| comments::touches(*f, k)))
+            .collect();
+        for key in old {
+            c.remove(&key).for_each(drop);
+        }
+        for (key, value) in &new {
+            c.push(key.clone(), value.clone());
         }
     };
     context("reading tags", file.rewind())?;
-    let parse = ParseOptions::new();
+    let parse = as_stored();
     match format {
         Format::Mp3 => unreachable!("has its own editor"),
         Format::Flac => {
@@ -706,10 +808,6 @@ fn change(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<()> {
 }
 
 const COVR: AtomIdent<'_> = AtomIdent::Fourcc(*b"covr");
-
-fn is_comment(field: Field, key: &str) -> bool {
-    field.vorbis().iter().any(|k| k.eq_ignore_ascii_case(key))
-}
 
 fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
     for (field, values) in fields {
@@ -782,7 +880,7 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
     let comments = |c: &VorbisComments| -> Vec<Vec<u8>> {
         let items = c
             .items()
-            .filter(|(k, _)| !fields.keys().any(|f| is_comment(*f, k)));
+            .filter(|(k, _)| !fields.keys().any(|f| comments::touches(*f, k)));
         let mut out: Vec<_> = items
             .map(|(k, v)| format!("{k}={v}").into_bytes())
             .collect();
@@ -804,7 +902,7 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
         out
     };
     context("reading tags", file.rewind())?;
-    let options = ParseOptions::new();
+    let options = as_stored();
     Ok(match format {
         Format::Mp3 => unreachable!("has its own check"),
         Format::Flac => {
@@ -881,4 +979,17 @@ fn flac_rest(file: &mut File) -> Result<(Vec<Vec<u8>>, usize)> {
     }
     out.push(size.saturating_sub(at).to_be_bytes().to_vec());
     Ok((out, pictures))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_zero_at_the_end_of_the_track_number() {
+        let mut head = Id3v2::new();
+        head.set_text(*b"TRCK", &["4\0".to_owned()]);
+        set_id3(&mut head, Field::TrackTotal, &["9".to_owned()]);
+        assert_eq!(head.text(*b"TRCK").unwrap(), "4/9");
+    }
 }

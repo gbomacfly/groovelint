@@ -36,7 +36,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 // paths are blobs: file names on Unix need not be valid UTF-8
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS library (
@@ -108,7 +108,9 @@ fn path(row: &Row<'_>, index: usize) -> rusqlite::Result<PathBuf> {
 fn add_functions(conn: &Connection) -> rusqlite::Result<()> {
     let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
     conn.create_scalar_function("fold", 1, flags, |c| {
-        Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase()))
+        // paths need not be valid UTF-8, and one of them must not end the whole query
+        let text = c.get_raw(0).as_bytes_or_null().unwrap_or_default();
+        Ok(text.map(|t| String::from_utf8_lossy(t).to_lowercase()))
     })?;
     conn.create_scalar_function("has_value", 2, flags, |c| {
         let (all, one): (Option<String>, String) = (c.get(0)?, c.get(1)?);
@@ -388,8 +390,8 @@ impl Db {
                 tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
-            // new: pictures (5), ID3v1 in the journal (6)
-            4 | 5 => {
+            // new: pictures (5), ID3v1 (6) and entries of FLAC files (7) in the journal
+            4..=6 => {
                 tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }

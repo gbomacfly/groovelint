@@ -143,7 +143,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                 pre { (visible(e)) }
             }
         }
-        @if back != "/backup" && view.config.has(Feature::Backup) && app.backups().state.failed() {
+        @if back != "/backup" && view.config.has(Feature::Backup) && app.backups().state.failed_for(&view.config.backup) {
             div .notice { strong { "The last backup failed. " } a href="/backup" { "Details" } }
         }
         @if !scan.errors.is_empty() {
@@ -218,7 +218,7 @@ pub fn index(app: &App, view: &View, filter: &Filter) -> Html {
                     button { "Search" }
                 }
                 @if matches!(filter.rule.as_str(), "whitespace" | "html-entity") && !hits.is_empty() {
-                    div .notice .row { span { "groovelint can clean this up everywhere at once, with a preview." } (fix_button("", &filter.rule)) }
+                    div .notice .row { span { "groovelint can clean this up everywhere at once, with a preview." } (fix_button(None, "", &filter.rule)) }
                 }
                 @if hits.is_empty() && totals.findings > 0 { p { "Nothing matches this filter." } }
                 ul .albums {
@@ -356,7 +356,7 @@ pub fn folder(
                                 @for f in findings {
                                     li {
                                         span { (finding(f)) }
-                                        @if c.has(Feature::Fixes) { (fix_button(folder, f.rule)) }
+                                        @if c.has(Feature::Fixes) { (fix_button(Some(lib.id), folder, f.rule)) }
                                         @if can_ignore {
                                             (ignore_button(&Ignore {
                                                 rule: Some(f.rule.to_owned()),
@@ -789,11 +789,12 @@ pub fn bytes(n: u64) -> String {
     }
 }
 
-/// For problems that need no decision.
-fn fix_button(folder: &str, rule: &str) -> Html {
+/// For problems that need no decision. Without a library, for everything.
+fn fix_button(library: Option<i64>, folder: &str, rule: &str) -> Html {
     html! {
         @if matches!(rule, "whitespace" | "html-entity") {
             form method="post" action="/fix" {
+                @if let Some(l) = library { input type="hidden" name="lib" value=(l); }
                 input type="hidden" name="folder" value=(folder);
                 button { "Fix" }
             }
@@ -836,7 +837,19 @@ fn run_state(run: &Run) -> String {
     format!("{} files: {}", run.total(), parts.join(", "))
 }
 
-pub fn runs(app: &App, view: &View, runs: &[Run]) -> Html {
+fn pager(url: &str, current: usize, pages: usize) -> Html {
+    html! {
+        @if pages > 1 {
+            nav .pages aria-label="Pages" {
+                @if current > 0 { a href={ (url) "?page=" (current - 1) } { "Previous" } }
+                span { "Page " (current + 1) " of " (pages) }
+                @if current + 1 < pages { a href={ (url) "?page=" (current + 1) } { "Next" } }
+            }
+        }
+    }
+}
+
+pub fn runs(app: &App, view: &View, runs: &[Run], current: usize, pages: usize) -> Html {
     page(
         "Changes",
         html! {
@@ -855,6 +868,7 @@ pub fn runs(app: &App, view: &View, runs: &[Run]) -> Html {
                         }
                     }
                 }
+                (pager("/changes", current, pages))
             }
         },
     )
@@ -957,13 +971,7 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
                         }
                     }
                 }
-                @if pages > 1 {
-                    nav .pages aria-label="Pages" {
-                        @if current > 0 { a href={ (url) "?page=" (current - 1) } { "Previous" } }
-                        span { "Page " (current + 1) " of " (pages) }
-                        @if current + 1 < pages { a href={ (url) "?page=" (current + 1) } { "Next" } }
-                    }
-                }
+                (pager(&url, current, pages))
             }
         },
     )
@@ -987,7 +995,6 @@ fn difference(run: i64, before: &Values, after: &Values) -> Html {
         }
     };
     match (before, after) {
-        (Values::Tags(before), Values::Tags(after)) => fields(before, after),
         (Values::Id3 { tags: a, id3v1: x }, Values::Id3 { tags: b, id3v1: y }) => {
             html! { (fields(a, b)) @if x != y { (id3v1_change(x.as_deref(), y.as_deref())) } }
         }
@@ -997,7 +1004,10 @@ fn difference(run: i64, before: &Values, after: &Values) -> Html {
         (Values::File { file: old }, Values::File { file: new }) => {
             pictures("file", old.as_slice(), new.as_slice())
         }
-        _ => html! {},
+        _ => match (before.tags(), after.tags()) {
+            (Some(before), Some(after)) => fields(before, after),
+            _ => html! {},
+        },
     }
 }
 

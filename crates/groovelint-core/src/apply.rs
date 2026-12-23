@@ -1,7 +1,7 @@
 //! Carries out planned changes and takes them back.
 
 use crate::db::{Db, Error, Library, Result};
-use crate::edit::{self, id3v1};
+use crate::edit::{self, id3v1, Fields};
 use crate::journal::{Change, Status, Values};
 use crate::walk::{Entry, Stamp};
 use crate::{cover_size, read_track};
@@ -22,10 +22,8 @@ pub fn apply(
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
     let mut changes = db.changes_with(run, &[Status::Planned, Status::Failed])?;
-    if sync != id3v1::Sync::Off {
-        for c in &mut changes {
-            extend(db, c, sync)?;
-        }
+    for c in &mut changes {
+        extend(db, c, sync)?;
     }
     db.start_run(run)?;
     process(db, &changes, Direction::Apply, writable, progress)
@@ -89,14 +87,16 @@ fn process(
     Ok(outcome)
 }
 
-/// Lets ID3v1 take part in a change of tags. If that fails, so will the change itself,
-/// which then says why.
+/// Adds to a change of tags what only the file itself knows: ID3v1 as wished, and the
+/// exact entries of FLAC and Ogg files, so that undoing restores them. If that fails, so
+/// will the change itself, which then says why.
 fn extend(db: &Db, c: &mut Change, sync: id3v1::Sync) -> Result<()> {
     let Values::Tags(tags) = &c.plan.after else {
         return Ok(());
     };
     let path = c.plan.library.join(&c.plan.path);
-    if !edit::is_mp3(&path) {
+    let mp3 = edit::is_mp3(&path);
+    if mp3 && sync == id3v1::Sync::Off {
         return Ok(());
     }
     // a file that has changed since the preview must be refused as always
@@ -108,11 +108,25 @@ fn extend(db: &Db, c: &mut Change, sync: id3v1::Sync) -> Result<()> {
     if !as_planned {
         return Ok(());
     }
-    if let Ok(Some((before, after))) = id3v1::extend(&path, tags, sync) {
+    let extended = if mp3 {
+        id3v1::extend(&path, tags, sync).ok().flatten()
+    } else {
+        items(&c.plan.before, tags, &path)
+    };
+    if let Some((before, after)) = extended {
         db.set_plan(c.id, &before, &after)?;
         (c.plan.before, c.plan.after) = (before, after);
     }
     Ok(())
+}
+
+fn items(before: &Values, after: &Fields, path: &Path) -> Option<(Values, Values)> {
+    let (old, new) = edit::items(path, after).ok()??;
+    let with = |tags: &Fields, items| Values::Items {
+        tags: tags.clone(),
+        items,
+    };
+    Some((with(before.tags()?, old), with(after, new)))
 }
 
 /// A change that could not be undone is still applied.
@@ -146,7 +160,7 @@ fn one(db: &mut Db, library: &Library, c: &Change, direction: Direction) -> Resu
         // never overwrite what somebody has changed in the meantime
         if !current.same(from) {
             let message = match &current {
-                Values::Tags(_) | Values::Id3 { .. } => format!(
+                v if v.tags().is_some() => format!(
                     "the file has other values by now ({}), so nothing was changed",
                     describe(&current)
                 ),
@@ -180,7 +194,7 @@ fn one(db: &mut Db, library: &Library, c: &Change, direction: Direction) -> Resu
 }
 
 fn describe(values: &Values) -> String {
-    let (Values::Tags(fields) | Values::Id3 { tags: fields, .. }) = values else {
+    let Some(fields) = values.tags() else {
         return String::new();
     };
     let parts = fields

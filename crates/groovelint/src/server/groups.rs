@@ -158,8 +158,13 @@ fn files_in(app: &App, folder: &str) -> Result<Vec<(Library, File)>> {
     Ok(out)
 }
 
-fn preview(app: &App, folder: &str, title: &str, steps: &[Step]) -> Result<Answer<i64>> {
-    let files = files_in(app, folder)?;
+fn preview(
+    app: &App,
+    files: &[(Library, File)],
+    folder: &str,
+    title: &str,
+    steps: &[Step],
+) -> Result<Answer<i64>> {
     if files.is_empty() {
         return Ok(Err(
             "There are no files here that groovelint may change.".to_owned()
@@ -197,7 +202,11 @@ pub(super) async fn run(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let group = view.config.action_group.iter().find(|g| g.name == name);
         match group {
             None => Ok(Err("This group does not exist (any more).".to_owned())),
-            Some(g) => preview(&app, &folder_field(&form), &g.name, &g.steps),
+            Some(g) => {
+                let folder = folder_field(&form);
+                let files = files_in(&app, &folder)?;
+                preview(&app, &files, &folder, &g.name, &g.steps)
+            }
         }
     });
     Ok(match answer.await? {
@@ -211,9 +220,24 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     if let Some(r) = still_changing(&app) {
         return Ok(r);
     }
-    let folder = folder_field(&fields(&body));
-    let steps = [Step::Clean { fields: Vec::new() }];
-    let answer = blocking(move || preview(&app, &folder, "Clean up spaces and HTML codes", &steps));
+    let form = fields(&body);
+    let answer = blocking(move || {
+        // as it is: names can begin or end with a space
+        let folder = field(&form, "folder").unwrap_or_default();
+        let library = field(&form, "lib").and_then(|l| l.parse::<i64>().ok());
+        let mut files = files_in(&app, folder)?;
+        if let Some(id) = library {
+            // only the albums on that page, not everything below
+            files.retain(|(l, _)| l.id == id);
+            let all: Vec<File> = files.iter().map(|(_, f)| f.clone()).collect();
+            let (own, _) = covers::own(&all, Path::new(folder));
+            let own: BTreeSet<&Path> = own.iter().map(|f| f.path.as_path()).collect();
+            files.retain(|(_, f)| own.contains(f.path.as_path()));
+        }
+        let steps = [Step::Clean { fields: Vec::new() }];
+        let title = "Clean up spaces and HTML codes";
+        preview(&app, &files, folder, title, &steps)
+    });
     Ok(match answer.await? {
         Ok(run) => to_run(Some(run)),
         Err(e) => refuse(&e),

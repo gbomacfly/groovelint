@@ -1617,3 +1617,160 @@ fn features_can_be_switched_off() {
     assert_eq!(s.get("/covers").status, 200);
     assert_eq!(s.get("/genres").status, 404);
 }
+
+/// Everything other programs do with FLAC tags: several artists, two names for the same
+/// thing, number and total in one entry.
+#[test]
+fn flac_entries_are_kept_exactly() {
+    let s = Server::start(200);
+    s.allow_changes();
+    let music = s.music().canonicalize().unwrap();
+    let files = contents(&music);
+    let is_flac = |p: &&PathBuf| p.extension().is_some_and(|e| e == "flac");
+    let source = files.keys().filter(is_flac).find(|p| {
+        let track = groovelint_core::read_track(&music.join(p));
+        track.is_ok_and(|t| t.title.is_some())
+    });
+    let odd = music.join("Odd");
+    fs::create_dir(&odd).unwrap();
+    let file = odd.join("a.flac");
+    fs::copy(music.join(source.unwrap()), &file).unwrap();
+    let own = |list: &[(&str, &str)]| -> edit::Items {
+        let one = |(k, v): &(&str, &str)| ((*k).to_owned(), (*v).to_owned());
+        list.iter().map(one).collect()
+    };
+    let entries = |path: &Path| {
+        let all: Fields = Field::ALL.into_iter().map(|f| (f, Vec::new())).collect();
+        let mut items = edit::items(path, &all).unwrap().unwrap().0;
+        items.sort();
+        items
+    };
+    let strange = own(&[
+        ("ARTIST", "Ann ft. X"),
+        ("ARTIST", "Bob"),
+        ("Album Artist", "Ann"),
+        ("DATE", "2021-05-17"),
+        ("TOTALTRACKS", "12"),
+        ("TRACKNUMBER", "03/12"),
+        ("TRACKTOTAL", "12"),
+        ("YEAR", "2021"),
+        ("title", "Song"),
+    ]);
+    let read: Fields = [
+        (Field::Artist, vec!["Ann ft. X".into(), "Bob".into()]),
+        (Field::AlbumArtist, vec!["Ann".into()]),
+        (Field::Date, vec!["2021-05-17".into()]),
+        (Field::TrackNumber, vec!["3".into()]),
+        (Field::TrackTotal, vec!["12".into()]),
+        (Field::Title, vec!["Song".into()]),
+    ]
+    .into();
+    let rest = Field::ALL.into_iter().filter(|f| !read.contains_key(f));
+    let empty: Fields = rest.map(|f| (f, Vec::new())).collect();
+    edit::write(&file, 1, &empty).unwrap();
+    edit::write_items(&file, 1, &read, &strange).unwrap();
+    let mut before = strange.clone();
+    before.sort();
+    assert_eq!(entries(&file), before);
+    // a name that is no UTF-8 must not break the search
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let name = std::ffi::OsStr::from_bytes(b"b\xff.flac");
+        fs::copy(&file, odd.join(name)).unwrap();
+    }
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let found = s.get("/files?lib=1&q=song+bob");
+    assert_eq!(found.status, 200, "{}", found.body);
+    assert_eq!(s.get("/files?lib=1&q=song").status, 200);
+
+    let id = "1:Odd/a.flac";
+    let apply = |form: &[(&str, &str)]| {
+        let run = change(&s, &[&[("file", id)], form].concat());
+        let url = format!("/changes/{}", run["run"]);
+        s.post(&url, "action=apply");
+        s.wait_until_idle();
+        let page = s.get(&url).body;
+        assert!(page.contains("1 files: 1 changed"), "{page}");
+        url
+    };
+    let undo = |url: &str| {
+        s.post(url, "action=undo");
+        s.wait_until_idle();
+        assert_eq!(entries(&file), before);
+    };
+    // only the title changes, "03/12" stays one entry
+    let form = [
+        ("action", "preview"),
+        ("o.title", "Song"),
+        ("f.title", "New"),
+    ];
+    let url = apply(&form);
+    let now = entries(&file);
+    assert!(
+        now.contains(&("TRACKNUMBER".into(), "03/12".into())),
+        "{now:?}"
+    );
+    undo(&url);
+
+    let url = apply(&[
+        ("action", "replace"),
+        ("r.find", "ft."),
+        ("r.with", "feat."),
+    ]);
+    let artists = edit::read(&file, [Field::Artist].into_iter()).unwrap();
+    assert_eq!(artists[&Field::Artist], ["Ann feat. X", "Bob"]);
+    undo(&url);
+
+    let number = [("action", "number"), ("start", "7"), ("with_total", "1")];
+    let url = apply(&number);
+    let now = entries(&file);
+    for part in [
+        ("TRACKNUMBER", "7"),
+        ("TRACKTOTAL", "7"),
+        ("TOTALTRACKS", "7"),
+    ] {
+        assert!(now.contains(&(part.0.into(), part.1.into())), "{now:?}");
+    }
+    undo(&url);
+
+    let form = [
+        ("action", "preview"),
+        ("o.date", "2021-05-17"),
+        ("f.date", "1999-01-02"),
+    ];
+    let url = apply(&form);
+    let now = entries(&file);
+    assert!(now.contains(&("YEAR".into(), "1999".into())), "{now:?}");
+    undo(&url);
+}
+
+/// The button of an album is for that album, also in the music folder itself.
+#[test]
+fn fixes_stay_in_their_folder() {
+    let s = Server::start(100);
+    s.allow_changes();
+    let music = s.music();
+    let files = contents(&music);
+    let mp3 = files.keys().find(|p| edit::is_mp3(p)).unwrap();
+    for folder in ["", "End ", "End /Below"] {
+        let folder = music.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        fs::copy(music.join(mp3), folder.join("zz.mp3")).unwrap();
+        let title = [(Field::Title, vec![" X ".to_owned()])].into();
+        edit::write(&folder.join("zz.mp3"), 1, &title).unwrap();
+    }
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let planned = |form: &[(&str, &str)]| {
+        let a = s.post("/fix", &encode(form));
+        let to = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        s.get(to.expect(&a.body)).body
+    };
+    for folder in ["", "End "] {
+        let page = planned(&[("lib", "1"), ("folder", folder)]);
+        assert!(page.contains("Preview for 1 files"), "{folder:?}: {page}");
+    }
+    assert!(!planned(&[("folder", "")]).contains("Preview for 1 files"));
+}

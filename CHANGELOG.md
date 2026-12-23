@@ -3,6 +3,31 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.11] - 2026-12-23
+
+### Added
+- *Changes* has pages. Until now, only the last 200 could be seen and undone there. (#46)
+
+### Changed
+- The database gets a new version. After the update, older versions of groovelint can no
+  longer open it.
+
+### Fixed
+- A single file name that is no valid UTF-8 broke the search in the file browser. (#42)
+- Search and replace, numbering and other actions were refused for files with several artists,
+  or with the track total under two names. (#43)
+- FLAC, Opus and Ogg files: undoing now restores the exact entries, also a second name for the
+  same field such as `YEAR` or `TOTALTRACKS`. Changing the title no longer splits a track number
+  such as `03/12` into two entries. (#44)
+- The “Fix” button of an album also changed the albums in its subfolders, and for loose tracks
+  in the music folder itself the whole library. It did nothing for folders with a space at the
+  end. (#45)
+- MP3 files: the year `0000` in ID3v1 made changes fail if ID3v1 is synchronised, and the track
+  total could not be set if the track number ends with a zero byte. (#46)
+- “The last backup failed” stayed for ever after the broken target had been removed. (#46)
+- Backups that were cut off left a copy of the database behind. (#46)
+- File browser: a slow answer could replace a newer one or swallow typed letters. (#46)
+
 ## [0.3.10] - 2026-12-23
 
 ### Added

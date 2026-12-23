@@ -1,7 +1,7 @@
 //! Tags from file and folder names.
 
 use crate::db::File;
-use crate::edit::{supported, Field, Fields};
+use crate::edit::{self, supported, Field, Fields};
 use crate::journal::{Plan, Values};
 use std::path::{Path, PathBuf};
 
@@ -238,14 +238,23 @@ pub fn plan(library: &Path, files: &[File], folder: &Path, options: &Options) ->
         if after.is_empty() {
             continue;
         }
-        let before = after.keys().map(|field| {
-            let old = field.of(track).into_iter().flat_map(|v| v.split('\0'));
-            (*field, old.map(str::to_owned).collect())
-        });
+        // the scan only keeps the first of several artists
+        let replaced = after.keys().any(|field| field.of(track).is_some());
+        let exact = replaced
+            .then(|| edit::read(&library.join(&f.path), after.keys().copied()).ok())
+            .flatten();
+        let scanned = || {
+            let old = |field: &Field| {
+                let v = field.of(track).into_iter().flat_map(|v| v.split('\0'));
+                v.map(str::to_owned).collect()
+            };
+            after.keys().map(|field| (*field, old(field))).collect()
+        };
+        let before: Fields = exact.unwrap_or_else(scanned);
         out.plans.push(Plan {
             library: library.to_path_buf(),
             path: f.path.clone(),
-            before: Values::Tags(before.collect()),
+            before: Values::Tags(before),
             after: Values::Tags(after),
         });
     }

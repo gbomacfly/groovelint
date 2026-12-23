@@ -83,7 +83,7 @@ fn load(app: &App, library: i64, folder: &str) -> Result<Option<Folder>> {
 }
 
 /// The files of the albums in exactly this folder, disc folders included.
-fn own<'a>(files: &'a [File], folder: &Path) -> (Vec<&'a File>, bool) {
+pub(super) fn own<'a>(files: &'a [File], folder: &Path) -> (Vec<&'a File>, bool) {
     let albums = group(files);
     let here = || albums.iter().filter(|a| a.folder == folder);
     let loose = here().any(|a| a.kind == Kind::Loose) || here().count() > 1;

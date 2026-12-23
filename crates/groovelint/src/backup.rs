@@ -29,6 +29,27 @@ const FOLDER: &str = "GROOVELINT_BACKUP";
 /// After a failure, try again after this time.
 const RETRY: i64 = 3600;
 
+/// Beginning of the names of working folders.
+const WORKSPACE: &str = ".backup-";
+
+/// Working folders of backups that were cut off, for example by stopping the container.
+/// Each holds a copy of the whole database.
+pub fn clean_workspaces(paths: &Paths) {
+    let dir = paths.db.parent().filter(|d| !d.as_os_str().is_empty());
+    let entries = fs::read_dir(dir.unwrap_or(Path::new(".")));
+    for e in entries.into_iter().flatten().flatten() {
+        let ours = e.file_name().to_string_lossy().starts_with(WORKSPACE);
+        // another process may be making one right now
+        let old = e.metadata().and_then(|m| m.modified()).ok();
+        let old = old.and_then(|t| t.elapsed().ok());
+        if ours && old.is_some_and(|t| t.as_secs() > 3600) {
+            if let Err(e) = fs::remove_dir_all(e.path()) {
+                eprintln!("groovelint: removing an unfinished backup: {e}");
+            }
+        }
+    }
+}
+
 /// Where the files of this installation are.
 #[derive(Clone)]
 pub struct Paths {
@@ -57,7 +78,7 @@ impl Paths {
         let dir = self.db.parent().filter(|d| !d.as_os_str().is_empty());
         let mut builder = tempfile::Builder::new();
         builder
-            .prefix(".backup-")
+            .prefix(WORKSPACE)
             .permissions(fs::Permissions::from_mode(0o700));
         builder
             .tempdir_in(dir.unwrap_or(Path::new(".")))
@@ -95,6 +116,15 @@ impl State {
 
     pub fn failed(&self) -> bool {
         self.error.is_some() || self.targets.iter().any(|t| t.error.is_some())
+    }
+
+    /// Whether something is wrong with the present targets. What was removed after a
+    /// failure must not be reported for ever.
+    pub fn failed_for(&self, backup: &Backup) -> bool {
+        let folder = folder(backup).map(|f| f.to_string_lossy().into_owned());
+        let names: Vec<&String> = folder.iter().chain(&backup.remotes).collect();
+        let bad = |t: &Target| t.error.is_some() && names.contains(&&t.name);
+        !names.is_empty() && (self.error.is_some() || self.targets.iter().any(bad))
     }
 }
 
@@ -138,7 +168,7 @@ pub fn is_due(backup: &Backup, state: &State, now: &ZonedDateTime) -> bool {
         return true; // the first one at once
     };
     let now_seconds = now.timestamp().as_second();
-    if state.failed() && now_seconds - tried >= RETRY {
+    if state.failed_for(backup) && now_seconds - tried >= RETRY {
         return true;
     }
     last_due(backup, now).is_some_and(|d| d.timestamp().as_second() > tried)
@@ -735,5 +765,44 @@ mod tests {
             ..daily
         }));
         assert!(!wanted(&Backup::default()));
+    }
+
+    #[test]
+    fn removed_targets_are_no_failure() {
+        let bad = Target {
+            name: "nas:x".into(),
+            error: Some("no".into()),
+            ..Target::default()
+        };
+        let state = State {
+            targets: vec![bad],
+            ..State::default()
+        };
+        let with = |remotes: &[&str]| Backup {
+            folder: Some("/backup".into()),
+            remotes: remotes.iter().map(|r| (*r).to_owned()).collect(),
+            ..Backup::default()
+        };
+        assert!(state.failed_for(&with(&["nas:x"])));
+        assert!(!state.failed_for(&with(&["nas:y"])));
+        assert!(!state.failed_for(&with(&[])));
+    }
+
+    #[test]
+    fn leftovers_are_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            db: dir.path().join("g.db"),
+            config: dir.path().join("g.toml"),
+        };
+        for (name, age) in [(".backup-old", 7200), (".backup-new", 0), ("other", 7200)] {
+            fs::create_dir(dir.path().join(name)).unwrap();
+            let time = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            let folder = File::open(dir.path().join(name)).unwrap();
+            folder.set_modified(time).unwrap();
+        }
+        clean_workspaces(&paths);
+        let there = |n: &str| dir.path().join(n).exists();
+        assert!(!there(".backup-old") && there(".backup-new") && there("other"));
     }
 }

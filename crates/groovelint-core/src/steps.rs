@@ -468,10 +468,15 @@ fn entity(name: &str) -> Option<char> {
     })
 }
 
+/// Whether the scan knows all of these fields.
+fn known(file: &File, fields: &[Field]) -> bool {
+    file.track.is_ok() && fields.iter().all(|f| f.scanned())
+}
+
 /// The present values, from the scan if it knows all of these fields.
 pub fn current(library: &Path, file: &File, fields: &[Field]) -> Result<Fields, String> {
     match &file.track {
-        Ok(track) if fields.iter().all(|f| f.scanned()) => {
+        Ok(track) if known(file, fields) => {
             let values = |f: Field| -> Vec<String> {
                 let v = f.of(track).into_iter().flat_map(|v| v.split('\0'));
                 v.map(str::to_owned).collect()
@@ -539,9 +544,23 @@ pub fn plan(files: &[(&Path, &File)], steps: &[Step]) -> Result<Planned, String>
                 continue;
             }
         }
-        let mut after = before.clone();
-        for step in &ready {
-            step.apply(&f.path, &mut after, &place);
+        let run = |before: &Fields| {
+            let mut after = before.clone();
+            for step in &ready {
+                step.apply(&f.path, &mut after, &place);
+            }
+            after
+        };
+        let mut before = before;
+        let mut after = run(&before);
+        // the scan only keeps the first of several artists, so what is going to change
+        // is read from the file itself
+        if before != after && known(f, &fields) {
+            // unreadable by now: applying will notice it and say so
+            if let Ok(b) = edit::read(&library.join(&f.path), fields.iter().copied()) {
+                before = b;
+                after = run(&before);
+            }
         }
         let values = match sync.filter(|_| mp3) {
             Some(sync) => match id3v1::plan(&library.join(&f.path), &before, after, sync) {

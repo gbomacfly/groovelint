@@ -55,7 +55,9 @@ function guarded(action) {
 }
 
 // ---- navigation without reloading
+let visit = 0;
 async function go(url, push = true, focus = "") {
+  const mine = ++visit;
   let page;
   try {
     const r = await fetch(url);
@@ -63,6 +65,8 @@ async function go(url, push = true, focus = "") {
   } catch {
     return toast("The server is not reachable.");
   }
+  // a slow answer must not replace a newer one
+  if (mine !== visit) return;
   const fresh = $("#browser", page);
   if (!fresh) return (location.href = url);
   const side = $("#groups").scrollTop;
@@ -89,13 +93,18 @@ let typing;
 function submitSearch(form, now) {
   clearTimeout(typing);
   typing = setTimeout(() => {
-    const name = document.activeElement?.name;
-    const at = document.activeElement?.selectionStart;
+    const typedIn = document.activeElement;
+    const name = typedIn?.name;
     guarded(async () => {
       await go("/files?" + new URLSearchParams(new FormData(form)));
       const input = name && $(`form[data-go] input[name="${name}"]:not([type=hidden])`);
-      input?.focus();
-      if (input?.type === "search") input.setSelectionRange(at, at);
+      if (!input || input === typedIn) return;
+      input.focus();
+      if (input.type === "search") {
+        // what was typed while the answer was on its way
+        input.value = typedIn.value;
+        input.setSelectionRange(typedIn.selectionStart, typedIn.selectionStart);
+      }
     });
   }, now ? 0 : 250);
 }

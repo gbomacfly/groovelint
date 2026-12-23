@@ -210,6 +210,8 @@ pub fn serve(o: Options) -> Result<()> {
     let _lock = crate::backup::lock(&paths)?;
     if _lock.is_none() {
         eprintln!("groovelint: another groovelint uses the same database");
+    } else {
+        crate::backup::clean_workspaces(&paths);
     }
     let login = Login::load(&o.db_file)?;
     introduce(&o, &view.config, &login, &paths)?;
@@ -329,7 +331,7 @@ fn introduce(o: &Options, config: &Config, login: &Login, paths: &Paths) -> Resu
         None => "backup only by hand".to_owned(),
     });
     let last = crate::backup::State::load(paths);
-    if last.failed() && config.has(Feature::Backup) {
+    if last.failed_for(backup) && config.has(Feature::Backup) {
         say("the last backup failed, see the page for backups".to_owned());
     }
     if !backup.remotes.is_empty() && !crate::backup::has_rclone() {
@@ -955,6 +957,9 @@ async fn plan_genres(State(app): State<Arc<App>>, body: Bytes) -> Reply {
 
 /// Merged genres that have come back with new files.
 async fn plan_known_genres(State(app): State<Arc<App>>) -> Reply {
+    if let Some(r) = still_changing(&app) {
+        return Ok(r);
+    }
     let run = blocking(move || {
         let map = app.fresh_view()?.config.genre_map.clone();
         plan(&app, &map, true, "", "Genres merged before", &[])
@@ -1025,11 +1030,10 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     }
     let config = app.view().config.clone();
     let (run, unmatched) = blocking(move || {
-        let mut db = lock(&app.db);
         let mut plans = Vec::new();
         let mut unmatched = Vec::new();
         for lib in &app.libraries {
-            let files = db.files(lib.id)?;
+            let files = lock(&app.db).files(lib.id)?;
             let o = filename::plan(&lib.path, &files, Path::new(&folder), &options);
             plans.extend(o.plans);
             unmatched.extend(o.unmatched.into_iter().map(|f| (lib.id, f)));
@@ -1039,7 +1043,7 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         }
         let run = match plans.is_empty() {
             true => None,
-            false => Some(db.add_run(&title, now(), &[], &plans)?),
+            false => Some(lock(&app.db).add_run(&title, now(), &[], &plans)?),
         };
         Ok((run, unmatched))
     })
@@ -1057,11 +1061,15 @@ async fn forget_genre(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     Ok(Redirect::to("/genres").into_response())
 }
 
-async fn runs(State(app): State<Arc<App>>) -> Reply {
+async fn runs(State(app): State<Arc<App>>, Query(q): Query<PageQuery>) -> Reply {
     let page = blocking(move || {
         let view = app.fresh_view()?;
-        let runs = lock(&app.db).runs()?;
-        Ok(ui::runs(&app, &view, &runs))
+        let db = lock(&app.db);
+        let pages = db.run_count()?.div_ceil(ui::PER_PAGE).max(1);
+        let page = q.page.min(pages - 1);
+        let runs = db.runs(page * ui::PER_PAGE, ui::PER_PAGE)?;
+        drop(db);
+        Ok(ui::runs(&app, &view, &runs, page, pages))
     });
     Ok(html(page.await?))
 }
