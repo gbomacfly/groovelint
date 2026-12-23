@@ -62,7 +62,7 @@ impl Id3v2 {
         let data = &self.frames.iter().find(|f| f.id == id)?.data;
         let (encoding, text) = data.split_first()?;
         let utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
-            let units = bytes.chunks_exact(2).map(|b| read([b[0], b[1]]));
+            let units = bytes.as_chunks().0.iter().map(|b| read(*b));
             String::from_utf16_lossy(&units.collect::<Vec<_>>())
         };
         Some(match encoding {
