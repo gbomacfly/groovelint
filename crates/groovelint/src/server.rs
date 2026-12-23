@@ -1,11 +1,13 @@
 //! The web server. Pages are built in `ui.rs`; this file holds state, routes and
 //! the background scan.
 
+pub mod covers;
+
 use crate::report::{report, Report};
 use crate::ui;
 use anyhow::{bail, Context, Result};
 use axum::body::Bytes;
-use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -14,6 +16,7 @@ use axum::Router;
 use groovelint_core::album::group;
 use groovelint_core::check::{check, Covers, REQUIRED, RULES};
 use groovelint_core::config::{Config, Ignore};
+use groovelint_core::cover::image_type;
 use groovelint_core::db::{Db, Library};
 use groovelint_core::journal::Plan;
 use groovelint_core::scan::scan;
@@ -386,6 +389,15 @@ fn router(app: Arc<App>) -> Router {
         .route("/", get(index))
         .route("/folder", get(folder))
         .route("/cover", get(cover))
+        .route("/covers", get(covers::overview).post(covers::plan_all))
+        .route(
+            "/cover/edit",
+            get(covers::edit)
+                .post(covers::plan)
+                .layer(DefaultBodyLimit::max(covers::MAX_UPLOAD)),
+        )
+        .route("/image", get(covers::image))
+        .route("/picture/{run}/{hash}", get(covers::picture))
         .route("/settings", get(settings).post(save_settings))
         .route("/ignore", post(ignore))
         .route("/unignore", post(unignore))
@@ -559,29 +571,19 @@ async fn cover(State(app): State<Arc<App>>, Query(q): Query<FolderQuery>) -> Rep
                 .find(|f| f.track.as_ref().is_ok_and(|t| t.embedded_pictures > 0))
                 .and_then(|f| embedded_cover(&lib.path.join(&f.path))),
         };
-        let image = data.and_then(|d| Some((image_type(&d)?, d)));
-        Ok(match image {
-            Some((kind, data)) => (
-                [
-                    (header::CONTENT_TYPE, kind),
-                    (header::CACHE_CONTROL, "max-age=300"),
-                ],
-                data,
-            )
-                .into_response(),
-            None => StatusCode::NOT_FOUND.into_response(),
-        })
+        Ok(send_image(data, "no-cache"))
     })
     .await
 }
 
-fn image_type(data: &[u8]) -> Option<&'static str> {
-    match data {
-        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
-        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
-        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
-        _ => None,
+/// Only what is a picture is sent as one.
+fn send_image(data: Option<Vec<u8>>, cache: &'static str) -> Response {
+    match data.and_then(|d| Some((image_type(&d)?, d))) {
+        Some((kind, data)) => {
+            let headers = [(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, cache)];
+            (headers, data).into_response()
+        }
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 

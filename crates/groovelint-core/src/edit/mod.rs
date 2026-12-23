@@ -9,9 +9,11 @@
 
 mod field;
 mod id3v2;
+mod picture;
 mod tail;
 
 pub use field::{Field, Fields};
+pub use picture::{image, with_front, Raw};
 
 use crate::{read_track, Track};
 use id3v2::Id3v2;
@@ -20,7 +22,7 @@ use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::flac::FlacFile;
 use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst, Mp4File};
 use lofty::ogg::tag::VorbisComments;
-use lofty::ogg::{OpusFile, VorbisFile};
+use lofty::ogg::{OggPictureStorage, OpusFile, VorbisFile};
 use lofty::probe::Probe;
 use lofty::tag::Accessor;
 use std::fs::{self, File};
@@ -32,6 +34,7 @@ use tail::Tail;
 type Result<T> = std::result::Result<T, String>;
 
 const MORE: &str = "the check failed: more than the wanted fields would change";
+const UNSUPPORTED: &str = "this file type cannot be changed yet";
 const TEMP_PREFIX: &str = ".groovelint-";
 
 fn context<T, E: std::fmt::Display>(what: &str, r: std::result::Result<T, E>) -> Result<T> {
@@ -96,10 +99,97 @@ pub fn temp_file(path: &Path, change: i64) -> PathBuf {
     path.with_file_name(format!("{TEMP_PREFIX}{change}.tmp"))
 }
 
+/// The embedded pictures of a file.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pictures {
+    pub raw: Vec<Raw>,
+    /// Size of the ID3v2 tag. Undoing restores it, or the space of a removed
+    /// cover would stay in the file.
+    pub area: Option<usize>,
+}
+
+pub fn read_pictures(path: &Path) -> Result<Pictures> {
+    let format = format(path).ok_or(UNSUPPORTED)?;
+    let mut file = context("reading the file", File::open(path))?;
+    std::panic::catch_unwind(move || pictures(&mut file, format))
+        .unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
+}
+
+/// The front cover as it has to be stored in this file.
+pub fn front(path: &Path, image: &[u8]) -> Result<Raw> {
+    picture::front(format(path).ok_or(UNSUPPORTED)?, image)
+}
+
+/// What a change sets. Everything else must stay the same.
+#[derive(Clone, Copy)]
+struct Wanted<'a> {
+    fields: &'a Fields,
+    pictures: Option<&'a Pictures>,
+}
+
 /// Sets these fields and nothing else. `change` only serves to name the temporary
 /// file.
 pub fn write(path: &Path, change: i64, fields: &Fields) -> Result<()> {
-    let format = format(path).ok_or("this file type cannot be changed yet")?;
+    let format = format(path).ok_or(UNSUPPORTED)?;
+    let wanted = Wanted {
+        fields,
+        pictures: None,
+    };
+    replace(path, change, |temp| build(path, temp, format, wanted))
+}
+
+/// Replaces all embedded pictures and nothing else.
+pub fn write_pictures(path: &Path, change: i64, pictures: &Pictures) -> Result<()> {
+    let format = format(path).ok_or(UNSUPPORTED)?;
+    let wanted = Wanted {
+        fields: &Fields::new(),
+        pictures: Some(pictures),
+    };
+    replace(path, change, |temp| build(path, temp, format, wanted))
+}
+
+/// The content of a cover file; `None` if there is none.
+pub fn read_file(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::symlink_metadata(path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Ok(m) if !m.is_file() => Err("not a regular file".to_owned()),
+        _ => context("reading the file", fs::read(path)).map(Some),
+    }
+}
+
+/// Creates, replaces or, with `None`, removes a cover file.
+pub fn write_file(path: &Path, change: i64, data: Option<&[u8]>) -> Result<()> {
+    let exists = read_file(path)?.is_some();
+    let Some(data) = data else {
+        if exists {
+            context("removing the file", fs::remove_file(path))?;
+            sync_folder(path);
+        }
+        return Ok(());
+    };
+    let build = |temp: &Path| {
+        let mut new = context("creating the new file", File::create(temp))?;
+        context("writing", new.write_all(data))?;
+        if exists {
+            let old = context("reading the file", File::open(path))?;
+            copy_attributes(path, &old, &new)?;
+        }
+        context("writing to disk", new.sync_all())
+    };
+    if exists {
+        return replace(path, change, build);
+    }
+    let temp = temp_file(path, change);
+    let result = build(&temp).and_then(|()| context("creating the file", fs::rename(&temp, path)));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp);
+    }
+    sync_folder(path);
+    result
+}
+
+/// Lets `build` create the new file and puts it in the place of the old one.
+fn replace(path: &Path, change: i64, build: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
     let before = context("reading the file", fs::symlink_metadata(path))?;
     if !before.is_file() {
         return Err("not a regular file".to_owned());
@@ -108,7 +198,8 @@ pub fn write(path: &Path, change: i64, fields: &Fields) -> Result<()> {
         return Err("the file has hard links, for example a running torrent".to_owned());
     }
     let temp = temp_file(path, change);
-    let result = std::panic::catch_unwind(|| build(path, &temp, format, fields))
+    let build = std::panic::AssertUnwindSafe(|| build(&temp));
+    let result = std::panic::catch_unwind(build)
         .unwrap_or_else(|_| Err("the tag parser crashed on this file".to_owned()))
         .and_then(|()| {
             let after = context("reading the file", fs::symlink_metadata(path))?;
@@ -128,14 +219,19 @@ pub fn write(path: &Path, change: i64, fields: &Fields) -> Result<()> {
         let _ = fs::remove_file(&temp);
         return result;
     }
-    // makes the rename survive a power failure
-    if let Some(Ok(dir)) = path.parent().map(File::open) {
-        let _ = dir.sync_all();
-    }
+    sync_folder(path);
     Ok(())
 }
 
-fn build(path: &Path, temp: &Path, format: Format, fields: &Fields) -> Result<()> {
+/// Makes a rename survive a power failure.
+fn sync_folder(path: &Path) {
+    if let Some(Ok(dir)) = path.parent().map(File::open) {
+        let _ = dir.sync_all();
+    }
+}
+
+fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result<()> {
+    let fields = wanted.fields;
     let track = read_track(path)?;
     let mut old = context("reading the file", File::open(path))?;
     let mut new = context(
@@ -148,12 +244,12 @@ fn build(path: &Path, temp: &Path, format: Format, fields: &Fields) -> Result<()
             .open(temp),
     )?;
     match format {
-        Format::Mp3 => mp3(&mut old, &mut new, &track, fields)?,
+        Format::Mp3 => mp3(&mut old, &mut new, &track, wanted)?,
         _ => {
             context("copying the file", io::copy(&mut old, &mut new))?;
-            let before = snapshot(&mut old, format, fields)?;
-            change(&mut new, format, fields)?;
-            if snapshot(&mut new, format, fields)? != before {
+            let before = snapshot(&mut old, format, wanted)?;
+            change(&mut new, format, wanted)?;
+            if snapshot(&mut new, format, wanted)? != before {
                 return Err(MORE.to_owned());
             }
         }
@@ -162,11 +258,21 @@ fn build(path: &Path, temp: &Path, format: Format, fields: &Fields) -> Result<()
         return Err("the check failed: the new values are not read back correctly".to_owned());
     }
     // the same view as everywhere else in the program
+    let is = read_track(temp)?;
     let mut expected = track;
+    if let Some(p) = wanted.pictures {
+        if pictures(&mut new, format)?.raw != p.raw
+            || (is.embedded_pictures == 0) != p.raw.is_empty()
+        {
+            return Err("the check failed: the picture is not read back correctly".to_owned());
+        }
+        expected.embedded_pictures = is.embedded_pictures;
+        expected.embedded_pixels = is.embedded_pixels;
+    }
     for (field, values) in fields {
         field.set(&mut expected, values);
     }
-    if read_track(temp)? != expected {
+    if is != expected {
         return Err(MORE.to_owned());
     }
     copy_attributes(path, &old, &new)?;
@@ -247,13 +353,14 @@ fn read_mp3(file: &mut File) -> Result<Mp3> {
     })
 }
 
-fn mp3(old: &mut File, new: &mut File, track: &Track, fields: &Fields) -> Result<()> {
+fn mp3(old: &mut File, new: &mut File, track: &Track, wanted: Wanted<'_>) -> Result<()> {
+    let fields = wanted.fields;
     let Mp3 {
         head: old_head,
         tail: old_tail,
         audio,
     } = read_mp3(old)?;
-    let ids: Vec<_> = fields.keys().map(|f| f.id3v2()).collect();
+    let mut ids: Vec<_> = fields.keys().map(|f| f.id3v2()).collect();
     let mut head = match &old_head {
         Some(h) => h.clone(),
         // a new tag hides the old ones, so it has to take over what they contain
@@ -279,6 +386,12 @@ fn mp3(old: &mut File, new: &mut File, track: &Track, fields: &Fields) -> Result
             None => Vec::new(),
         };
         tail.set(*field, &old_values, &fields[field]);
+    }
+    if let Some(p) = wanted.pictures {
+        ids.push(PICTURE);
+        let frames = p.raw.iter().map(|r| picture::to_id3(r));
+        head.set_frames(PICTURE, frames.collect::<Result<_>>()?);
+        head.fit(p.area);
     }
 
     context("writing", new.write_all(&head.to_bytes()?))?;
@@ -323,7 +436,70 @@ fn from_id3v1(track: &Track, tail: &Tail) -> Id3v2 {
     head
 }
 
-fn change(file: &mut File, format: Format, fields: &Fields) -> Result<()> {
+/// Frame of an embedded picture.
+const PICTURE: [u8; 4] = *b"APIC";
+
+fn pictures(file: &mut File, format: Format) -> Result<Pictures> {
+    let options = ParseOptions::new();
+    context("reading tags", file.rewind())?;
+    let ogg = |c: &VorbisComments| -> Vec<Raw> {
+        let all = c.pictures().iter();
+        all.map(|(p, i)| picture::from_flac(p, *i)).collect()
+    };
+    let raw = match format {
+        Format::Mp3 => {
+            let head = read_mp3(file)?.head;
+            let frames = head.iter().flat_map(|h| &h.frames);
+            let raw = frames
+                .filter(|f| f.id == PICTURE)
+                .map(|f| picture::from_id3(f.flags, &f.data));
+            return Ok(Pictures {
+                raw: raw.collect(),
+                area: Some(head.as_ref().map_or(0, |h| h.area)),
+            });
+        }
+        Format::Flac => {
+            let f = context("reading tags", FlacFile::read_from(file, options))?;
+            if f.vorbis_comments()
+                .is_some_and(|c| !c.pictures().is_empty())
+            {
+                return Err("unusual place of the picture in the FLAC file".to_owned());
+            }
+            let all = f.pictures().iter();
+            all.map(|(p, i)| picture::from_flac(p, *i)).collect()
+        }
+        Format::Opus => {
+            ogg(context("reading tags", OpusFile::read_from(file, options))?.vorbis_comments())
+        }
+        Format::Vorbis => {
+            ogg(context("reading tags", VorbisFile::read_from(file, options))?.vorbis_comments())
+        }
+        Format::Mp4 => {
+            let f = context("reading tags", Mp4File::read_from(file, options))?;
+            let all = f.ilst().and_then(Ilst::pictures).into_iter().flatten();
+            all.map(picture::from_mp4).collect()
+        }
+    };
+    Ok(Pictures { raw, area: None })
+}
+
+fn set_ogg_pictures(
+    storage: &mut impl OggPictureStorage,
+    pictures: Option<&Pictures>,
+) -> Result<()> {
+    let Some(p) = pictures else {
+        return Ok(());
+    };
+    storage.remove_pictures();
+    for raw in &p.raw {
+        let (picture, info) = picture::to_flac(raw)?;
+        context("the picture", storage.insert_picture(picture, Some(info)))?;
+    }
+    Ok(())
+}
+
+fn change(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<()> {
+    let Wanted { fields, pictures } = wanted;
     let options = WriteOptions::default();
     let set = |c: &mut VorbisComments| {
         for (field, values) in fields {
@@ -351,18 +527,21 @@ fn change(file: &mut File, format: Format, fields: &Fields) -> Result<()> {
                 f.set_vorbis_comments(VorbisComments::default());
             }
             f.vorbis_comments_mut().map(set);
+            set_ogg_pictures(&mut f, pictures)?;
             context("reading tags", file.rewind())?;
             context("writing tags", f.save_to(file, options))
         }
         Format::Opus => {
             let mut f = context("reading tags", OpusFile::read_from(file, parse))?;
             set(f.vorbis_comments_mut());
+            set_ogg_pictures(f.vorbis_comments_mut(), pictures)?;
             context("reading tags", file.rewind())?;
             context("writing tags", f.save_to(file, options))
         }
         Format::Vorbis => {
             let mut f = context("reading tags", VorbisFile::read_from(file, parse))?;
             set(f.vorbis_comments_mut());
+            set_ogg_pictures(f.vorbis_comments_mut(), pictures)?;
             context("reading tags", file.rewind())?;
             context("writing tags", f.save_to(file, options))
         }
@@ -373,12 +552,20 @@ fn change(file: &mut File, format: Format, fields: &Fields) -> Result<()> {
             }
             if let Some(ilst) = f.ilst_mut() {
                 set_mp4(ilst, fields)?;
+                if let Some(p) = pictures {
+                    ilst.remove(&COVR).for_each(drop);
+                    for raw in &p.raw {
+                        ilst.insert_picture(picture::to_mp4(raw)?);
+                    }
+                }
             }
             context("reading tags", file.rewind())?;
             context("writing tags", f.save_to(file, options))
         }
     }
 }
+
+const COVR: AtomIdent<'_> = AtomIdent::Fourcc(*b"covr");
 
 fn is_comment(field: Field, key: &str) -> bool {
     field.vorbis().iter().any(|k| k.eq_ignore_ascii_case(key))
@@ -410,7 +597,9 @@ fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
 }
 
 /// Everything in the file that must not change, as comparable pieces.
-fn snapshot(file: &mut File, format: Format, fields: &Fields) -> Result<Vec<Vec<u8>>> {
+fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<Vec<u8>>> {
+    let Wanted { fields, pictures } = wanted;
+    let keep_pictures = pictures.is_none();
     let comments = |c: &VorbisComments| -> Vec<Vec<u8>> {
         let items = c
             .items()
@@ -419,7 +608,7 @@ fn snapshot(file: &mut File, format: Format, fields: &Fields) -> Result<Vec<Vec<
             .map(|(k, v)| format!("{k}={v}").into_bytes())
             .collect();
         out.push(c.vendor().as_bytes().to_vec());
-        for (picture, info) in lofty::ogg::OggPictureStorage::pictures(c) {
+        for (picture, info) in c.pictures().iter().filter(|_| keep_pictures) {
             out.push(
                 format!(
                     "{:?} {:?} {info:?}",
@@ -439,11 +628,15 @@ fn snapshot(file: &mut File, format: Format, fields: &Fields) -> Result<Vec<Vec<
         Format::Flac => {
             let f = context("reading tags", FlacFile::read_from(file, options))?;
             let mut out = f.vorbis_comments().map(comments).unwrap_or_default();
-            for (picture, info) in lofty::ogg::OggPictureStorage::pictures(&f) {
+            for (picture, info) in f.pictures().iter().filter(|_| keep_pictures) {
                 out.push(format!("{:?} {info:?}", picture.pic_type()).into());
                 out.push(picture.data().to_vec());
             }
-            out.extend(flac_rest(file)?);
+            let (rest, blocks) = flac_rest(file)?;
+            if blocks != f.pictures().len() {
+                return Err("a damaged picture in the FLAC file would get lost".to_owned());
+            }
+            out.extend(rest);
             out
         }
         Format::Opus => {
@@ -464,7 +657,9 @@ fn snapshot(file: &mut File, format: Format, fields: &Fields) -> Result<Vec<Vec<
             let f = context("reading tags", Mp4File::read_from(file, options))?;
             let changed: Vec<_> = fields.keys().flat_map(|f| f.mp4()).collect();
             let wanted = |a: &&Atom<'_>| match a.ident() {
-                AtomIdent::Fourcc(id) => !changed.contains(&&id),
+                AtomIdent::Fourcc(id) => {
+                    !changed.contains(&&id) && (keep_pictures || *a.ident() != COVR)
+                }
                 AtomIdent::Freeform { .. } => true,
             };
             let atoms = f.ilst().into_iter().flatten();
@@ -479,18 +674,20 @@ fn snapshot(file: &mut File, format: Format, fields: &Fields) -> Result<Vec<Vec<
 }
 
 /// All metadata blocks lofty does not manage (cue sheets, seek tables, blocks of
-/// other programs), and the length of the audio data.
-fn flac_rest(file: &mut File) -> Result<Vec<Vec<u8>>> {
+/// other programs), and the length of the audio data. Also counts the pictures.
+fn flac_rest(file: &mut File) -> Result<(Vec<Vec<u8>>, usize)> {
     let size = context("reading the file", file.metadata())?.len();
     if read_at(file, 0, 4)? != b"fLaC" {
         return Err("not a plain FLAC file".to_owned());
     }
     let mut out = Vec::new();
+    let mut pictures = 0;
     let mut at = 4;
     loop {
         let head = read_at(file, at, 4)?;
         let length = u32::from_be_bytes([0, head[1], head[2], head[3]]) as usize;
         let kind = head[0] & 0x7f;
+        pictures += usize::from(kind == 6);
         // padding, comments and pictures are compared elsewhere
         if !matches!(kind, 1 | 4 | 6) {
             let mut block = vec![kind];
@@ -503,5 +700,5 @@ fn flac_rest(file: &mut File) -> Result<Vec<Vec<u8>>> {
         }
     }
     out.push(size.saturating_sub(at).to_be_bytes().to_vec());
-    Ok(out)
+    Ok((out, pictures))
 }

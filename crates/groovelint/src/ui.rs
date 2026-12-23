@@ -1,5 +1,7 @@
 //! The pages. Works without JavaScript; `app.js` only adds live scan progress.
 
+pub mod covers;
+
 use crate::report::AlbumReport;
 use crate::server::{App, Filter, ScanState, View};
 use groovelint_core::album::{key, Album, Kind};
@@ -8,7 +10,7 @@ use groovelint_core::config::Ignore;
 use groovelint_core::db::Library;
 use groovelint_core::edit::Fields;
 use groovelint_core::filename::SUGGESTIONS;
-use groovelint_core::journal::{Change, Run, Status};
+use groovelint_core::journal::{Change, Hash, Run, Status, Values};
 use groovelint_core::text::visible;
 use maud::{html, Html, DOCTYPE};
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,6 +116,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                 a href="/" { "Problems" }
                 a href="/genres" { "Genres" }
                 a href="/filenames" { "File names" }
+                a href="/covers" { "Covers" }
                 a href="/changes" { "Changes" }
                 a href="/settings" { "Settings" }
             }
@@ -314,9 +317,14 @@ pub fn folder(
                     @let affected: BTreeSet<&str> =
                         findings.iter().flat_map(|f| &f.files).map(String::as_str).collect();
                     section .album {
-                        @if i == 0 && album.kind != Kind::Loose {
-                            img .cover src={ "/cover?" (query(&[("lib", &lib.id.to_string()), ("folder", folder)])) }
-                                alt="Cover" width="160" height="160";
+                        @if i == 0 {
+                            div .art {
+                                @if album.kind != Kind::Loose {
+                                    img .cover src={ "/cover?" (query(&[("lib", &lib.id.to_string()), ("folder", folder)])) }
+                                        alt="Cover" width="160" height="160";
+                                }
+                                a href=(covers::edit_url(lib.id, folder)) { "Change cover" }
+                            }
                         }
                         div {
                             h1 { (album_name(album.kind, album.title.as_deref())) }
@@ -808,7 +816,7 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
                             @for c in changes {
                                 tr .affected[c.status == Status::Failed] .off[c.status == Status::Skipped] {
                                     td .file { (visible(&c.plan.path.to_string_lossy())) }
-                                    td .change { (difference(&c.plan.before, &c.plan.after)) }
+                                    td .change { (difference(run.id, &c.plan.before, &c.plan.after)) }
                                     td {
                                         (c.status.name())
                                         @if let Some(m) = &c.message { ": " (visible(m)) }
@@ -841,7 +849,36 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
     )
 }
 
-fn difference(before: &Fields, after: &Fields) -> Html {
+fn difference(run: i64, before: &Values, after: &Values) -> Html {
+    let picture = |hash: &Hash| {
+        html! {
+            img .small src={ "/picture/" (run) "/" (hash) } alt="" width="72" height="72" loading="lazy";
+        }
+    };
+    let pictures = |what: &str, old: &[Hash], new: &[Hash]| {
+        html! {
+            div .pictures {
+                span .muted { (what) }
+                @for p in old { (picture(p)) }
+                @if !old.is_empty() { "→" }
+                @for p in new { (picture(p)) }
+                @if new.is_empty() { em { "removed" } }
+            }
+        }
+    };
+    match (before, after) {
+        (Values::Tags(before), Values::Tags(after)) => fields(before, after),
+        (Values::Embedded { pictures: old, .. }, Values::Embedded { pictures: new, .. }) => {
+            pictures("embedded", old, new)
+        }
+        (Values::File { file: old }, Values::File { file: new }) => {
+            pictures("file", old.as_slice(), new.as_slice())
+        }
+        _ => html! {},
+    }
+}
+
+fn fields(before: &Fields, after: &Fields) -> Html {
     html! {
         @for (field, new) in after {
             @let old = before.get(field).map_or(&[][..], Vec::as_slice);

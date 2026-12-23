@@ -2,7 +2,7 @@
 
 use crate::db::File;
 use crate::edit::Field;
-use crate::journal::Plan;
+use crate::journal::{Plan, Values};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -78,8 +78,8 @@ pub fn plan(
             out.push(Plan {
                 library: library.to_path_buf(),
                 path: f.path.clone(),
-                before: [(Field::Genre, before)].into(),
-                after: [(Field::Genre, after)].into(),
+                before: Values::Tags([(Field::Genre, before)].into()),
+                after: Values::Tags([(Field::Genre, after)].into()),
             });
         }
     }

@@ -1,10 +1,10 @@
 //! Carries out planned changes and takes them back.
 
 use crate::db::{Db, Error, Library, Result};
-use crate::edit::{self, Fields};
-use crate::journal::{Change, Status};
-use crate::read_track;
+use crate::edit;
+use crate::journal::{Change, Status, Values};
 use crate::walk::{Entry, Stamp};
+use crate::{cover_size, read_track};
 use std::path::Path;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -103,32 +103,41 @@ fn one(db: &mut Db, library: &Library, c: &Change, direction: Direction) -> Resu
         ),
     };
     let path = library.path.join(&c.plan.path);
-    let current = match edit::read(&path, to.keys().copied()) {
-        Ok(g) => g,
+    let (current, pictures) = match to.read(&path) {
+        Ok(c) => c,
         Err(e) => {
             refuse(db, c, direction, &e)?;
             return Ok(false);
         }
     };
-    if current != *to {
+    if !current.same(to) {
         // never overwrite what somebody has changed in the meantime
-        if current != *from {
-            let message = format!(
-                "the file has other values by now ({}), so nothing was changed",
-                describe(&current)
-            );
+        if !current.same(from) {
+            let message = match &current {
+                Values::Tags(_) => format!(
+                    "the file has other values by now ({}), so nothing was changed",
+                    describe(&current)
+                ),
+                _ => "there is another cover by now, so nothing was changed".to_owned(),
+            };
             refuse(db, c, direction, &message)?;
             return Ok(false);
         }
-        db.set_status(c.id, during, None)?;
-        if let Err(e) = edit::write(&path, c.id, to) {
+        match direction {
+            Direction::Apply => db.set_before(c, &current, &pictures)?,
+            Direction::Undo => db.set_status(c.id, during, None)?,
+        }
+        if let Err(e) = to.write(db, c.run, &path, c.id)? {
             refuse(db, c, direction, &e)?;
             return Ok(false);
         }
     }
     db.set_status(c.id, end, None)?;
     // spares the next scan from reading the file again
-    if let Ok(stamp) = Stamp::of(&path) {
+    if let Values::File { file } = to {
+        let cover = file.as_ref().and_then(|_| Stamp::of(&path).ok());
+        db.save_cover(library.id, &c.plan.path, cover, cover_size(&path))?;
+    } else if let Ok(stamp) = Stamp::of(&path) {
         let entry = Entry {
             path: c.plan.path.clone(),
             stamp,
@@ -138,7 +147,10 @@ fn one(db: &mut Db, library: &Library, c: &Change, direction: Direction) -> Resu
     Ok(true)
 }
 
-fn describe(fields: &Fields) -> String {
+fn describe(values: &Values) -> String {
+    let Values::Tags(fields) = values else {
+        return String::new();
+    };
     let parts = fields
         .iter()
         .map(|(f, v)| format!("{}: {:?}", f.name(), v.join(", ")));
@@ -152,9 +164,9 @@ pub fn recover(db: &Db) -> Result<usize> {
     for c in &changes {
         let path = c.plan.library.join(&c.plan.path);
         let _ = std::fs::remove_file(edit::temp_file(&path, c.id));
-        let current = edit::read(&path, c.plan.after.keys().copied());
+        let current = c.plan.after.read(&path).map(|(v, _)| v);
         let status = match (current, c.status) {
-            (Ok(g), _) if g == c.plan.after => Status::Done,
+            (Ok(v), _) if v.same(&c.plan.after) => Status::Done,
             (Ok(_), Status::Undoing) => Status::Undone,
             // unreadable, perhaps not mounted: a second try will notice the real state
             (Err(_), Status::Undoing) => Status::Done,

@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 23.12.2026. v0.3.1: Genres und Tags aus Dateinamen fertig. Als Nächstes Cover, dann Tags von Hand (v0.3.x). Offen aus M0: der Vergleich mit bliss
+Stand: 23.12.2026. v0.3.5: Genres, Tags aus Dateinamen und Cover fertig. Als Nächstes Tags von Hand mit Dateibrowser (v0.3.6), dann Backup und Login (v0.3.7), dann ID3-Abgleich und Korrekturen (v0.3.8). Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -96,7 +96,7 @@ Cargo-Workspace: heute `groovelint-core`, `groovelint` (CLI) und `testlib`. Weit
 ### M3: Bearbeiten (v0.3)
 Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 
-**Fertig:** Fundament und „Genres zusammenführen“ (v0.3.0), Tags aus dem Dateinamen, neue Tags für MP3s ohne Tag, Genre für Dateien ohne Genre, Begrenzung auf einen Ordner (v0.3.1). MP3 läuft über einen eigenen Editor, der nur die gewünschten Felder austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. **Noch offen:** Cover, Tags von Hand, Ein-Klick-Korrekturen, WAV/AIFF
+**Fertig:** Fundament und „Genres zusammenführen“ (v0.3.0), Tags aus dem Dateinamen, neue Tags für MP3s ohne Tag, Genre für Dateien ohne Genre, Begrenzung auf einen Ordner (v0.3.1), Cover (v0.3.5). MP3 läuft über einen eigenen Editor, der nur die gewünschten Felder austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. **Noch offen:** Tags von Hand, Backup der Datenbank, Ein-Klick-Korrekturen, WAV/AIFF
 
 **Fundament**
 - Schreiben ist aus, bis es pro Bibliothek eingeschaltet wird; der Musikordner muss dafür ohne `:ro` eingebunden sein
@@ -120,9 +120,26 @@ Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 - Auf Wunsch zu große Bilder verkleinern
 
 **Tags**
-- Felder für einen oder viele Tracks von Hand ändern
+- **Dateibrowser:** links Ordner und Dateien, ein Klick zeigt rechts alle Metadaten samt Cover, dort ist alles direkt änderbar, für eine oder viele Dateien
+- Umschalten der Ansicht per Knopf: Ordner, Genre, Künstler, Album, Jahr; ein Klick auf einen Wert zeigt alle Dateien damit
+- **Vorschläge beim Tippen** aus der eigenen Sammlung: „T“ bietet Techhouse und Techno an, ebenso bei Künstler, Album und Album-Künstler
+- Dateien, deren Name zu keinem Muster passt, lassen sich anklicken und gleich bearbeiten: mit einem Muster nur für diese Datei oder von Hand
+- **Alle Felder**, auch freie und mehrfach belegte (mehrere Künstler oder Genres), nicht nur eine feste Liste
+- **Suchen und Ersetzen** über Felder, z. B. „feat.“ statt „ft.“ in allen Titeln
+- Format, Bitrate und Länge in der Dateiliste; kurzes Vorhören der gewählten Datei
+- **ID3v1 und ID3v2 abgleichen:** pro Bibliothek einstellbar, ob von Hand oder automatisch bei jeder Änderung, und in welche Richtung: v2 → v1, v1 → v2 oder beide. „Beide“ füllt nur Lücken und meldet Widersprüche. ID3v1 kennt höchstens 30 Zeichen pro Feld, darf also nie einen längeren v2-Wert ersetzen. Dazu: ID3v1 ganz entfernen
 - **Tags aus dem Dateinamen:** `Avoure - Aura (Extended Remix).mp3` wird zu Künstler und Titel, mit frei wählbarem Muster
 - Ein-Klick-Korrekturen für Leerzeichen, HTML-Reste, Album-Künstler, Disc- und Tracknummern, einheitliche Schreibweise
+
+**Backup der Datenbank**
+- `groovelint backup ZIEL` und ein Zeitplan in der Konfiguration, ohne Cronjob auf dem Host; ein eigener Cronjob geht auch
+- Kopie im laufenden Betrieb, danach geprüft; enthalten sind Undo-Historie samt alter Cover, Ausnahmen und Konfiguration
+- Rotation, z. B. 7 tägliche, 4 wöchentliche, 6 monatliche
+- Ziel extern: ein eingebundener Ordner (NAS, rclone-Mount); weitere Ziele wie SFTP oder S3 zu prüfen
+- `groovelint restore`; Alter des letzten Backups und Fehler in der Web-UI
+
+**Login** (vorgezogen aus v1.0, weil groovelint inzwischen Dateien ändert)
+- Optionales Passwort, Geheimnisse auch als Datei oder Umgebungsvariable; OIDC bleibt in v1.0
 
 **Fertig, wenn:** ein Abbruch an jeder Stelle keine beschädigte Datei hinterlässt und Undo die Tags exakt wiederherstellt
 
@@ -144,6 +161,11 @@ album_from_percent = 50   # ab so viel vom Album gilt es als Album, sonst als Ei
 - Kollisionen, zu lange Namen, verbotene und unsichtbare Zeichen (auch die von Macs auf Netzlaufwerken) werden behandelt
 - Begleitdateien (Cover, `.lrc`, `.cue`, Booklets) wandern mit, leere Ordner werden entfernt, Undo wie bei Tags
 - `.m3u`-Playlists in der Bibliothek werden auf die neuen Pfade angepasst
+
+- Album als eine Datei mit `.cue`: als Album erkennen, `.cue` mitnehmen und den Dateinamen darin anpassen; Aufteilen erst nach einem Prototyp
+- Gleich geschriebene Ordner, die sich nur in Groß-/Kleinschreibung unterscheiden, zusammenführen; Schreibweise unabhängig vom Dateisystem
+- Unterscheidung gleichnamiger Künstler im Pfad
+- Musikordner umziehen: neuer Pfad, Historie und Ausnahmen bleiben
 
 **Presets**
 
@@ -191,6 +213,9 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 - Album und konkrete Pressung getrennt bewerten: Ist nur die Pressung unklar, bleiben deren Felder leer
 - Begründung je Treffer sichtbar; abgelehnte Treffer kommen nicht wieder
 - „Meine Tags haben Vorrang“ pro Feld
+- **Unvollständige Alben** zuordnen, auch wenn nur 3 von 12 Tracks da sind
+- Namen in gewünschter Sprache oder Schrift (Alias aus MusicBrainz), z. B. lateinisch statt kyrillisch
+- Cover auch für Einzeltracks
 
 **Technik:** zentraler Rate-Limiter je Quelle, dauerhafter Cache, Backoff, eigener MusicBrainz-Mirror per URL.
 
@@ -203,6 +228,8 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 
 ### M6: Automatik und Integrationen (v0.6)
 - **Eingangsordner:** Neues hineinwerfen, groovelint prüft, ergänzt und sortiert nach dem Standardpfad ein; Unklares bleibt liegen
+- Unklares wandert auf Wunsch in einen eigenen Ordner; Nachricht, wenn eine Entscheidung gebraucht wird
+- **Regeln pro überwachtem Ordner:** eigenes Muster für Dateinamen, Genre-Zuordnung und Sortier-Preset, z. B. `Eingang/Techno` anders als `Eingang/Alben`
 - Dateiwatcher plus periodischer Scan (inotify sieht Änderungen auf NFS/CIFS nicht zuverlässig)
 - Automatik pro Regel mit Ruhezeit, damit halbfertige Alben unberührt bleiben
 - **Lidarr:** Webhook beim Import, Rescan nach Änderungen. Pfade ändert in Lidarr-Bibliotheken nur Lidarr, sonst hält es Dateien für fehlend und lädt sie womöglich neu
@@ -210,23 +237,25 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - **Tdarr**, beides einzeln schaltbar:
   - *Umwandeln:* Regeln wie „WAV → FLAC“; groovelint stößt Tdarr per API an und prüft danach, ob Tags und Cover noch da sind. Fehlendes wird aus dem Journal wiederhergestellt
   - *Prüfen:* Dateien auf Defekte testen lassen; Fehler erscheinen als eigener Befund neben `unreadable`
-- Benachrichtigungen über Apprise, Prometheus-Endpoint `/metrics`
+- Benachrichtigungen über Apprise und einfache Webhooks: Neues einsortiert, etwas unklar, Fehler, Backup fehlgeschlagen; auf Wunsch gebündelt. Dazu Prometheus-Endpoint `/metrics`
 - **Fertig, wenn:** eine neue Datei ohne Handgriff richtig getaggt und einsortiert in Jellyfin ankommt
 
 ### M7: Qualität und Duplikate (v0.7)
 - Duplikate nach Fingerprint, Qualität und Dauer; Deluxe-Discs, Remixe und Live-Versionen gelten nicht als Duplikat
-- Duplikate landen im Papierkorb, nie direkt gelöscht
+- Derselbe Track in mehreren Formaten oder Bitraten in einem Ordner; Regel, was bleibt
+- Duplikate landen im Papierkorb, nie direkt gelöscht; mit Wiederherstellen und einstellbarer Frist
 - **Qualitätsprüfung:** niedrige Bitrate, abgeschnittene oder defekte Dateien, FLAC aus MP3 erkannt am Frequenzverlauf
 - Optionaler Offline-Index aus den MusicBrainz-Dumps, damit der Abgleich nicht am Anfragelimit hängt; zuerst als Prototyp prüfen
 
 ### M8: v1.0
 - Regelformat und API stabil, OpenAPI-Beschreibung, DB-Migrationen getestet
-- Login optional, Reverse-Proxy- und OIDC-tauglich
+- Reverse-Proxy- und OIDC-tauglich, auch unter einem Unterpfad
 - Doku und Regel-Vorlagen
 
 ### Danach
 - **DJ-Paket:** BPM und Tonart anzeigen, prüfen und in Tags schreiben; Pfade direkt in Traktor- und rekordbox-Sammlungen anpassen
-- Statistikseite (Genres, Jahre, Formate, Wachstum), ReplayGain, Lyrics, Klassik-Regeln, Regeln als Plugin (WASM)
+- Themes: hell, dunkel, eigene Farben
+- Statistikseite (Genres, Jahre, Formate, Wachstum), ReplayGain, Lyrics (auch als `.lrc` daneben), Klassik-Regeln, Regeln als Plugin (WASM)
 
 ## Installation
 
@@ -268,6 +297,28 @@ Stimmen aus dem [bliss-Ideenforum](https://ideas.blisshq.com/forums/21939-bliss/
 | Tracknummern automatisch korrigieren | 78 | M2 / M3 |
 | Ungetaggte Dateien erkennen | 62 | M3 / M5 |
 | Sehen, was geändert wurde | 53 | M3 |
+
+## Was Nutzer ähnlicher Projekte wollen
+
+Durchgesehen am 23.12.2026, sortiert nach Daumen hoch auf GitHub. Die Zahlen sind klein und zeigen nur eine Richtung.
+
+| Wunsch | Projekt | Daumen | Bei uns |
+|---|---|---|---|
+| Album als eine Datei mit `.cue` | [Lidarr #515](https://github.com/Lidarr/Lidarr/issues/515) | 58 | M4 |
+| Namen als Alias in anderer Schrift | [Lidarr #3481](https://github.com/Lidarr/Lidarr/issues/3481) | 39 | M5 |
+| Begleitdateien mitnehmen | [Lidarr #484](https://github.com/Lidarr/Lidarr/issues/484) | 27 | M4 |
+| Pfade relativ zum Musikordner | [beets #133](https://github.com/beetbox/beets/issues/133) | 23 | vorhanden, Umzug in M4 |
+| Mehrfach belegte Tags | [beets #505](https://github.com/beetbox/beets/issues/505), [metadata-remote #29](https://github.com/wow-signal-dev/metadata-remote/issues/29) | 20, 8 | M3 |
+| Unvollständige Alben zuordnen | [wrtag #84](https://github.com/sentriz/wrtag/issues/84) | 19 | M5 |
+| Warnung bei Hardlinks und Taggen | [Lidarr #1016](https://github.com/Lidarr/Lidarr/issues/1016) | 13 | vorhanden |
+| Doppelte in verschiedenen Formaten | [beets #791](https://github.com/beetbox/beets/issues/791) | 13 | M7 |
+| Cover für Einzeltracks | [beets #132](https://github.com/beetbox/beets/issues/132) | 9 | von Hand vorhanden, Suche in M5 |
+| Suchen und Ersetzen in Tags | [metadata-remote #6](https://github.com/wow-signal-dev/metadata-remote/issues/6) | 7 | M3 |
+| Rechte und Besitzer nicht ändern | [metadata-remote #51](https://github.com/wow-signal-dev/metadata-remote/issues/51) | 5 | vorhanden |
+| Login | [metadata-remote #46](https://github.com/wow-signal-dev/metadata-remote/issues/46) | 4 | M3 |
+| Nachricht, wenn Eingabe nötig | [betanin #74](https://github.com/sentriz/betanin/issues/74) | 4 | M6 |
+
+Bewusst nicht: Streaming und Abspielstatistik, Downloads, Wunschlisten aus Streaming-Diensten, mehrere Benutzer mit Rollen.
 
 ## Risiken
 

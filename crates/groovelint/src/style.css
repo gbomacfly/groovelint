@@ -104,6 +104,17 @@ main .notice { margin: 1rem 0; }
 tr.off { opacity: .5; }
 ul.files { padding-left: 1.2rem; overflow-wrap: anywhere; }
 td.change { overflow-wrap: anywhere; }
+.art { display: flex; flex-direction: column; gap: .4rem; flex: none !important; }
+.pictures { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+img.small { width: 72px; height: 72px; object-fit: contain; border-radius: 4px; background: var(--bg); }
+.sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .75rem; }
+.sources label { margin: 0; padding: .6rem; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.sources label:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sources img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; margin-bottom: .5rem; border-radius: 4px; background: var(--bg); }
+.sources small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+fieldset select { margin-left: .5rem; }
+.tracks { max-height: 24rem; overflow-y: auto; margin-top: .6rem; }
+.tracks label { overflow-wrap: anywhere; }
 td.change del { color: var(--muted); }
 input.wide { display: block; width: 100%; margin-top: .3rem; }
 fieldset input[type=text] { display: block; margin-top: .3rem; }

@@ -2,8 +2,9 @@
 //! restored by a scan, so migrations must never drop these tables.
 
 use crate::db::{Db, Error, Result};
-use crate::edit::{Field, Fields};
+use crate::edit::{self, Field, Fields, Pictures, Raw};
 use rusqlite::{params, OptionalExtension, Row, Transaction};
+use sha2::{Digest, Sha256};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,12 @@ CREATE TABLE IF NOT EXISTS change (
     message TEXT
 );
 CREATE INDEX IF NOT EXISTS change_run ON change (run_id, status);
+CREATE TABLE IF NOT EXISTS picture (
+    run_id INTEGER NOT NULL REFERENCES run(id) ON DELETE CASCADE,
+    hash TEXT NOT NULL,
+    data BLOB NOT NULL,
+    PRIMARY KEY (run_id, hash)
+);
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -71,14 +78,101 @@ impl Status {
     }
 }
 
-/// New values for some fields of one file.
+/// Names a picture in the journal.
+pub type Hash = String;
+
+pub fn hash(data: &[u8]) -> Hash {
+    let digest = Sha256::digest(data);
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// What a change is about. Pictures are kept once per run, here are their hashes.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum Values {
+    Tags(Fields),
+    Embedded {
+        pictures: Vec<Hash>,
+        #[serde(default)]
+        area: Option<usize>,
+    },
+    /// A cover file; `None`: it does not exist.
+    File {
+        file: Option<Hash>,
+    },
+}
+
+impl Values {
+    pub fn embedded(raw: &[Raw]) -> Self {
+        Self::Embedded {
+            pictures: raw.iter().map(|r| hash(r)).collect(),
+            area: None,
+        }
+    }
+
+    pub fn file(data: Option<&[u8]>) -> Self {
+        Self::File {
+            file: data.map(hash),
+        }
+    }
+
+    /// The size of the tag does not count.
+    pub fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Embedded { pictures: a, .. }, Self::Embedded { pictures: b, .. }) => a == b,
+            _ => self == other,
+        }
+    }
+
+    /// The present values, of the same kind as `self`, and the pictures in them.
+    pub fn read(&self, path: &Path) -> std::result::Result<(Self, Vec<Raw>), String> {
+        Ok(match self {
+            Self::Tags(f) => (Self::Tags(edit::read(path, f.keys().copied())?), Vec::new()),
+            Self::Embedded { .. } => {
+                let found = edit::read_pictures(path)?;
+                let mut values = Self::embedded(&found.raw);
+                if let Self::Embedded { area, .. } = &mut values {
+                    *area = found.area;
+                }
+                (values, found.raw)
+            }
+            Self::File { .. } => {
+                let found = edit::read_file(path)?;
+                (Self::file(found.as_deref()), found.into_iter().collect())
+            }
+        })
+    }
+
+    pub fn write(&self, db: &Db, run: i64, path: &Path, change: i64) -> Result<Written> {
+        let picture = |hash: &Hash| {
+            let missing = || Error::Message("a picture is missing in the journal".to_owned());
+            db.picture(run, hash)?.ok_or_else(missing)
+        };
+        Ok(match self {
+            Self::Tags(f) => edit::write(path, change, f),
+            Self::Embedded { pictures, area } => {
+                let raw = pictures.iter().map(picture).collect::<Result<_>>()?;
+                edit::write_pictures(path, change, &Pictures { raw, area: *area })
+            }
+            Self::File { file } => {
+                let data = file.as_ref().map(picture).transpose()?;
+                edit::write_file(path, change, data.as_deref())
+            }
+        })
+    }
+}
+
+/// Why a file could not be changed.
+type Written = std::result::Result<(), String>;
+
+/// New values for one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub library: PathBuf,
     pub path: PathBuf,
-    /// Exactly the fields of `after`.
-    pub before: Fields,
-    pub after: Fields,
+    /// Of the same kind as `after`, with exactly the same fields.
+    pub before: Values,
+    pub after: Values,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -127,11 +221,11 @@ fn split(text: &str) -> Vec<String> {
     text.split(SEPARATOR).map(str::to_owned).collect()
 }
 
-fn encode(fields: &Fields) -> Result<String> {
-    serde_json::to_string(fields).map_err(|e| Error::Message(e.to_string()))
+fn encode(values: &Values) -> Result<String> {
+    serde_json::to_string(values).map_err(|e| Error::Message(e.to_string()))
 }
 
-fn decode(text: &str) -> rusqlite::Result<Fields> {
+fn decode(text: &str) -> rusqlite::Result<Values> {
     serde_json::from_str(text).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(e))
     })
@@ -148,7 +242,7 @@ pub(crate) fn migrate_genres(tx: &Transaction<'_>) -> Result<()> {
         ))
     })?;
     for row in rows.collect::<rusqlite::Result<Vec<_>>>()? {
-        let genres = |text: &str| encode(&[(Field::Genre, split(text))].into());
+        let genres = |text: &str| encode(&Values::Tags([(Field::Genre, split(text))].into()));
         tx.execute(
             "UPDATE change SET before = ?2, after = ?3 WHERE id = ?1",
             params![row.0, genres(&row.1)?, genres(&row.2)?],
@@ -180,6 +274,12 @@ fn blob(p: &Path) -> &[u8] {
     p.as_os_str().as_bytes()
 }
 
+fn add_picture(tx: &Transaction<'_>, run: i64, data: &[u8]) -> Result<()> {
+    tx.prepare_cached("INSERT OR IGNORE INTO picture VALUES (?1, ?2, ?3)")?
+        .execute(params![run, hash(data), data])?;
+    Ok(())
+}
+
 impl Db {
     pub fn add_run(
         &mut self,
@@ -188,12 +288,25 @@ impl Db {
         remember: &[String],
         plans: &[Plan],
     ) -> Result<i64> {
-        let tx = self.conn.transaction()?;
-        tx.execute(
+        let run = self.new_run(title, created, remember)?;
+        self.extend_run(run, plans, &[])?;
+        Ok(run)
+    }
+
+    pub fn new_run(&self, title: &str, created: i64, remember: &[String]) -> Result<i64> {
+        self.conn.execute(
             "INSERT INTO run (created, title, remember) VALUES (?1, ?2, ?3)",
             params![created, title, join(remember)],
         )?;
-        let run = tx.last_insert_rowid();
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    /// Adds changes and the pictures they are about.
+    pub fn extend_run(&mut self, run: i64, plans: &[Plan], pictures: &[&[u8]]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for p in pictures {
+            add_picture(&tx, run, p)?;
+        }
         for p in plans {
             tx.prepare_cached(
                 "INSERT INTO change (run_id, library, path, before, after, status)
@@ -208,7 +321,28 @@ impl Db {
             ])?;
         }
         tx.commit()?;
-        Ok(run)
+        Ok(())
+    }
+
+    pub fn picture(&self, run: i64, hash: &str) -> Result<Option<Vec<u8>>> {
+        let mut q = self
+            .conn
+            .prepare_cached("SELECT data FROM picture WHERE run_id = ?1 AND hash = ?2")?;
+        Ok(q.query_row(params![run, hash], |r| r.get(0)).optional()?)
+    }
+
+    /// Records what is really in the file right before it changes, and marks it.
+    pub fn set_before(&mut self, c: &Change, before: &Values, pictures: &[Raw]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for p in pictures {
+            add_picture(&tx, c.run, p)?;
+        }
+        tx.execute(
+            "UPDATE change SET before = ?2, status = ?3, message = NULL WHERE id = ?1",
+            params![c.id, encode(before)?, Status::Writing.name()],
+        )?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Newest first.
@@ -337,8 +471,8 @@ mod tests {
         let plan = Plan {
             library: "/music".into(),
             path: "a.mp3".into(),
-            before: Fields::new(),
-            after: Fields::new(),
+            before: Values::Tags(Fields::new()),
+            after: Values::Tags(Fields::new()),
         };
         let run = db.add_run("x", 1, &[], &[plan]).unwrap();
         db.conn
@@ -351,8 +485,39 @@ mod tests {
         migrate_genres(&tx).unwrap();
         tx.commit().unwrap();
         let change = &db.changes(run, 0, 9).unwrap()[0];
-        assert_eq!(change.plan.before[&Field::Genre], ["Rap", "Pop"]);
-        assert!(change.plan.after[&Field::Genre].is_empty());
+        let genre = |g: &[&str]| {
+            let g = g.iter().map(|g| (*g).to_owned()).collect();
+            Values::Tags([(Field::Genre, g)].into())
+        };
+        assert_eq!(change.plan.before, genre(&["Rap", "Pop"]));
+        assert_eq!(change.plan.after, genre(&[]));
         assert_eq!(change.status, Status::Done);
+    }
+
+    #[test]
+    fn values_survive_the_database() {
+        for v in [
+            Values::Tags(Fields::new()),
+            Values::Tags([(Field::Title, vec!["x".to_owned()])].into()),
+            Values::embedded(&[]),
+            Values::Embedded {
+                pictures: vec!["ab".to_owned()],
+                area: Some(5),
+            },
+            Values::file(None),
+            Values::file(Some(b"x")),
+        ] {
+            assert_eq!(decode(&encode(&v).unwrap()).unwrap(), v);
+        }
+    }
+
+    #[test]
+    fn pictures_vanish_with_a_discarded_preview() {
+        let mut db = Db::in_memory().unwrap();
+        let run = db.new_run("x", 1, &[]).unwrap();
+        db.extend_run(run, &[], &[b"a", b"a"]).unwrap();
+        assert_eq!(db.picture(run, &hash(b"a")).unwrap().unwrap(), b"a");
+        db.discard_run(run).unwrap();
+        assert_eq!(db.picture(run, &hash(b"a")).unwrap(), None);
     }
 }

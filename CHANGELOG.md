@@ -3,6 +3,23 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.5] - 2026-12-23
+
+### Added
+- Covers: take one from the album, from another album or upload it, and use it for the
+  cover file and any tracks. With preview, thumbnails and undo.
+- For the whole library or a folder: embed cover files into tracks without a picture, and
+  save embedded covers as files.
+- Pictures in tags are made smaller if they are larger than the chosen size; WebP becomes
+  JPEG there. Cover files keep the original.
+
+### Changed
+- The database gets a new version. After the update, older versions of groovelint can no
+  longer open it.
+
+### Fixed
+- FLAC files with a damaged picture are refused; before, any change would have dropped it.
+
 ## [0.3.4] - 2026-12-23
 
 ### Added

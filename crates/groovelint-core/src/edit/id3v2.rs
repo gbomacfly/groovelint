@@ -26,6 +26,8 @@ pub struct Id3v2 {
 pub const HEADER: usize = 10;
 /// Free space for the next change, so that it need not move the audio data.
 const PADDING: usize = 2048;
+/// More free space than this is not worth keeping.
+const LARGE: usize = 64 * 1024;
 
 fn from_syncsafe(b: &[u8]) -> Option<usize> {
     b.iter()
@@ -147,6 +149,27 @@ impl Id3v2 {
         };
         self.frames
             .insert(place.unwrap_or(self.frames.len()), frame);
+    }
+
+    /// Replaces all frames `id`, at the place of the first.
+    pub fn set_frames(&mut self, id: [u8; 4], frames: Vec<([u8; 2], Vec<u8>)>) {
+        let place = self.frames.iter().position(|f| f.id == id);
+        self.frames.retain(|f| f.id != id);
+        let place = place.unwrap_or(self.frames.len());
+        let frames = frames.into_iter();
+        let frames = frames.map(|(flags, data)| Frame { id, flags, data });
+        self.frames.splice(place..place, frames);
+    }
+
+    /// Sets the size of the tag, or drops a lot of unused space.
+    pub fn fit(&mut self, area: Option<usize>) {
+        let used = self.frames.iter().map(|f| HEADER + f.data.len());
+        let used = HEADER + used.sum::<usize>();
+        self.area = match area {
+            Some(a) => a,
+            None if self.area > used + LARGE => 0,
+            None => self.area,
+        };
     }
 
     /// Keeps the old size if the frames fit. A tag without frames vanishes.

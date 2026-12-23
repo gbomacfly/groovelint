@@ -35,7 +35,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 // paths are blobs: file names on Unix need not be valid UTF-8
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS library (
@@ -135,6 +135,12 @@ impl Db {
             }
             3 => {
                 crate::journal::migrate_genres(&tx)?;
+                tx.execute_batch(crate::journal::SCHEMA)?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            // new: pictures
+            4 => {
+                tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             SCHEMA_VERSION => {}
@@ -276,6 +282,27 @@ impl Db {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Records one cover file, or with no stamp that it is gone.
+    pub fn save_cover(
+        &self,
+        library: i64,
+        path: &Path,
+        stamp: Option<Stamp>,
+        pixels: i64,
+    ) -> Result<()> {
+        match stamp {
+            Some(s) => self.conn.execute(
+                "INSERT OR REPLACE INTO cover VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![library, blob(path), s.size, s.mtime_ns, s.ctime_ns, pixels],
+            )?,
+            None => self.conn.execute(
+                "DELETE FROM cover WHERE library_id = ?1 AND path = ?2",
+                params![library, blob(path)],
+            )?,
+        };
+        Ok(())
     }
 
     /// Stores new and changed covers, measured with `pixels`, and drops vanished

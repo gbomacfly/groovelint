@@ -11,8 +11,8 @@ preview. Self-hosted, written in Rust, built for speed. The idea comes from
 code with it.
 
 > [!NOTE]
-> **Read-only until you allow changes.** So far groovelint can merge genres and fill in
-> tags from file names, with preview and undo. More editing follows, then sorting files (v0.4) and matching (v0.5). Plan:
+> **Read-only until you allow changes.** So far groovelint can merge genres, fill in tags
+> from file names and change covers, with preview and undo. More editing follows, then sorting files (v0.4) and matching (v0.5). Plan:
 > [Roadmap (German)](docs/ROADMAP.de.md).
 
 > [!WARNING]
@@ -94,6 +94,10 @@ It is still a young program: have a backup.
 **Genres** merges several genres into one and remembers it for new files. **File names**
 fills in missing tags from names such as `Avoure - Aura.mp3`; patterns can include folders:
 `<genre>/<artist>/<album>/<track> - <title>`. `<skip>` stands for text to leave out.
+
+**Covers** copies a cover from the same or another album, or takes an uploaded picture, for
+the cover file and the tags. Old covers stay in the database for undoing, so it grows with
+every changed cover.
 
 ## Configuration
 

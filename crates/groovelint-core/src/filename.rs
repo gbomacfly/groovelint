@@ -2,7 +2,7 @@
 
 use crate::db::File;
 use crate::edit::{supported, Field, Fields};
-use crate::journal::Plan;
+use crate::journal::{Plan, Values};
 use std::path::{Path, PathBuf};
 
 /// Tried in this order if no pattern is given; the first that fits wins.
@@ -245,8 +245,8 @@ pub fn plan(library: &Path, files: &[File], folder: &Path, options: &Options) ->
         out.plans.push(Plan {
             library: library.to_path_buf(),
             path: f.path.clone(),
-            before: before.collect(),
-            after,
+            before: Values::Tags(before.collect()),
+            after: Values::Tags(after),
         });
     }
     out

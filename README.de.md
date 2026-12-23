@@ -11,8 +11,8 @@ reparieren. Selbst gehostet, in Rust, auf Geschwindigkeit ausgelegt. Die Idee st
 keinen Code davon.
 
 > [!NOTE]
-> **Liest nur, bis du Änderungen erlaubst.** Bisher kann groovelint Genres zusammenführen
-> und Tags aus Dateinamen ergänzen, mit Vorschau und Undo. Es folgen weiteres Bearbeiten, Sortieren (v0.4) und Abgleich im
+> **Liest nur, bis du Änderungen erlaubst.** Bisher kann groovelint Genres zusammenführen,
+> Tags aus Dateinamen ergänzen und Cover ändern, mit Vorschau und Undo. Es folgen weiteres Bearbeiten, Sortieren (v0.4) und Abgleich im
 > Netz (v0.5). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 > [!WARNING]
@@ -97,6 +97,10 @@ Das Programm ist noch jung: Halte ein Backup bereit.
 **File names** ergänzt fehlende Tags aus Namen wie `Avoure - Aura.mp3`; Muster können auch
 Ordner enthalten: `<genre>/<artist>/<album>/<track> - <title>`. `<skip>` steht für Text, der
 wegbleibt.
+
+**Covers** übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
+Bild, für die Bilddatei im Ordner und für die Tags. Alte Cover bleiben fürs Undo in der
+Datenbank, sie wächst also mit jedem geänderten Cover.
 
 ## Konfiguration
 

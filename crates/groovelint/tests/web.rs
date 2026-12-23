@@ -625,3 +625,296 @@ fn shows_that_files_are_being_changed() {
     assert!(page.contains("6 files: 6 changed"), "{page}");
     assert!(page.contains("Undo all 6"));
 }
+
+fn jpeg(size: u32, colour: u8) -> Vec<u8> {
+    let picture =
+        image::RgbImage::from_fn(size, size, |x, _| image::Rgb([colour, (x % 256) as u8, 40]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    picture
+        .write_to(&mut out, image::ImageFormat::Jpeg)
+        .unwrap();
+    out.into_inner()
+}
+
+/// A form with a file, as a browser sends it.
+fn upload(s: &Server, fields: &[(&str, &str)], file: &[u8]) -> (u16, String, String) {
+    let mut body = Vec::new();
+    for (name, value) in fields {
+        body.extend(
+            format!("--XX\r\ncontent-disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
+                .bytes(),
+        );
+    }
+    body.extend(
+        b"--XX\r\ncontent-disposition: form-data; name=\"upload\"; filename=\"a.jpg\"\r\n\r\n",
+    );
+    body.extend(file);
+    body.extend(b"\r\n--XX--\r\n");
+    let mut c = TcpStream::connect(&s.address).unwrap();
+    write!(
+        c,
+        "POST /cover/edit HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\
+         Content-Type: multipart/form-data; boundary=XX\r\nContent-Length: {}\r\n\r\n",
+        s.address,
+        body.len()
+    )
+    .unwrap();
+    c.write_all(&body).unwrap();
+    let mut raw = Vec::new();
+    c.read_to_end(&mut raw).unwrap();
+    let raw = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap();
+    let location = head.lines().find_map(|l| l.strip_prefix("location: "));
+    let status = head[9..12].parse().unwrap();
+    (
+        status,
+        location.unwrap_or_default().to_owned(),
+        body.to_owned(),
+    )
+}
+
+/// Everything in the folder: name and content.
+fn folder_contents(folder: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let files = fs::read_dir(folder).unwrap().map(|e| e.unwrap().path());
+    let files = files.filter(|p| p.is_file());
+    files.map(|p| (p.clone(), fs::read(&p).unwrap())).collect()
+}
+
+/// An album per format with readable files and a cover, as (folder, tracks).
+fn albums(s: &Server) -> BTreeMap<String, (PathBuf, Vec<PathBuf>)> {
+    let mut folders: BTreeMap<PathBuf, Vec<PathBuf>> = BTreeMap::new();
+    for e in groovelint_core::walk(&s.music()).audio {
+        let folder = e.path.parent().unwrap().to_path_buf();
+        folders.entry(folder).or_default().push(e.path);
+    }
+    let mut out = BTreeMap::new();
+    for (folder, tracks) in folders {
+        let readable = |t: &PathBuf| {
+            let t = groovelint_core::read_track(&s.music().join(t));
+            t.is_ok_and(|t| t.embedded_pictures == 1)
+        };
+        let disc = folder
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("CD");
+        if !disc && tracks.len() > 2 && tracks.iter().all(readable) {
+            let format = tracks[0]
+                .extension()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            out.entry(format).or_insert((folder, tracks));
+        }
+    }
+    assert_eq!(out.len(), 4, "{out:?}");
+    out
+}
+
+#[test]
+fn covers_in_every_format_and_back() {
+    let s = Server::start(4000);
+    s.allow_changes();
+    let new = jpeg(900, 200);
+    for (format, (folder, tracks)) in albums(&s) {
+        let dir = s.music().join(&folder);
+        // a second cover file of another type, which has to go
+        fs::write(dir.join("folder.png"), b"\x89PNG old").unwrap();
+        s.post("/scan", "");
+        s.wait_until_idle();
+        let before = folder_contents(&dir);
+        let old_tags = tags(&dir);
+        let old_covers: BTreeMap<_, _> = before
+            .keys()
+            .map(|p| (p, groovelint_core::embedded_cover(p)))
+            .collect();
+        let name = folder.to_str().unwrap();
+        let mut form = vec![
+            ("lib", "1"),
+            ("folder", name),
+            ("file", "1"),
+            ("size", "600"),
+        ];
+        form.push(("source", "upload"));
+        form.extend(tracks.iter().map(|t| ("track", t.to_str().unwrap())));
+
+        let page = s.get(&format!("/cover/edit?{}", encode(&form[..2])));
+        assert_eq!(page.status, 200);
+        assert!(
+            page.body.contains(&format!("and {} more", tracks.len())),
+            "{}",
+            page.body
+        );
+
+        let (status, url, body) = upload(&s, &form, &new);
+        assert_eq!(status, 303, "{format}: {body}");
+        assert_eq!(folder_contents(&dir), before, "a preview changes nothing");
+        let preview = s.get(&url).body;
+        let files = tracks.len() + 2;
+        assert!(
+            preview.contains(&format!("Preview for {files} files")),
+            "{preview}"
+        );
+        let picture = preview.split("src=\"/picture/").nth(1).unwrap();
+        let picture = picture.split('"').next().unwrap();
+        let picture = s.get(&format!("/picture/{picture}"));
+        assert!(
+            picture.head.contains("content-type: image/jpeg"),
+            "{}",
+            picture.head
+        );
+
+        s.post(&url, "action=apply");
+        s.wait_until_idle();
+        let after = s.get(&url).body;
+        assert!(
+            after.contains(&format!("{files} files: {files} changed")),
+            "{format}: {after}"
+        );
+        assert_eq!(
+            fs::read(dir.join("cover.jpg")).unwrap(),
+            new,
+            "the original size"
+        );
+        assert!(!dir.join("folder.png").exists());
+        for (track, old) in &old_tags {
+            let track = groovelint_core::read_track(&dir.join(track)).unwrap();
+            let mut old = old.clone().unwrap();
+            assert_eq!((track.embedded_pictures, track.embedded_pixels), (1, 600));
+            old.embedded_pixels = 600;
+            assert_eq!(track, old, "{format}");
+        }
+
+        s.post(&url, "action=undo");
+        s.wait_until_idle();
+        assert_eq!(tags(&dir), old_tags);
+        let now = folder_contents(&dir);
+        assert_eq!(now.len(), before.len());
+        for (path, data) in &before {
+            let exact = format == "mp3" || !path.to_str().unwrap().ends_with(&format);
+            if exact {
+                assert!(now[path] == *data, "{path:?} is not restored byte by byte");
+            }
+            assert_eq!(groovelint_core::embedded_cover(path), old_covers[path]);
+        }
+        assert_eq!(leftovers(&dir), 0);
+    }
+}
+
+#[test]
+fn covers_for_the_whole_library() {
+    let s = Server::start(300);
+    s.allow_changes();
+    let found = albums(&Server::start(4000));
+    let source = found.keys().len();
+    assert_eq!(source, 4);
+    let folder = s.music().join("Neu/Album");
+    fs::create_dir_all(&folder).unwrap();
+    let all = contents(&s.music());
+    let mp3 = |(p, c): &(&PathBuf, &Vec<u8>)| {
+        p.extension().is_some_and(|e| e == "mp3") && c.starts_with(b"ID3")
+    };
+    let data = all.iter().find(mp3).unwrap().1;
+    for i in 1..=4 {
+        let file = folder.join(format!("{i}.mp3"));
+        fs::write(&file, data).unwrap();
+        let empty = edit::Pictures::default();
+        edit::write_pictures(&file, 0, &empty).unwrap();
+        let track = groovelint_core::read_track(&file).unwrap();
+        assert_eq!(track.embedded_pictures, 0);
+    }
+    fs::write(folder.join("folder.jpg"), jpeg(1500, 90)).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+
+    let run = |action: &str| {
+        let form = [("action", action), ("folder", "Neu"), ("size", "800")];
+        let a = s.post("/covers", &encode(&form));
+        assert_eq!(a.status, 303, "{}", a.body);
+        let url = a
+            .head
+            .lines()
+            .find_map(|l| l.strip_prefix("location: "))
+            .unwrap()
+            .to_owned();
+        s.post(&url, "action=apply");
+        s.wait_until_idle();
+        url
+    };
+    let url = run("embed");
+    assert!(s.get(&url).body.contains("4 files: 4 changed"));
+    for i in 1..=4 {
+        let t = groovelint_core::read_track(&folder.join(format!("{i}.mp3"))).unwrap();
+        assert_eq!((t.embedded_pictures, t.embedded_pixels), (1, 800));
+    }
+    // and the other way round
+    fs::remove_file(folder.join("folder.jpg")).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let url = run("save");
+    let embedded = groovelint_core::embedded_cover(&folder.join("1.mp3")).unwrap();
+    assert_eq!(fs::read(folder.join("cover.jpg")).unwrap(), embedded);
+
+    // undoing does not touch what somebody has changed since
+    fs::write(folder.join("cover.jpg"), jpeg(50, 1)).unwrap();
+    s.post(&url, "action=undo");
+    s.wait_until_idle();
+    assert!(folder.join("cover.jpg").exists());
+    assert!(s.get(&url).body.contains("there is another cover by now"));
+}
+
+#[test]
+fn covers_from_other_albums_and_wrong_input() {
+    let s = Server::start(4000);
+    s.allow_changes();
+    let found = albums(&s);
+    let (target, tracks) = &found["mp3"];
+    let (other, _) = &found["flac"];
+    let (target, other) = (target.to_str().unwrap(), other.to_str().unwrap());
+    let search = [("lib", "1"), ("folder", target), ("q", other)];
+    let page = s.get(&format!("/cover/edit?{}", encode(&search))).body;
+    assert!(page.contains("from_lib=1"), "{page}");
+
+    let source = format!("1:{other}/cover.jpg");
+    let track = tracks[0].to_str().unwrap();
+    let form = [
+        ("lib", "1"),
+        ("folder", target),
+        ("source", &source),
+        ("track", track),
+    ];
+    let (status, url, body) = upload(&s, &form, b"");
+    assert!(status == 303 || body.contains("Nothing to do"), "{body}");
+    if status == 303 {
+        assert!(s.get(&url).body.contains("Preview for 1 files"));
+    }
+
+    // only files the scan knows
+    for path in ["1:../g.db", "1:/etc/passwd", "7:x", "nonsense"] {
+        let form = [
+            ("lib", "1"),
+            ("folder", target),
+            ("source", path),
+            ("track", track),
+        ];
+        assert_eq!(upload(&s, &form, b"").0, 400, "{path}");
+    }
+    for query in [
+        "lib=1&path=../g.db",
+        "lib=1&path=/etc/passwd",
+        "lib=9&path=x",
+    ] {
+        assert_eq!(s.get(&format!("/image?{query}")).status, 404);
+    }
+    assert_eq!(s.get("/picture/1/abc").status, 404);
+    let form = [
+        ("lib", "1"),
+        ("folder", target),
+        ("source", "upload"),
+        ("track", track),
+    ];
+    let (status, _, body) = upload(&s, &form, b"<svg onload=alert(1)>");
+    assert_eq!(status, 400);
+    assert!(body.contains("only JPEG, PNG and WebP"), "{body}");
+    assert_eq!(upload(&s, &form, &vec![0xff; 13 << 20]).0, 400);
+}

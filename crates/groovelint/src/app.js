@@ -28,6 +28,23 @@ async function poll() {
 }
 if (status) setTimeout(poll, running ? 500 : 15000);
 
+// tick or untick all tracks at once
+for (const box of document.querySelectorAll("input[data-all]")) {
+  box.closest("label").hidden = false;
+  box.addEventListener("change", () => {
+    for (const b of document.querySelectorAll(`input[name="${box.dataset.all}"]:not(:disabled)`)) b.checked = box.checked;
+  });
+}
+// a chosen file is meant to be used
+document.querySelector('input[type="file"]')?.addEventListener("change", (e) => {
+  const choice = document.querySelector('input[name="source"][value="upload"]');
+  if (choice && e.target.files.length) choice.checked = true;
+  // the server would cut the connection in the middle of the upload
+  const large = [...e.target.files].some((f) => f.size > Number(e.target.dataset.max));
+  e.target.setCustomValidity(large ? "This picture is too large." : "");
+  e.target.reportValidity();
+});
+
 // a missing cover should not leave a broken image
 for (const img of document.querySelectorAll("img.cover")) {
   const hide = () => img.remove();
