@@ -1,6 +1,7 @@
 //! The pages. Works without JavaScript; `app.js` only adds live scan progress.
 
 pub mod covers;
+pub mod files;
 
 use crate::report::AlbumReport;
 use crate::server::{App, Filter, ScanState, View};
@@ -114,6 +115,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
             }
             nav {
                 a href="/" { "Problems" }
+                a href="/files" { "Files" }
                 a href="/genres" { "Genres" }
                 a href="/filenames" { "File names" }
                 a href="/covers" { "Covers" }
@@ -388,7 +390,7 @@ pub fn folder(
                                             }
                                             Err(e) => { td colspan="9" { "Unreadable: " (visible(e)) } }
                                         }
-                                        td .file { (visible(&short.to_string_lossy())) }
+                                        td .file { a href=(files::file_url(lib.id, &path)) { (visible(&short.to_string_lossy())) } }
                                     }
                                 }
                             }
@@ -597,19 +599,24 @@ fn folder_input(value: &str) -> Html {
 }
 
 /// The files, and what to do about them.
-fn unmatched_files(files: &[PathBuf]) -> Html {
+fn unmatched_files(files: &[(i64, PathBuf)]) -> Html {
     const SHOWN: usize = 100;
     html! {
-        ul .files { @for f in files.iter().take(SHOWN) { li { (visible(&f.to_string_lossy())) } } }
+        ul .files {
+            @for (lib, f) in files.iter().take(SHOWN) {
+                @let path = f.to_string_lossy();
+                li { a href=(files::file_url(*lib, &path)) { (visible(&path)) } }
+            }
+        }
         @if files.len() > SHOWN { p { "… and " (files.len() - SHOWN) " more" } }
         p .muted {
-            "If the folder is named after the artist, use the pattern " code { "<artist>/<title>" }
+            "Click a file to edit its tags. If the folder is named after the artist, use the pattern " code { "<artist>/<title>" }
             " and enter the folder under “Only in this folder”."
         }
     }
 }
 
-pub fn no_name_fits(files: &[PathBuf]) -> Html {
+pub fn no_name_fits(files: &[(i64, PathBuf)]) -> Html {
     page(
         "No name fits",
         html! {
@@ -623,7 +630,7 @@ pub fn no_name_fits(files: &[PathBuf]) -> Html {
     )
 }
 
-pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[PathBuf]) -> Html {
+pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBuf)]) -> Html {
     page(
         "File names",
         html! {

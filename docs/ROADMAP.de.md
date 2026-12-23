@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 23.12.2026. v0.3.5: Genres, Tags aus Dateinamen und Cover fertig. Als Nächstes Tags von Hand mit Dateibrowser (v0.3.6), dann Backup und Login (v0.3.7), dann ID3-Abgleich und Korrekturen (v0.3.8). Offen aus M0: der Vergleich mit bliss
+Stand: 23.12.2026. v0.3.6: Genres, Tags aus Dateinamen, Cover und Dateibrowser mit Tag-Editor fertig. Als Nächstes Backup und Login (v0.3.7), dann ID3-Abgleich, Aktionsgruppen und Korrekturen (v0.3.8). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -96,7 +96,7 @@ Cargo-Workspace: heute `groovelint-core`, `groovelint` (CLI) und `testlib`. Weit
 ### M3: Bearbeiten (v0.3)
 Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 
-**Fertig:** Fundament und „Genres zusammenführen“ (v0.3.0), Tags aus dem Dateinamen, neue Tags für MP3s ohne Tag, Genre für Dateien ohne Genre, Begrenzung auf einen Ordner (v0.3.1), Cover (v0.3.5). MP3 läuft über einen eigenen Editor, der nur die gewünschten Felder austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. **Noch offen:** Tags von Hand, Backup der Datenbank, Ein-Klick-Korrekturen, WAV/AIFF
+**Fertig:** Fundament und „Genres zusammenführen“ (v0.3.0), Tags aus dem Dateinamen, neue Tags für MP3s ohne Tag, Genre für Dateien ohne Genre, Begrenzung auf einen Ordner (v0.3.1), Cover (v0.3.5), Dateibrowser mit Ansichten, Vorschlägen, Nummerieren und Tag → Tag (v0.3.6). MP3 läuft über einen eigenen Editor, der nur die gewünschten Felder austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. **Noch offen:** freie und mehrfach belegte Felder, Suchen und Ersetzen, Aktionsgruppen, Vorhören, Backup der Datenbank, Ein-Klick-Korrekturen, WAV/AIFF
 
 **Fundament**
 - Schreiben ist aus, bis es pro Bibliothek eingeschaltet wird; der Musikordner muss dafür ohne `:ro` eingebunden sein
@@ -127,6 +127,11 @@ Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 - **Alle Felder**, auch freie und mehrfach belegte (mehrere Künstler oder Genres), nicht nur eine feste Liste
 - **Suchen und Ersetzen** über Felder, z. B. „feat.“ statt „ft.“ in allen Titeln
 - Format, Bitrate und Länge in der Dateiliste; kurzes Vorhören der gewählten Datei
+- **Spalten der Dateiliste und Felder rechts frei wählbar**, sortierbar, Auswahl wird gemerkt
+- **Nummerieren:** Track- und Discnummern für viele Dateien auf einmal, nach Reihenfolge der Liste, pro Ordner neu beginnend, mit Gesamtzahl
+- **Tag → Tag:** Felder kopieren, tauschen oder aus anderen zusammensetzen, z. B. Album-Künstler aus Künstler; auch von einer Datei auf andere
+- **Aktionsgruppen:** mehrere Schritte (Ersetzen, Groß-/Kleinschreibung, Tag → Tag, Nummerieren, Cover) als benannte Abfolge speichern, mit einer gemeinsamen Vorschau und einem Undo. Dieselben Gruppen nutzt später die Automatik (M6)
+- Stapelbearbeitung für ID3v1, v2.3 und v2.4, MP4, Vorbis Comments und APE; reine APE-Tags in MP3 inklusive
 - **ID3v1 und ID3v2 abgleichen:** pro Bibliothek einstellbar, ob von Hand oder automatisch bei jeder Änderung, und in welche Richtung: v2 → v1, v1 → v2 oder beide. „Beide“ füllt nur Lücken und meldet Widersprüche. ID3v1 kennt höchstens 30 Zeichen pro Feld, darf also nie einen längeren v2-Wert ersetzen. Dazu: ID3v1 ganz entfernen
 - **Tags aus dem Dateinamen:** `Avoure - Aura (Extended Remix).mp3` wird zu Künstler und Titel, mit frei wählbarem Muster
 - Ein-Klick-Korrekturen für Leerzeichen, HTML-Reste, Album-Künstler, Disc- und Tracknummern, einheitliche Schreibweise
@@ -137,6 +142,10 @@ Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 - Rotation, z. B. 7 tägliche, 4 wöchentliche, 6 monatliche
 - Ziel extern: ein eingebundener Ordner (NAS, rclone-Mount); weitere Ziele wie SFTP oder S3 zu prüfen
 - `groovelint restore`; Alter des letzten Backups und Fehler in der Web-UI
+
+**Alles abschaltbar, mit Assistent**
+- Jede Funktion ist einzeln an- und abschaltbar; Abgeschaltetes verschwindet aus dem Menü
+- Beim ersten Start führt ein Assistent durch Musikordner, Schreibrechte, genutzte Programme, Regeln und Automatik; er lässt sich jederzeit wieder öffnen, auch für einzelne Schritte
 
 **Login** (vorgezogen aus v1.0, weil groovelint inzwischen Dateien ändert)
 - Optionales Passwort, Geheimnisse auch als Datei oder Umgebungsvariable; OIDC bleibt in v1.0
@@ -183,7 +192,18 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 - Eine Vorlage pro Bibliothek; eine neue Regel `path-wrong` zeigt, was falsch liegt
 - Nach einer Änderung (z. B. neues Genre) schlägt groovelint den neuen Platz gleich mit vor; auf Wunsch ohne Nachfrage
 
-**DJ-Platte** (Kopie für Traktor auf einer externen Festplatte)
+**Playlists**
+- M3U, M3U8, PLS und XSPF lesen, anlegen und bearbeiten; fehlende Einträge finden und über Tags wieder zuordnen
+- Automatische Playlists nach Regeln, z. B. „Genre Techno und neu seit 30 Tagen“
+
+**Export**, als Liste oder als Kopie der Dateien
+- Auswahl nach Album, Künstler, Genre, Playlist, Ordner oder Suche; das Ergebnis lässt sich als benanntes Profil speichern und wiederholen, auch per Zeitplan
+- Listen: CSV, JSON, HTML, M3U8; Spalten wählbar
+- Dateien: Ordnerstruktur über die Pfadvorlagen, Cover-Größe, ID3-Version, erlaubte Zeichen (z. B. FAT32/exFAT), relative oder absolute Pfade in Playlists
+- Profile für Software: Traktor (NML), rekordbox (XML), Serato (Crates), Jellyfin, Navidrome, Plex, Autoradio und USB-Stick. Aufbau und Import jeweils vor dem Bau an echten Dateien prüfen
+- Umwandeln beim Export (z. B. FLAC → MP3) mit der Tdarr-Anbindung aus M6
+
+**DJ-Platte** (Export-Profil: Kopie für Traktor auf einer externen Festplatte)
 - `groovelint sync /Volumes/PLATTE` kopiert ausgewählte Genres, Ordner oder Playlists; läuft auch auf dem Mac, mit der Musik als Netzlaufwerk
 - groovelint merkt sich, welche Datei wo auf der Platte liegt. Wird die Sammlung umsortiert, **bleibt der Pfad auf der Platte gleich**, sonst verliert Traktor die Verknüpfung
 - Geänderte Tags und Cover werden auf der Platte nachgezogen, ohne die von Traktor geschriebenen Daten zu überschreiben
@@ -240,10 +260,16 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - Benachrichtigungen über Apprise und einfache Webhooks: Neues einsortiert, etwas unklar, Fehler, Backup fehlgeschlagen; auf Wunsch gebündelt. Dazu Prometheus-Endpoint `/metrics`
 - **Fertig, wenn:** eine neue Datei ohne Handgriff richtig getaggt und einsortiert in Jellyfin ankommt
 
+**Weitere Formate**
+- Schreiben: AIFF, WAV, AAC, APE, Musepack, WavPack (Lesen geht schon)
+- Neu: DSF und DFF, die Tag-Bibliothek kennt beide schon
+- MKA und WebM (nur Ton): dafür fehlt eine fertige Grundlage, zuerst als Prototyp. MKV und M4V sind Video und bleiben außen vor
+
 ### M7: Qualität und Duplikate (v0.7)
 - Duplikate nach Fingerprint, Qualität und Dauer; Deluxe-Discs, Remixe und Live-Versionen gelten nicht als Duplikat
 - Derselbe Track in mehreren Formaten oder Bitraten in einem Ordner; Regel, was bleibt
 - Duplikate landen im Papierkorb, nie direkt gelöscht; mit Wiederherstellen und einstellbarer Frist
+- **BPM erkennen** und so schreiben, wie es die in den Einstellungen gewählten Programme lesen (Traktor, rekordbox, Serato, Mixxx, Engine DJ): ganzzahlig, mit Nachkommastellen oder beides, im passenden Feld je Format. Vorhandene Werte bleiben, außer man will sie ersetzen; halbes und doppeltes Tempo werden gemeldet. Vor dem Bau an echten Dateien der Programme prüfen
 - **Qualitätsprüfung:** niedrige Bitrate, abgeschnittene oder defekte Dateien, FLAC aus MP3 erkannt am Frequenzverlauf
 - Optionaler Offline-Index aus den MusicBrainz-Dumps, damit der Abgleich nicht am Anfragelimit hängt; zuerst als Prototyp prüfen
 

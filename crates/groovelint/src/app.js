@@ -18,7 +18,8 @@ async function poll() {
     if (running && !s.running) {
       // never throw away something typed or ticked
       const typing = document.activeElement?.matches("input, textarea, select") || edited;
-      if (!typing) return location.reload();
+      // the file browser keeps its selection
+      if (!typing && !document.getElementById("browser")) return location.reload();
     }
     running = s.running;
   } catch {

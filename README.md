@@ -95,6 +95,9 @@ It is still a young program: have a backup.
 fills in missing tags from names such as `Avoure - Aura.mp3`; patterns can include folders:
 `<genre>/<artist>/<album>/<track> - <title>`. `<skip>` stands for text to leave out.
 
+**Files** is a file browser with a tag editor: choose files with the mouse or the keyboard,
+edit their tags on the right, undo with one click.
+
 **Covers** copies a cover from the same or another album, or takes an uploaded picture, for
 the cover file and the tags. Old covers stay in the database for undoing, so it grows with
 every changed cover.
@@ -125,6 +128,11 @@ folder = "Techno/My Mixes"
 artist = "The Hacker"
 rule = "cover-missing"
 ```
+
+## Security
+
+[SECURITY.md](SECURITY.md) says how to report problems and what to know when running it.
+There is no login yet, so do not expose groovelint to the internet.
 
 ## Development
 

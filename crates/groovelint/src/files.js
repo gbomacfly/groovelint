@@ -1,0 +1,473 @@
+// The file browser: selection, keyboard, suggestions and saving without reloading.
+"use strict";
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+const browser = $("#browser");
+const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+const command = (e) => (mac ? e.metaKey : e.ctrlKey);
+
+let current = null; // file under the cursor
+let anchor = null; // where a range starts
+let dirty = false;
+let saving = false;
+let shown = ""; // selection the panel belongs to
+
+const rows = () => $$("#files tbody tr");
+const row = (id) => rows().find((r) => r.dataset.file === id);
+const selected = () => rows().filter((r) => r.getAttribute("aria-selected") === "true");
+const mark = (r, on) => {
+  r.setAttribute("aria-selected", on);
+  $("input", r).checked = on;
+};
+
+// ---- messages
+let hide;
+function toast(text, buttons = [], stay = false) {
+  const t = $("#toast");
+  clearTimeout(hide);
+  t.replaceChildren(Object.assign(document.createElement("span"), { textContent: text }));
+  for (const [name, action] of buttons) {
+    const b = Object.assign(document.createElement("button"), { type: "button", textContent: name });
+    b.addEventListener("click", () => { t.hidden = true; action(); });
+    t.append(b);
+  }
+  t.hidden = false;
+  if (!stay) hide = setTimeout(() => (t.hidden = true), 8000);
+}
+
+// typed text is never thrown away silently
+function guarded(action) {
+  if (!dirty) return action();
+  toast("There are unsaved changes.", [
+    ["Save", () => save(action)],
+    ["Discard", () => { dirty = false; action(); }],
+    ["Keep editing", () => $("#tags input[type=text]")?.focus()],
+  ], true);
+}
+
+// ---- navigation without reloading
+async function go(url, push = true, focus = "") {
+  let page;
+  try {
+    const r = await fetch(url);
+    page = new DOMParser().parseFromString(await r.text(), "text/html");
+  } catch {
+    return toast("The server is not reachable.");
+  }
+  const fresh = $("#browser", page);
+  if (!fresh) return (location.href = url);
+  const side = $("#groups").scrollTop;
+  const sameSide = $(".views .on")?.textContent === $(".views .on", fresh)?.textContent;
+  browser.replaceChildren(...fresh.childNodes);
+  if (push) history.pushState(null, "", url);
+  if (sameSide) $("#groups").scrollTop = side;
+  dirty = false;
+  start();
+  if (focus) $(focus)?.focus();
+}
+addEventListener("popstate", () => go(location.href, false));
+addEventListener("beforeunload", (e) => dirty && e.preventDefault());
+
+browser.addEventListener("click", (e) => {
+  const link = e.target.closest("a[data-go]");
+  if (link && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+    e.preventDefault();
+    const side = link.closest("#groups");
+    guarded(() => go(link.href, true, side ? "#groups .on, #groups a" : "#list"));
+  }
+});
+let typing;
+function submitSearch(form, now) {
+  clearTimeout(typing);
+  typing = setTimeout(() => {
+    const name = document.activeElement?.name;
+    const at = document.activeElement?.selectionStart;
+    guarded(async () => {
+      await go("/files?" + new URLSearchParams(new FormData(form)));
+      const input = name && $(`form[data-go] input[name="${name}"]:not([type=hidden])`);
+      input?.focus();
+      if (input?.type === "search") input.setSelectionRange(at, at);
+    });
+  }, now ? 0 : 250);
+}
+browser.addEventListener("input", (e) => {
+  const form = e.target.closest("form[data-go]");
+  if (form && !e.target.dataset.column) submitSearch(form, e.target.type === "checkbox");
+});
+
+// ---- selection
+function choose(ids, cursor) {
+  const wanted = new Set(ids);
+  for (const r of rows()) mark(r, wanted.has(r.dataset.file));
+  if (cursor) setCursor(cursor);
+  show();
+}
+function setCursor(id) {
+  current = id;
+  for (const r of rows()) r.classList.toggle("cursor", r.dataset.file === id);
+  row(id)?.scrollIntoView({ block: "nearest" });
+}
+function range(a, b) {
+  const all = rows().map((r) => r.dataset.file);
+  const [i, j] = [all.indexOf(a), all.indexOf(b)].sort((x, y) => x - y);
+  return i < 0 ? [b] : all.slice(i, j + 1);
+}
+const ids = () => selected().map((r) => r.dataset.file);
+
+browser.addEventListener("mousedown", (e) => {
+  // shift-click would select text
+  if (e.shiftKey && e.target.closest("#files tbody")) e.preventDefault();
+});
+browser.addEventListener("click", (e) => {
+  const r = e.target.closest("#files tbody tr");
+  if (!r) return;
+  const id = r.dataset.file;
+  const box = e.target.closest(".c-check");
+  e.preventDefault();
+  $("#list").focus({ preventScroll: true });
+  guarded(() => {
+    if (e.shiftKey) {
+      const span = range(anchor ?? id, id);
+      choose(command(e) ? [...ids(), ...span] : span, id);
+    } else if (command(e) || box) {
+      const now = new Set(ids());
+      now.has(id) ? now.delete(id) : now.add(id);
+      anchor = id;
+      choose(now, id);
+    } else {
+      anchor = id;
+      choose([id], id);
+      if (matchMedia("(max-width: 60rem)").matches) $("#panel").scrollIntoView({ behavior: "smooth" });
+    }
+  });
+});
+
+let asked = 0;
+let wait;
+function show() {
+  const files = ids();
+  $("#count").textContent = files.length > 1 ? `${files.length} selected` : $("#count").dataset.all;
+  if (files.join("\n") === shown) return;
+  clearTimeout(wait);
+  // holding an arrow key must not ask for every file on the way
+  wait = setTimeout(() => load(files), 90);
+}
+async function load(files) {
+  const mine = ++asked;
+  const body = new URLSearchParams(files.map((f) => ["file", f]));
+  try {
+    const text = await (await fetch("/files/show", { method: "POST", body })).text();
+    if (mine !== asked) return;
+    const open = $$("#panel details[open] > summary").map((s) => s.textContent.replace(/[\d:]+/g, ""));
+    const page = new DOMParser().parseFromString(text, "text/html");
+    $("#panel").replaceChildren(...page.body.childNodes);
+    for (const s of $$("#panel summary")) s.parentElement.open = open.includes(s.textContent.replace(/[\d:]+/g, ""));
+    shown = files.join("\n");
+    dirty = false;
+  } catch {
+    toast("The server is not reachable.");
+  }
+}
+
+// ---- keyboard
+function move(to, e) {
+  const all = rows();
+  if (!all.length) return;
+  const at = all.findIndex((r) => r.dataset.file === current);
+  const next = all[Math.max(0, Math.min(all.length - 1, to(at, all.length)))].dataset.file;
+  guarded(() => {
+    if (e.shiftKey) {
+      choose(range((anchor ??= current ?? next), next), next);
+    } else if (command(e)) {
+      setCursor(next);
+    } else {
+      anchor = next;
+      choose([next], next);
+    }
+  });
+}
+const visibleRows = () => Math.max(1, Math.floor($("#list").clientHeight / (rows()[0]?.offsetHeight || 30)) - 2);
+const moves = {
+  ArrowDown: (i) => i + 1,
+  ArrowUp: (i) => (i < 0 ? 0 : i - 1),
+  Home: () => 0,
+  End: (i, n) => n - 1,
+  PageDown: (i) => i + visibleRows(),
+  PageUp: (i) => i - visibleRows(),
+};
+document.addEventListener("keydown", (e) => {
+  const inPanel = e.target.closest?.("#panel");
+  const inList = e.target.closest?.("#list");
+  const inGroups = e.target.closest?.("#groups");
+  const text = e.target.matches?.("input:not([type=checkbox]), textarea, select");
+  if (command(e) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    return save();
+  }
+  if (inPanel && command(e) && e.key === "Enter") {
+    e.preventDefault();
+    const all = rows();
+    const next = all[all.findIndex((r) => r.dataset.file === current) + 1]?.dataset.file;
+    const field = document.activeElement?.id;
+    const then = async () => {
+      if (!next) return;
+      anchor = next;
+      for (const r of rows()) mark(r, r.dataset.file === next);
+      setCursor(next);
+      await load([next]);
+      const input = document.getElementById(field);
+      input?.focus();
+      input?.select?.();
+    };
+    return dirty ? save(then) : then();
+  }
+  if (e.key === "Escape") {
+    if (!$("#suggestions")?.hidden && $("#suggestions")) return closeSuggestions();
+    if (inPanel || text) {
+      e.preventDefault();
+      return $("#list").focus({ preventScroll: true });
+    }
+  }
+  if (e.key === "/" && !text) {
+    e.preventDefault();
+    return $("#search").focus();
+  }
+  if (inGroups && !text) {
+    const links = $$("#groups a");
+    const at = links.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      links[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      $("#list").focus();
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      $("#groups .up")?.click();
+    }
+    return;
+  }
+  if (e.target.id === "search" && e.key === "ArrowDown") {
+    e.preventDefault();
+    $("#list").focus();
+    return move(moves.Home, e);
+  }
+  if (!inList) return;
+  if (moves[e.key]) {
+    e.preventDefault();
+    move(moves[e.key], e);
+  } else if (command(e) && e.key.toLowerCase() === "a") {
+    e.preventDefault();
+    guarded(() => choose(rows().map((r) => r.dataset.file)));
+  } else if (e.key === " " && current) {
+    e.preventDefault();
+    guarded(() => {
+      const now = new Set(ids());
+      now.has(current) ? now.delete(current) : now.add(current);
+      anchor = current;
+      choose(now, current);
+    });
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    const first = $("#f-title") ?? $("#tags input[type=text]");
+    first?.focus();
+    first?.select();
+  } else if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    ($("#groups .on") ?? $("#groups a"))?.focus();
+  }
+});
+
+// ---- suggestions
+let box;
+let target;
+let picked = -1;
+const suggesting = ["genre", "artist", "album_artist", "album", "composer", "remixer"];
+// only the last of several genres is completed
+const part = (input) => (input.name === "f.genre" ? input.value.split(";").at(-1) : input.value).trim();
+function closeSuggestions() {
+  if (box) box.hidden = true;
+  target?.setAttribute("aria-expanded", "false");
+  picked = -1;
+}
+async function suggest(input) {
+  const field = input.name.slice(2);
+  const q = part(input);
+  if (!suggesting.includes(field) || !q) return closeSuggestions();
+  const found = await (await fetch("/files/suggest?" + new URLSearchParams({ field, q }))).json();
+  if (document.activeElement !== input || part(input) !== q) return;
+  const list = found.filter((v) => v !== q);
+  if (!list.length) return closeSuggestions();
+  box ??= Object.assign(document.createElement("ul"), { id: "suggestions", role: "listbox" });
+  box.replaceChildren(...list.map((v, i) => {
+    const li = Object.assign(document.createElement("li"), { textContent: v, id: "s-" + i });
+    li.setAttribute("role", "option");
+    // before the input loses the focus
+    li.addEventListener("mousedown", (e) => { e.preventDefault(); take(input, v); });
+    return li;
+  }));
+  target = input;
+  input.after(box);
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-controls", "suggestions");
+  input.setAttribute("aria-expanded", "true");
+  box.hidden = false;
+  picked = -1;
+}
+function take(input, value) {
+  const parts = input.name === "f.genre" ? input.value.split(";").slice(0, -1).map((v) => v.trim()) : [];
+  input.value = [...parts, value].join("; ");
+  closeSuggestions();
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+browser.addEventListener("input", (e) => {
+  if (!e.target.closest("#tags")) return;
+  if (/^[fx]\./.test(e.target.name)) changed(e.target);
+  if (e.target.name.startsWith("f.")) suggest(e.target).catch(closeSuggestions);
+});
+browser.addEventListener("change", (e) => /^[fx]\./.test(e.target.name ?? "") && changed(e.target));
+browser.addEventListener("focusout", closeSuggestions);
+browser.addEventListener("keydown", (e) => {
+  if (!box || box.hidden || e.target !== target) return;
+  const all = $$("li", box);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    e.stopPropagation();
+    picked = (picked + (e.key === "ArrowDown" ? 1 : -1) + all.length + (picked < 0 && e.key === "ArrowUp" ? 1 : 0)) % all.length;
+    all.forEach((li, i) => li.setAttribute("aria-selected", i === picked));
+    all[picked].scrollIntoView({ block: "nearest" });
+    target.setAttribute("aria-activedescendant", "s-" + picked);
+  } else if ((e.key === "Enter" && !command(e) && picked >= 0) || (e.key === "Tab" && picked >= 0)) {
+    if (e.key === "Enter") e.preventDefault();
+    e.stopPropagation();
+    take(target, all[picked].textContent);
+  }
+});
+
+// ---- editing
+function changed(input) {
+  const field = input.closest(".field");
+  const same = $(`[name^="f."]`, field).value === $(`[name^="o."]`, field).value;
+  field.classList.toggle("changed", !same || !!$(`[name^="x."]:checked`, field));
+  dirty = !!$("#tags .changed");
+}
+const post = async (url, form) => {
+  const r = await fetch(url, { method: "POST", body: new URLSearchParams(form), headers: { accept: "application/json" } });
+  return r.json();
+};
+async function finished(run) {
+  for (let i = 0; ; i++) {
+    const o = await (await fetch("/files/outcome?run=" + run)).json();
+    if (!o.busy) return o;
+    if (i === 8) toast("Saving. This can take a moment for large files or during a scan.", [], true);
+    await new Promise((r) => setTimeout(r, i < 10 ? 60 : 400));
+  }
+}
+async function refresh() {
+  const chosen = ids();
+  const keep = $("#list").scrollTop;
+  const focus = document.activeElement?.id;
+  shown = "";
+  const url = new URL(location.href);
+  url.searchParams.delete("file");
+  await go(url.href, false);
+  for (const r of rows()) mark(r, chosen.includes(r.dataset.file));
+  $("#list").scrollTop = keep;
+  if (current) setCursor(current);
+  // files may have left the list, for example after a new genre
+  await load(chosen);
+  if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
+}
+async function save(then) {
+  const form = $("#tags");
+  if (!form || saving) return;
+  if (!dirty) return then?.();
+  saving = true;
+  closeSuggestions();
+  try {
+    const data = new FormData(form);
+    data.set("action", "save");
+    const answer = await post("/files/change", data);
+    if (answer.error) return toast(answer.error);
+    dirty = false;
+    const o = await finished(answer.run);
+    await refresh();
+    const undo = ["Undo", async () => {
+      await post("/changes/" + answer.run, { action: "undo" }).catch(() => {});
+      const back = await finished(answer.run);
+      await refresh();
+      toast(back.done ? "Not everything could be restored: " + back.messages.join(" ") : "Restored.");
+    }];
+    if (o.failed) toast(`${o.failed} not changed. ${o.messages.join(" ")}`, o.done ? [undo] : [], true);
+    else toast(o.done === 1 ? "Saved." : `${o.done} files saved.`, [undo]);
+    await then?.();
+  } catch {
+    toast("The server is not reachable.");
+  } finally {
+    saving = false;
+  }
+}
+browser.addEventListener("submit", async (e) => {
+  if (e.target.matches("form[data-go]")) {
+    e.preventDefault();
+    return submitSearch(e.target, true);
+  }
+  if (e.target.id !== "tags") return;
+  e.preventDefault();
+  // Enter in a field saves
+  const action = e.submitter?.value ?? "save";
+  if (action === "save" || !e.submitter) return save();
+  const data = new FormData(e.target);
+  if (e.submitter.hasAttribute("data-fill")) {
+    const answer = await post("/files/name", data);
+    if (answer.error) return toast(answer.error);
+    for (const [name, values] of Object.entries(answer.values)) {
+      const input = document.getElementById("f-" + name);
+      if (!input) continue;
+      input.value = values.join("; ");
+      changed(input);
+    }
+    return toast("Filled in, not saved yet.");
+  }
+  data.set("action", action);
+  const answer = await post("/files/change", data);
+  if (answer.error) return toast(answer.error);
+  dirty = false;
+  location.href = "/changes/" + answer.run;
+});
+
+// ---- columns
+const standard = ["aartist", "disc", "length", "cover"];
+function columns() {
+  let off = standard;
+  try {
+    off = JSON.parse(localStorage.getItem("columns")) ?? standard;
+  } catch { /* private window */ }
+  for (const b of $$("[data-column]")) {
+    b.checked = !off.includes(b.dataset.column);
+    $("#files")?.classList.toggle("no-" + b.dataset.column, !b.checked);
+  }
+}
+browser.addEventListener("change", (e) => {
+  if (!e.target.dataset.column) return;
+  const off = $$("[data-column]").filter((b) => !b.checked).map((b) => b.dataset.column);
+  try {
+    localStorage.setItem("columns", JSON.stringify(off));
+  } catch { /* private window */ }
+  for (const b of $$("[data-column]")) $("#files")?.classList.toggle("no-" + b.dataset.column, !b.checked);
+});
+document.addEventListener("click", (e) => {
+  for (const d of $$(".columns-menu[open]")) if (!d.contains(e.target)) d.open = false;
+});
+
+function start() {
+  $("#count").dataset.all = $("#count").textContent;
+  columns();
+  const first = selected()[0]?.dataset.file;
+  if (first) {
+    anchor = first;
+    setCursor(first);
+  }
+  shown = ids().join("\n");
+}
+start();

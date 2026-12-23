@@ -1,0 +1,204 @@
+[
+  {
+    "title": "v0.1 Scanner",
+    "description": "Fast scan, checks and command line.",
+    "done": true,
+    "issues": []
+  },
+  {
+    "title": "v0.2 Web UI",
+    "description": "Rules, exceptions, web UI and Docker image.",
+    "done": true,
+    "issues": []
+  },
+  {
+    "title": "v0.3 Editing",
+    "description": "Change tags safely, with preview and undo.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Merge genres",
+        "body": "Select several genres, give them one, remember it for new files.",
+        "done": true
+      },
+      {
+        "title": "Tags from file names",
+        "body": "Automatic recognition, ready-made and own patterns, folders included.",
+        "done": true
+      },
+      {
+        "title": "Covers: copy, upload, embed",
+        "body": "From the same or another album or a file, for tags and the cover file.",
+        "done": true
+      },
+      {
+        "title": "File browser with tag editor",
+        "body": "Folders and groups on the left, files in the middle, tags on the right. Selection with Shift and Ctrl, keyboard operation, suggestions from other files, numbering, copying fields.",
+        "done": true
+      },
+      {
+        "title": "Backup of the database",
+        "body": "Schedule and rotation, also to an external target. Contains the undo history with old covers, exceptions and configuration. With restore."
+      },
+      {
+        "title": "Optional login",
+        "body": "groovelint changes files, so access should be protectable."
+      },
+      {
+        "title": "Synchronise ID3v1 and ID3v2",
+        "body": "By hand or automatically with every change; v2 to v1, v1 to v2 or both. Also converting between ID3v2.3 and v2.4 and removing ID3v1."
+      },
+      {
+        "title": "Search and replace in tags",
+        "body": "For example \"feat.\" instead of \"ft.\" in all titles."
+      },
+      {
+        "title": "Action groups",
+        "body": "Save several steps under a name, with one preview and one undo. The automation will use the same groups."
+      },
+      {
+        "title": "Custom fields and several values per field",
+        "body": "Not only a fixed list; several artists."
+      },
+      {
+        "title": "One-click fixes",
+        "body": "Spaces, HTML entities, album artist, track and disc numbers, upper and lower case."
+      },
+      {
+        "title": "Write WAV, AIFF, AAC, APE, Musepack and WavPack",
+        "body": "Reading works already. Also DSF and DFF."
+      },
+      {
+        "title": "Features can be switched off, setup wizard",
+        "body": "Everything is optional. A wizard on the first start, which can be opened again at any time."
+      }
+    ]
+  },
+  {
+    "title": "v0.4 Sorting and export",
+    "description": "Folder structure from tags, playlists and export.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Sort files by path templates",
+        "body": "Templates with tokens for album, multi-disc, compilation and single, with preview and undo."
+      },
+      {
+        "title": "Presets for players",
+        "body": "Jellyfin, Plex, Navidrome, Kodi, Lidarr, Picard, genre first."
+      },
+      {
+        "title": "Default path",
+        "body": "A rule shows misplaced files; new files can be sorted at once."
+      },
+      {
+        "title": "Playlists",
+        "body": "Read, create and repair M3U, M3U8, PLS and XSPF; automatic playlists by rules."
+      },
+      {
+        "title": "Export lists",
+        "body": "CSV, JSON, HTML and M3U8, by album, artist, genre or playlist."
+      },
+      {
+        "title": "Export files",
+        "body": "Copies with path template, cover size and permitted characters, as saved profiles. For Traktor, rekordbox, Serato, car radios and USB sticks."
+      },
+      {
+        "title": "DJ drive with stable paths",
+        "body": "Sync to an external drive without Traktor losing its files."
+      },
+      {
+        "title": "Albums as a single file with a cue sheet",
+        "body": "Recognise them, keep both files together."
+      }
+    ]
+  },
+  {
+    "title": "v0.5 Online data",
+    "description": "Covers and tags from the internet.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Find covers online",
+        "body": "Cover Art Archive, Deezer, iTunes; also for single tracks."
+      },
+      {
+        "title": "Matching with MusicBrainz",
+        "body": "Compares the whole album, shows reasons, remembers rejected hits."
+      },
+      {
+        "title": "Match incomplete albums",
+        "body": "Even if only 3 of 12 tracks are there."
+      },
+      {
+        "title": "Fingerprints with AcoustID",
+        "body": "For files without usable tags."
+      },
+      {
+        "title": "Names in the preferred language or script",
+        "body": "Aliases from MusicBrainz."
+      }
+    ]
+  },
+  {
+    "title": "v0.6 Automation",
+    "description": "New music is tagged and sorted without a hand.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Watch folders",
+        "body": "With its own pattern, genre map and preset per folder; unclear files stay or go to a separate folder."
+      },
+      {
+        "title": "Notifications",
+        "body": "Apprise and webhooks: sorted, unclear, error, failed backup."
+      },
+      {
+        "title": "Lidarr, Jellyfin and Navidrome",
+        "body": "Webhook on import, rescan after changes."
+      },
+      {
+        "title": "Tdarr",
+        "body": "Convert and check files, both optional."
+      }
+    ]
+  },
+  {
+    "title": "v0.7 Quality and analysis",
+    "description": "Duplicates, damaged files, BPM.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Detect BPM",
+        "body": "And write it in the way the chosen programs expect it (Traktor, rekordbox, Serato, Mixxx, Engine DJ). Key later."
+      },
+      {
+        "title": "Find duplicates",
+        "body": "By fingerprint, format and bitrate; with a trash instead of deleting."
+      },
+      {
+        "title": "Check quality",
+        "body": "Low bitrate, cut off files, FLAC made from MP3."
+      }
+    ]
+  },
+  {
+    "title": "v1.0",
+    "description": "Stable rules and API.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Stable rule format and API",
+        "body": "With OpenAPI description."
+      },
+      {
+        "title": "Themes",
+        "body": "Light, dark, own colours."
+      },
+      {
+        "title": "OIDC and reverse proxy under a subpath",
+        "body": ""
+      }
+    ]
+  }
+]

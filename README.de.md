@@ -98,6 +98,9 @@ Das Programm ist noch jung: Halte ein Backup bereit.
 Ordner enthalten: `<genre>/<artist>/<album>/<track> - <title>`. `<skip>` steht für Text, der
 wegbleibt.
 
+**Files** ist ein Dateibrowser mit Tag-Editor: Dateien mit Maus oder Tastatur wählen, rechts
+die Tags ändern, mit einem Klick zurücknehmen.
+
 **Covers** übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
 Bild, für die Bilddatei im Ordner und für die Tags. Alte Cover bleiben fürs Undo in der
 Datenbank, sie wächst also mit jedem geänderten Cover.
@@ -128,6 +131,11 @@ folder = "Techno/Meine Mixe"
 artist = "The Hacker"
 rule = "cover-missing"
 ```
+
+## Sicherheit
+
+[SECURITY.md](SECURITY.md) (englisch) beschreibt, wie du Probleme meldest und worauf du beim
+Betrieb achten solltest. Es gibt noch kein Login, stell groovelint also nicht ins Internet.
 
 ## Entwicklung
 

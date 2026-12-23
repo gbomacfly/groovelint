@@ -91,8 +91,8 @@ impl Tail {
             }
         }
         if let (Some(tag), Some(range)) = (&mut self.id3v1, id3v1_range(field)) {
-            if field == Field::TrackNumber && tag[125] != 0 {
-                return; // v1.0, the bytes belong to the comment
+            if matches!(field, Field::TrackNumber | Field::Comment) && tag[125] != 0 {
+                return; // v1.0, where the comment is longer
             }
             let slot = &mut tag[range];
             if slot == id3v1_value(field, old) {
@@ -156,7 +156,9 @@ fn id3v1_range(field: Field) -> Option<std::ops::Range<usize>> {
         Field::Album => 63..93,
         Field::TrackNumber => 126..127,
         Field::Genre => 127..128,
-        Field::AlbumArtist => return None,
+        Field::Date => 93..97,
+        Field::Comment => 97..125,
+        _ => return None,
     })
 }
 
@@ -171,8 +173,9 @@ fn id3v1_value(field: Field, values: &[String]) -> Vec<u8> {
         }
         _ => {
             let bytes = first.chars().map(|c| u8::try_from(c).unwrap_or(b'?'));
-            let mut out: Vec<u8> = bytes.take(30).collect();
-            out.resize(30, 0);
+            let length = id3v1_range(field).map_or(30, |r| r.len());
+            let mut out: Vec<u8> = bytes.take(length).collect();
+            out.resize(length, 0);
             out
         }
     }

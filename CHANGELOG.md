@@ -3,6 +3,18 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.6] - 2026-12-23
+
+### Added
+- File browser: folders, genres, artists, albums and years on the left, files in the
+  middle, tags on the right. Select with Shift and Ctrl or ⌘, or only with the keyboard.
+- Edit tags of one or many files, with suggestions from the rest of the library. Saving
+  can be undone at once.
+- New fields: date, disc, totals, composer, remixer, label, grouping, BPM, key, comment.
+- Number tracks, copy one field to another, tags from the file name for chosen files.
+- Files whose names do not fit can be clicked and edited.
+- SECURITY.md: how to report problems and what to know when running it.
+
 ## [0.3.5] - 2026-12-23
 
 ### Added

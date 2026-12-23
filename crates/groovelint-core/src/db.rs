@@ -3,6 +3,7 @@
 
 use crate::walk::{Entry, Stamp};
 use crate::Track;
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -102,7 +103,241 @@ fn path(row: &Row<'_>, index: usize) -> rusqlite::Result<PathBuf> {
     Ok(PathBuf::from(OsStr::from_bytes(&bytes)))
 }
 
+/// What SQLite cannot do itself: ignoring case beyond ASCII, and looking into
+/// fields with several values.
+fn add_functions(conn: &Connection) -> rusqlite::Result<()> {
+    let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+    conn.create_scalar_function("fold", 1, flags, |c| {
+        Ok(c.get::<Option<String>>(0)?.map(|t| t.to_lowercase()))
+    })?;
+    conn.create_scalar_function("has_value", 2, flags, |c| {
+        let (all, one): (Option<String>, String) = (c.get(0)?, c.get(1)?);
+        Ok(all.is_some_and(|a| a.split('\0').any(|v| v == one)))
+    })
+}
+
+/// Which files to list.
+#[derive(Debug, Clone, Default)]
+pub struct Browse {
+    /// Library and folder.
+    pub folder: Option<(i64, PathBuf)>,
+    pub subfolders: bool,
+    /// Files with this value; an empty one means files without any.
+    pub value: Option<(Group, String)>,
+    /// All of these words appear somewhere.
+    pub search: String,
+    pub sort: Column,
+    pub descending: bool,
+    pub offset: usize,
+    pub limit: usize,
+}
+
+/// What files can be grouped by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Group {
+    Genre,
+    Artist,
+    AlbumArtist,
+    Album,
+    Year,
+}
+
+impl Group {
+    fn sql(self) -> &'static str {
+        match self {
+            Self::Genre => "genre",
+            Self::Artist => "artist",
+            Self::AlbumArtist => "album_artist",
+            Self::Album => "album",
+            Self::Year => "substr(date, 1, 4)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Column {
+    #[default]
+    File,
+    Title,
+    Artist,
+    Album,
+    AlbumArtist,
+    Track,
+    Disc,
+    Genre,
+    Date,
+    Length,
+    Cover,
+}
+
+impl Column {
+    fn sql(self) -> &'static str {
+        match self {
+            Self::File => "path",
+            Self::Title => "fold(title)",
+            Self::Artist => "fold(artist)",
+            Self::Album => "fold(album)",
+            Self::AlbumArtist => "fold(album_artist)",
+            Self::Track => "CAST(track_number AS INTEGER)",
+            Self::Disc => "CAST(disc_number AS INTEGER)",
+            Self::Genre => "fold(genre)",
+            Self::Date => "date",
+            Self::Length => "duration_ms",
+            Self::Cover => "embedded_pixels",
+        }
+    }
+}
+
+const FILE_COLUMNS: &str = "path, error, title, artist, album, album_artist, genre, date, \
+    track_number, track_total, disc_number, mb_release_id, embedded_pictures, embedded_pixels, \
+    duration_ms";
+
+fn file(r: &Row<'_>) -> rusqlite::Result<File> {
+    let error: Option<String> = r.get(1)?;
+    let track = match error {
+        Some(e) => Err(e),
+        None => Ok(Track {
+            title: r.get(2)?,
+            artist: r.get(3)?,
+            album: r.get(4)?,
+            album_artist: r.get(5)?,
+            genre: r.get(6)?,
+            date: r.get(7)?,
+            track_number: r.get(8)?,
+            track_total: r.get(9)?,
+            disc_number: r.get(10)?,
+            mb_release_id: r.get(11)?,
+            embedded_pictures: r.get(12)?,
+            embedded_pixels: r.get(13)?,
+            duration_ms: r.get(14)?,
+        }),
+    };
+    Ok(File {
+        path: path(r, 0)?,
+        track,
+    })
+}
+
+/// "X/" <= path < "X0": '0' is the character after '/'
+fn range(folder: &Path) -> (Vec<u8>, Vec<u8>) {
+    let (mut from, mut to) = (blob(folder).to_vec(), blob(folder).to_vec());
+    if from.is_empty() {
+        to = vec![0xff; 8];
+    } else {
+        from.push(b'/');
+        to.push(b'0');
+    }
+    (from, to)
+}
+
 impl Db {
+    /// One page of files with their library, and how many there are.
+    pub fn browse(&self, b: &Browse) -> Result<(Vec<(i64, File)>, usize)> {
+        use rusqlite::types::Value;
+        let mut wanted = vec!["1".to_owned()];
+        let mut values: Vec<Value> = Vec::new();
+        let mut add = |sql: &str, new: Vec<Value>| {
+            wanted.push(sql.to_owned());
+            values.extend(new);
+        };
+        if let Some((library, folder)) = &b.folder {
+            let (from, to) = range(folder);
+            let length = from.len() as i64;
+            add(
+                "library_id = ? AND path >= ? AND path < ?",
+                vec![(*library).into(), from.into(), to.into()],
+            );
+            if !b.subfolders {
+                add(
+                    "instr(substr(path, ?), x'2f') = 0",
+                    vec![(length + 1).into()],
+                );
+            }
+        }
+        if let Some((group, value)) = &b.value {
+            let sql = group.sql();
+            if value.is_empty() {
+                add(&format!("ifnull({sql}, '') = '' AND error IS NULL"), vec![]);
+            } else if *group == Group::Genre {
+                add("has_value(genre, ?)", vec![value.clone().into()]);
+            } else {
+                add(&format!("{sql} = ?"), vec![value.clone().into()]);
+            }
+        }
+        for word in b.search.split_whitespace() {
+            add(
+                "instr(fold(concat_ws(' ', title, artist, album, album_artist, genre, date, \
+                 CAST(path AS TEXT))), ?) > 0",
+                vec![word.to_lowercase().into()],
+            );
+        }
+        let wanted = wanted.join(" AND ");
+        let total: i64 = self.conn.query_row(
+            &format!("SELECT count(*) FROM file WHERE {wanted}"),
+            rusqlite::params_from_iter(&values),
+            |r| r.get(0),
+        )?;
+        let (sort, order) = (b.sort.sql(), if b.descending { "DESC" } else { "ASC" });
+        let mut q = self.conn.prepare(&format!(
+            "SELECT {FILE_COLUMNS}, library_id FROM file WHERE {wanted}
+             ORDER BY {sort} IS NULL, {sort} {order}, library_id, path LIMIT {} OFFSET {}",
+            b.limit, b.offset
+        ))?;
+        let rows = q.query_map(rusqlite::params_from_iter(&values), |r| {
+            Ok((r.get(15)?, file(r)?))
+        })?;
+        Ok((rows.collect::<rusqlite::Result<_>>()?, total as usize))
+    }
+
+    pub fn file(&self, library: i64, path: &Path) -> Result<Option<File>> {
+        let sql = format!("SELECT {FILE_COLUMNS} FROM file WHERE library_id = ?1 AND path = ?2");
+        let mut q = self.conn.prepare_cached(&sql)?;
+        Ok(q.query_row(params![library, blob(path)], file).optional()?)
+    }
+
+    /// All values and how many files have them. The empty one: files without any.
+    pub fn values(&self, group: Group) -> Result<HashMap<String, usize>> {
+        let sql = group.sql();
+        let mut q = self.conn.prepare(&format!(
+            "SELECT ifnull({sql}, ''), count(*) FROM file WHERE error IS NULL GROUP BY 1"
+        ))?;
+        let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?;
+        let mut out: HashMap<String, usize> = HashMap::new();
+        for row in rows {
+            let (text, n) = row?;
+            for value in text.split('\0') {
+                *out.entry(value.to_owned()).or_default() += n as usize;
+            }
+        }
+        Ok(out)
+    }
+
+    /// Folders directly below, and how many files they and their subfolders hold.
+    pub fn subfolders(&self, library: i64, folder: &Path) -> Result<Vec<(String, usize)>> {
+        let (from, to) = range(folder);
+        let mut q = self.conn.prepare(
+            "SELECT path FROM file WHERE library_id = ?1 AND path >= ?2 AND path < ?3 ORDER BY path",
+        )?;
+        let start = from.len();
+        let mut rows = q.query(params![library, from, to])?;
+        let mut out: Vec<(Vec<u8>, usize)> = Vec::new();
+        while let Some(r) = rows.next()? {
+            let path = r.get_ref(0)?.as_blob().unwrap_or_default();
+            let rest = path.get(start..).unwrap_or_default();
+            let Some(end) = rest.iter().position(|b| *b == b'/') else {
+                continue;
+            };
+            match out.last_mut() {
+                Some((name, n)) if name == &rest[..end] => *n += 1,
+                _ => out.push((rest[..end].to_vec(), 1)),
+            }
+        }
+        let text = |b: Vec<u8>| String::from_utf8_lossy(&b).into_owned();
+        Ok(out.into_iter().map(|(name, n)| (text(name), n)).collect())
+    }
+
     pub fn open(file: &Path) -> Result<Self> {
         Self::init(Connection::open(file)?)
     }
@@ -118,6 +353,7 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", true)?;
         // the container has no /tmp
         conn.pragma_update(None, "temp_store", "MEMORY")?;
+        add_functions(&conn)?;
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
         match version {
@@ -349,44 +585,12 @@ impl Db {
 
     /// The files in `folder` and its subfolders, ordered by path.
     pub fn files_below(&self, library: i64, folder: &Path) -> Result<Vec<File>> {
-        // "X/" <= path < "X0": '0' is the character after '/'
-        let (mut from, mut to) = (blob(folder).to_vec(), blob(folder).to_vec());
-        if from.is_empty() {
-            to = vec![0xff; 8];
-        } else {
-            from.push(b'/');
-            to.push(b'0');
-        }
-        let mut q = self.conn.prepare(
-            "SELECT path, error, title, artist, album, album_artist, genre, date, track_number,
-                    track_total, disc_number, mb_release_id, embedded_pictures, embedded_pixels, duration_ms
-             FROM file WHERE library_id = ?1 AND path >= ?2 AND path < ?3 ORDER BY path",
-        )?;
-        let rows = q.query_map(params![library, from, to], |r| {
-            let error: Option<String> = r.get(1)?;
-            let track = match error {
-                Some(e) => Err(e),
-                None => Ok(Track {
-                    title: r.get(2)?,
-                    artist: r.get(3)?,
-                    album: r.get(4)?,
-                    album_artist: r.get(5)?,
-                    genre: r.get(6)?,
-                    date: r.get(7)?,
-                    track_number: r.get(8)?,
-                    track_total: r.get(9)?,
-                    disc_number: r.get(10)?,
-                    mb_release_id: r.get(11)?,
-                    embedded_pictures: r.get(12)?,
-                    embedded_pixels: r.get(13)?,
-                    duration_ms: r.get(14)?,
-                }),
-            };
-            Ok(File {
-                path: path(r, 0)?,
-                track,
-            })
-        })?;
+        let (from, to) = range(folder);
+        let mut q = self.conn.prepare(&format!(
+            "SELECT {FILE_COLUMNS} FROM file
+             WHERE library_id = ?1 AND path >= ?2 AND path < ?3 ORDER BY path"
+        ))?;
+        let rows = q.query_map(params![library, from, to], file)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

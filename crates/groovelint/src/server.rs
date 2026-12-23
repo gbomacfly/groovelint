@@ -2,6 +2,7 @@
 //! the background scan.
 
 pub mod covers;
+pub mod files;
 
 use crate::report::{report, Report};
 use crate::ui;
@@ -397,6 +398,12 @@ fn router(app: Arc<App>) -> Router {
                 .layer(DefaultBodyLimit::max(covers::MAX_UPLOAD)),
         )
         .route("/image", get(covers::image))
+        .route("/files", get(files::browse))
+        .route("/files/show", post(files::show))
+        .route("/files/change", post(files::change))
+        .route("/files/outcome", get(files::outcome))
+        .route("/files/suggest", get(files::suggest))
+        .route("/files/name", post(files::from_name))
         .route("/picture/{run}/{hash}", get(covers::picture))
         .route("/settings", get(settings).post(save_settings))
         .route("/ignore", post(ignore))
@@ -852,7 +859,8 @@ async fn filenames(State(app): State<Arc<App>>, Query(q): Query<FilenamesQuery>)
         for lib in &app.libraries {
             let files = db.files(lib.id)?;
             let options = filename::Options::default();
-            unmatched.extend(filename::plan(&lib.path, &files, Path::new(""), &options).unmatched);
+            let found = filename::plan(&lib.path, &files, Path::new(""), &options);
+            unmatched.extend(found.unmatched.into_iter().map(|f| (lib.id, f)));
         }
         drop(db);
         Ok(ui::filenames(&app, &view, &q.folder, &unmatched))
@@ -894,21 +902,22 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     }
     let (run, unmatched) = blocking(move || {
         let mut db = lock(&app.db);
-        let mut all = filename::Outcome::default();
+        let mut plans = Vec::new();
+        let mut unmatched = Vec::new();
         for lib in &app.libraries {
             let files = db.files(lib.id)?;
             let o = filename::plan(&lib.path, &files, Path::new(&folder), &options);
-            all.plans.extend(o.plans);
-            all.unmatched.extend(o.unmatched);
+            plans.extend(o.plans);
+            unmatched.extend(o.unmatched.into_iter().map(|f| (lib.id, f)));
         }
-        if !all.unmatched.is_empty() {
-            title += &format!(" ({} names do not fit)", all.unmatched.len());
+        if !unmatched.is_empty() {
+            title += &format!(" ({} names do not fit)", unmatched.len());
         }
-        let run = match all.plans.is_empty() {
+        let run = match plans.is_empty() {
             true => None,
-            false => Some(db.add_run(&title, now(), &[], &all.plans)?),
+            false => Some(db.add_run(&title, now(), &[], &plans)?),
         };
-        Ok((run, all.unmatched))
+        Ok((run, unmatched))
     })
     .await?;
     if run.is_none() && !unmatched.is_empty() {
@@ -1015,6 +1024,7 @@ async fn static_file(UrlPath(file): UrlPath<String>) -> Response {
     let (kind, text) = match file.as_str() {
         "style.css" => ("text/css", include_str!("style.css")),
         "app.js" => ("text/javascript", include_str!("app.js")),
+        "files.js" => ("text/javascript", include_str!("files.js")),
         "icon.svg" => ("image/svg+xml", include_str!("icon.svg")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };

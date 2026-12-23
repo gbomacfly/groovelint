@@ -444,7 +444,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "axum",
@@ -463,7 +463,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint-core"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "image",
  "imagesize",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint-testlib"
-version = "0.3.5"
+version = "0.3.6"
 dependencies = [
  "anyhow",
  "clap",

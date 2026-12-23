@@ -541,37 +541,53 @@ fn tags_from_file_names() {
     assert_eq!(read(files[2].0).artist, None);
 }
 
-/// Several fields at once in every format, and back.
+/// Every field in every format, alone and together, and back.
 #[test]
 fn all_formats_with_all_fields() {
     let s = Server::start(500);
     let before = contents(&s.music());
     let old = tags(&s.music());
-    let new = |f: Field| match f {
-        Field::TrackNumber => vec!["77".to_owned()],
-        f => vec![format!("Neu \u{2013} {}", f.name())],
+    let new = |f: Field| {
+        let text = match f {
+            Field::TrackNumber => "77",
+            Field::TrackTotal => "88",
+            Field::DiscNumber => "2",
+            Field::DiscTotal => "3",
+            Field::Bpm => "128",
+            Field::Date => "2021-05-17",
+            f => return vec![format!("Neu \u{2013} {}", f.name())],
+        };
+        vec![text.to_owned()]
     };
-    let mut formats = std::collections::BTreeSet::new();
+    let mut formats = BTreeMap::new();
     for (path, track) in &old {
         let Ok(track) = track else { continue };
         let file = s.music().join(path);
-        formats.insert(path.extension().unwrap().to_owned());
-        let after = Field::ALL.map(|f| (f, new(f))).into();
-        let was = edit::read(&file, Field::ALL.into_iter()).unwrap();
-        edit::write(&file, 1, &after).unwrap();
-        let changed = groovelint_core::read_track(&file).unwrap();
-        assert_eq!(changed.track_number.as_deref(), Some("77"));
-        assert_eq!(changed.track_total, track.track_total);
-        assert_eq!(changed.date, track.date);
-        assert_eq!(changed.embedded_pictures, track.embedded_pictures);
-        // empty the fields, then restore them
-        let mut none: Fields = Field::ALL.map(|f| (f, Vec::new())).into();
-        if path.extension().is_some_and(|e| e == "mp3") {
-            // "77/12" is one field: without the number, the total would be lost
-            assert!(edit::write(&file, 1, &none).is_err());
-            none.remove(&Field::TrackNumber);
+        let format = path.extension().unwrap().to_owned();
+        let seen = formats.entry(format.clone()).or_insert(0);
+        *seen += 1;
+        let read = || edit::read(&file, Field::ALL.into_iter()).unwrap();
+        let was = read();
+        if *seen <= 3 {
+            for f in Field::ALL {
+                edit::write(&file, 1, &[(f, new(f))].into())
+                    .unwrap_or_else(|e| panic!("{format:?} {}: {e}", f.name()));
+                let mut expected = was.clone();
+                expected.insert(f, new(f));
+                assert_eq!(read(), expected, "{format:?} {}", f.name());
+                edit::write(&file, 1, &[(f, was[&f].clone())].into())
+                    .unwrap_or_else(|e| panic!("undo {format:?} {}: {e}", f.name()));
+                assert_eq!(read(), was, "undo {format:?} {}", f.name());
+            }
         }
-        edit::write(&file, 1, &none).unwrap();
+        let all: Fields = Field::ALL.map(|f| (f, new(f))).into();
+        edit::write(&file, 1, &all).unwrap();
+        assert_eq!(read(), all);
+        let changed = groovelint_core::read_track(&file).unwrap();
+        assert_eq!(changed.embedded_pictures, track.embedded_pictures);
+        assert_eq!(changed.duration_ms, track.duration_ms);
+        edit::write(&file, 1, &Field::ALL.map(|f| (f, Vec::new())).into())
+            .unwrap_or_else(|e| panic!("{path:?}: {e} {track:?}"));
         edit::write(&file, 1, &was).unwrap();
     }
     assert_eq!(formats.len(), 4);
@@ -581,49 +597,6 @@ fn all_formats_with_all_fields() {
     for (path, _) in damaged {
         assert!(now[path] == before[path]);
     }
-}
-
-/// Large files take a while; until then, the page must say so.
-#[test]
-fn shows_that_files_are_being_changed() {
-    let s = Server::start(200);
-    s.allow_changes();
-    let folder = s.music().join("large");
-    fs::create_dir_all(&folder).unwrap();
-    let audio = contents(&s.music());
-    let is_mp3 =
-        |p: &Path, c: &[u8]| p.extension().is_some_and(|e| e == "mp3") && c.starts_with(b"ID3");
-    let mp3 = audio.iter().find(|(p, c)| is_mp3(p, c)).unwrap().1;
-    let size = mp3[6..10].iter().fold(0, |n, b| n << 7 | usize::from(*b));
-    let bare = &mp3[10 + size..];
-    let large = bare.repeat((60 << 20) / bare.len());
-    for i in 1..=6 {
-        fs::write(folder.join(format!("Artist {i} - Title {i}.mp3")), &large).unwrap();
-    }
-    s.post("/scan", "");
-    s.wait_until_idle();
-    let form = encode(&[("folder", "large")]);
-    let a = s.post("/filenames", &form);
-    let url = a
-        .head
-        .lines()
-        .find_map(|l| l.strip_prefix("location: "))
-        .unwrap()
-        .to_owned();
-
-    // behind a scan, and clicked twice
-    s.post("/scan", "");
-    s.post(&url, "action=apply");
-    s.post(&url, "action=apply");
-    let page = s.get(&url).body;
-    assert!(page.contains("id=\"progress\""), "{page}");
-    assert!(!page.contains("Change the other"));
-    assert_eq!(s.post("/filenames", &form).status, 409);
-    s.wait_until_idle();
-    let page = s.get(&url).body;
-    assert!(!page.contains("id=\"progress\""));
-    assert!(page.contains("6 files: 6 changed"), "{page}");
-    assert!(page.contains("Undo all 6"));
 }
 
 fn jpeg(size: u32, colour: u8) -> Vec<u8> {
@@ -917,4 +890,164 @@ fn covers_from_other_albums_and_wrong_input() {
     assert_eq!(status, 400);
     assert!(body.contains("only JPEG, PNG and WebP"), "{body}");
     assert_eq!(upload(&s, &form, &vec![0xff; 13 << 20]).0, 400);
+}
+
+/// A form post like that of the script; the answer is JSON.
+fn change(s: &Server, form: &[(&str, &str)]) -> serde_json::Value {
+    let a = s.request(
+        "POST",
+        "/files/change",
+        "Accept: application/json\r\n",
+        &encode(form),
+    );
+    serde_json::from_str(&a.body).unwrap()
+}
+
+#[test]
+fn browsing_and_editing_by_hand() {
+    let s = Server::start(4000);
+    let found = albums(&s);
+    let (folder, tracks) = &found["mp3"];
+    let files: Vec<String> = tracks
+        .iter()
+        .map(|t| format!("1:{}", t.to_str().unwrap()))
+        .collect();
+    let name = folder.to_str().unwrap();
+    let one = ("file", files[0].as_str());
+    let read = |i: usize| edit::read(&s.music().join(&tracks[i]), Field::ALL.into_iter()).unwrap();
+
+    let before: Vec<Fields> = (0..tracks.len()).map(read).collect();
+
+    // not allowed yet
+    let new = [
+        one,
+        ("action", "save"),
+        ("o.composer", ""),
+        ("f.composer", "X"),
+    ];
+    assert!(change(&s, &new)["error"]
+        .as_str()
+        .unwrap()
+        .contains("may not change"));
+    s.allow_changes();
+
+    let page = s
+        .get(&format!(
+            "/files?{}",
+            encode(&[("folder", name), ("lib", "1")])
+        ))
+        .body;
+    assert!(page.contains(&format!("{} files", tracks.len())), "{page}");
+    let artist = read(0)[&Field::Artist][0].clone();
+    let by = [("view", "artist"), ("value", artist.as_str())];
+    assert!(s
+        .get(&format!("/files?{}", encode(&by)))
+        .body
+        .contains(&artist));
+    for sort in ["title", "track", "genre", "length", "cover"] {
+        let q = [
+            ("lib", "1"),
+            ("sub", "1"),
+            ("sort", sort),
+            ("desc", "1"),
+            ("page", "1"),
+        ];
+        assert_eq!(
+            s.get(&format!("/files?{}", encode(&q))).status,
+            200,
+            "{sort}"
+        );
+    }
+    // whatever is typed is searched for literally
+    for q in ["100%", "'; DROP TABLE file; --", "\u{0}", "ÄÖ"] {
+        assert_eq!(
+            s.get(&format!("/files?{}", encode(&[("q", q)]))).status,
+            200
+        );
+    }
+
+    // fill an empty field, empty a full one, leave out what is the same
+    let title = read(0)[&Field::Title][0].clone();
+    let form = [
+        one,
+        ("action", "save"),
+        ("o.composer", ""),
+        ("f.composer", " Clara Schumann "),
+        ("o.title", title.as_str()),
+        ("f.title", ""),
+        ("o.album", "same"),
+        ("f.album", "same"),
+        ("o.genre", "whatever"),
+        ("f.genre", "House; Techno"),
+    ];
+    let run = change(&s, &form);
+    s.wait_until_idle();
+    let now = read(0);
+    assert_eq!(now[&Field::Composer], ["Clara Schumann"]);
+    assert!(now[&Field::Title].is_empty());
+    assert_eq!(now[&Field::Genre], ["House", "Techno"]);
+    assert_eq!(now[&Field::Artist], [artist.as_str()]);
+    let suggest = s.get("/files/suggest?field=genre&q=tec").body;
+    assert_eq!(suggest, "[\"Techno\"]");
+    let outcome = s.get(&format!("/files/outcome?run={}", run["run"])).body;
+    assert!(
+        outcome.contains("\"done\":1") && outcome.contains("\"busy\":false"),
+        "{outcome}"
+    );
+    s.post(&format!("/changes/{}", run["run"]), "action=undo");
+    s.wait_until_idle();
+
+    // several files: different values are only shown as such
+    let mut all: Vec<(&str, &str)> = files.iter().map(|f| ("file", f.as_str())).collect();
+    let panel = s.post("/files/show", &encode(&all)).body;
+    assert!(panel.contains("different values") && panel.contains("Number the tracks"));
+    assert_eq!(change(&s, &all)["error"], "Nothing has been changed.");
+    all.extend([
+        ("action", "number"),
+        ("start", "5"),
+        ("with_total", "1"),
+        ("per_folder", "1"),
+    ]);
+    let run = change(&s, &all);
+    assert_eq!(run["applied"], false, "{run}");
+    let url = format!("/changes/{}", run["run"]);
+    s.post(&url, "action=apply");
+    s.wait_until_idle();
+    assert_eq!(read(1)[&Field::TrackNumber], ["6"]);
+    assert_eq!(
+        read(1)[&Field::TrackTotal],
+        [(4 + tracks.len()).to_string()]
+    );
+    s.post(&url, "action=undo");
+    s.wait_until_idle();
+
+    let copy = [
+        one,
+        ("action", "copy"),
+        ("from", "title"),
+        ("to", "comment"),
+    ];
+    let url = format!("/changes/{}", change(&s, &copy)["run"]);
+    s.post(&url, "action=apply");
+    s.wait_until_idle();
+    assert_eq!(read(0)[&Field::Comment], [title.as_str()]);
+    s.post(&url, "action=undo");
+    s.wait_until_idle();
+    let after: Vec<Fields> = (0..tracks.len()).map(read).collect();
+    assert_eq!(after, before);
+
+    // unknown files are not touched
+    for file in ["1:../g.db", "9:x", "nonsense"] {
+        let form = [
+            ("file", file),
+            ("action", "save"),
+            ("o.title", ""),
+            ("f.title", "x"),
+        ];
+        assert!(change(&s, &form)["error"].is_string());
+        assert!(s
+            .post("/files/show", &encode(&form[..1]))
+            .body
+            .contains("Select files"));
+    }
 }

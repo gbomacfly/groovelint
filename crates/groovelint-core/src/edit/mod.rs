@@ -18,13 +18,13 @@ pub use picture::{image, with_front, Raw};
 use crate::{read_track, Track};
 use id3v2::Id3v2;
 use lofty::config::{ParseOptions, WriteOptions};
-use lofty::file::{AudioFile, TaggedFileExt};
+use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::flac::FlacFile;
 use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst, Mp4File};
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OggPictureStorage, OpusFile, VorbisFile};
 use lofty::probe::Probe;
-use lofty::tag::Accessor;
+use lofty::tag::{Accessor, ItemKey};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
@@ -47,18 +47,90 @@ pub fn read(path: &Path, fields: impl Iterator<Item = Field>) -> Result<Fields> 
         let file = context("reading tags", Probe::open(path))?;
         let file = context("reading tags", file.guess_file_type())?;
         let file = context("reading tags", file.read())?;
+        let mp4 = file.file_type() == FileType::Mp4;
         let tag = file.primary_tag().or_else(|| file.first_tag());
         let values = |f: Field| {
-            let values = tag.into_iter().flat_map(|t| t.get_strings(f.key()));
-            values
-                .filter(|v| !v.is_empty())
-                .map(str::to_owned)
-                .collect()
+            let of = |key: &ItemKey| -> Vec<String> {
+                let values = tag.into_iter().flat_map(|t| t.get_strings(*key));
+                let values = values.filter(|v| !v.is_empty());
+                values.map(str::to_owned).collect()
+            };
+            let mut all = f.keys().iter().map(of);
+            let found = all.find(|v| !v.is_empty());
+            match (f, found) {
+                (Field::Bpm, None) if mp4 => mp4_bpm(path).into_iter().collect(),
+                (_, found) => found.unwrap_or_default(),
+            }
         };
         Ok(fields.map(|f| (f, values(f))).collect())
     };
     let read = std::panic::AssertUnwindSafe(read);
     std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
+}
+
+/// What else is in a file, only for showing it.
+#[derive(Debug, Default)]
+pub struct Details {
+    /// Such as "MP3, 320 kbit/s, 44.1 kHz, stereo".
+    pub sound: String,
+    /// Tags that are no `Field`, and data of other programs.
+    pub others: Vec<(String, String)>,
+}
+
+pub fn details(path: &Path) -> Result<Details> {
+    let read = || -> Result<Details> {
+        let file = context("reading tags", Probe::open(path))?;
+        let file = context("reading tags", file.guess_file_type())?;
+        let file = context("reading tags", file.read())?;
+        let p = file.properties();
+        let kind = path.extension().unwrap_or_default().to_string_lossy();
+        let mut sound = vec![kind.to_uppercase()];
+        sound.extend(p.audio_bitrate().map(|b| format!("{b} kbit/s")));
+        sound.extend(
+            p.sample_rate()
+                .map(|r| format!("{} kHz", f64::from(r) / 1000.0)),
+        );
+        sound.extend(p.bit_depth().map(|b| format!("{b} bit")));
+        sound.extend(p.channels().map(|c| match c {
+            1 => "mono".to_owned(),
+            2 => "stereo".to_owned(),
+            n => format!("{n} channels"),
+        }));
+        let known: Vec<ItemKey> = Field::ALL.iter().flat_map(|f| f.keys()).copied().collect();
+        let mut others = Vec::new();
+        let tag = file.primary_tag().or_else(|| file.first_tag());
+        for item in tag.into_iter().flat_map(|t| t.items()) {
+            if known.contains(&item.key()) {
+                continue;
+            }
+            if let Some(text) = item.value().text() {
+                others.push((format!("{:?}", item.key()), text.to_owned()));
+            }
+        }
+        if format(path) == Some(Format::Mp3) {
+            let mut file = context("reading the file", File::open(path))?;
+            let head = read_mp3(&mut file)?.head;
+            others.extend(head.iter().flat_map(|h| h.programs()));
+        }
+        Ok(Details {
+            sound: sound.join(", "),
+            others,
+        })
+    };
+    std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
+}
+
+/// The common tag view leaves out numbers.
+fn mp4_bpm(path: &Path) -> Option<String> {
+    let mut file = File::open(path).ok()?;
+    let file = Mp4File::read_from(&mut file, ParseOptions::new()).ok()?;
+    let atom = file.ilst()?.get(&AtomIdent::Fourcc(*b"tmpo"))?;
+    let number = match atom.data().next()? {
+        AtomData::SignedInteger(n) => i64::from(*n),
+        AtomData::UnsignedInteger(n) => i64::from(*n),
+        _ => return None,
+    };
+    (number > 0).then(|| number.to_string())
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -361,6 +433,9 @@ fn mp3(old: &mut File, new: &mut File, track: &Track, wanted: Wanted<'_>) -> Res
         audio,
     } = read_mp3(old)?;
     let mut ids: Vec<_> = fields.keys().map(|f| f.id3v2()).collect();
+    if fields.contains_key(&Field::Date) {
+        ids.extend(id3v2::DATES);
+    }
     let mut head = match &old_head {
         Some(h) => h.clone(),
         // a new tag hides the old ones, so it has to take over what they contain
@@ -371,16 +446,7 @@ fn mp3(old: &mut File, new: &mut File, track: &Track, wanted: Wanted<'_>) -> Res
     };
     let mut tail = old_tail.clone();
     for (field, values) in fields {
-        let id = field.id3v2();
-        let mut values = values.clone();
-        if *field == Field::TrackNumber {
-            // "4/12": the total stays
-            let text = head.text(id).unwrap_or_default();
-            if let (Some(n), Some((_, total))) = (values.first_mut(), text.split_once('/')) {
-                *n = format!("{n}/{total}");
-            }
-        }
-        head.set_text(id, &values);
+        set_id3(&mut head, *field, values);
         let old_values: Vec<String> = match field.of(track) {
             Some(v) => v.split('\0').map(str::to_owned).collect(),
             None => Vec::new(),
@@ -417,6 +483,30 @@ fn mp3(old: &mut File, new: &mut File, track: &Track, wanted: Wanted<'_>) -> Res
     Ok(())
 }
 
+fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
+    let id = field.id3v2();
+    match field {
+        Field::Date => head.set_date(values.first().map(String::as_str)),
+        Field::Comment => head.set_comments(values),
+        _ => match field.half() {
+            None => head.set_text(id, values),
+            // "4/12": the other half stays
+            Some(second) => {
+                let text = head.text(id).unwrap_or_default();
+                let (n, total) = text.split_once('/').unwrap_or((&text, ""));
+                let new = values.first().map_or("", String::as_str);
+                let (n, total) = if second { (n, new) } else { (new, total) };
+                let text = match (n, total) {
+                    ("", "") => None,
+                    (n, "") => Some(n.to_owned()),
+                    (n, total) => Some(format!("{n}/{total}")),
+                };
+                head.set_text(id, text.as_slice());
+            }
+        },
+    }
+}
+
 fn from_id3v1(track: &Track, tail: &Tail) -> Id3v2 {
     let mut head = Id3v2::new();
     if !tail.has_id3v1() {
@@ -424,14 +514,11 @@ fn from_id3v1(track: &Track, tail: &Tail) -> Id3v2 {
     }
     for field in Field::ALL {
         if let Some(v) = field.of(track) {
-            head.set_text(field.id3v2(), &[v.to_owned()]);
+            set_id3(&mut head, field, &[v.to_owned()]);
         }
     }
-    if let Some(date) = &track.date {
-        head.set_text(*b"TYER", std::slice::from_ref(date));
-    }
     if let Some(comment) = tail.comment() {
-        head.add_comment(&comment);
+        head.set_comments(&[comment]);
     }
     head
 }
@@ -576,24 +663,61 @@ fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
         if values.len() > 1 {
             return Err("several values per field in M4A files are not supported".to_owned());
         }
-        let total = ilst.track_total();
-        for id in field.mp4() {
-            ilst.remove(&AtomIdent::Fourcc(**id)).for_each(drop);
-        }
-        if *field == Field::TrackNumber {
+        let value = values.first();
+        if field.half().is_some() {
             // number and total share one entry
-            if let Some(v) = values.first() {
-                ilst.set_track(context("the track number", v.parse())?);
+            let number = |v: &String| context(field.name(), v.parse::<u32>());
+            let new = value.map(number).transpose()?;
+            let track = matches!(field, Field::TrackNumber | Field::TrackTotal);
+            let mut pair = match track {
+                true => (ilst.track(), ilst.track_total()),
+                false => (ilst.disk(), ilst.disk_total()),
+            };
+            match field.half() {
+                Some(true) => pair.1 = new,
+                _ => pair.0 = new,
             }
-            if let Some(t) = total {
-                ilst.set_track_total(t);
-            }
-        } else if let Some(v) = values.first() {
             let ident = AtomIdent::Fourcc(*field.mp4()[0]);
-            ilst.insert(Atom::new(ident, AtomData::UTF8(v.clone())));
+            ilst.remove(&ident).for_each(drop);
+            match (track, pair) {
+                (true, (n, total)) => {
+                    n.into_iter().for_each(|n| ilst.set_track(n));
+                    total.into_iter().for_each(|n| ilst.set_track_total(n));
+                }
+                (false, (n, total)) => {
+                    n.into_iter().for_each(|n| ilst.set_disk(n));
+                    total.into_iter().for_each(|n| ilst.set_disk_total(n));
+                }
+            }
+            continue;
+        }
+        let idents = mp4_idents(*field);
+        for ident in &idents {
+            ilst.remove(ident).for_each(drop);
+        }
+        if let Some(v) = value {
+            let data = match field {
+                Field::Bpm => {
+                    let n = v
+                        .parse::<u16>()
+                        .map_err(|_| "BPM in M4A files has to be a whole number".to_owned())?;
+                    AtomData::SignedInteger(i32::from(n))
+                }
+                _ => AtomData::UTF8(v.clone()),
+            };
+            ilst.insert(Atom::new(idents[0].clone(), data));
         }
     }
     Ok(())
+}
+
+fn mp4_idents(field: Field) -> Vec<AtomIdent<'static>> {
+    let free = field.mp4_name().map(|name| AtomIdent::Freeform {
+        mean: "com.apple.iTunes".into(),
+        name: name.into(),
+    });
+    let known = field.mp4().iter().map(|id| AtomIdent::Fourcc(**id));
+    known.chain(free).collect()
 }
 
 /// Everything in the file that must not change, as comparable pieces.
@@ -607,7 +731,10 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
         let mut out: Vec<_> = items
             .map(|(k, v)| format!("{k}={v}").into_bytes())
             .collect();
-        out.push(c.vendor().as_bytes().to_vec());
+        // vanishes together with the last comment
+        if !out.is_empty() {
+            out.push(c.vendor().as_bytes().to_vec());
+        }
         for (picture, info) in c.pictures().iter().filter(|_| keep_pictures) {
             out.push(
                 format!(
@@ -655,12 +782,10 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
         }
         Format::Mp4 => {
             let f = context("reading tags", Mp4File::read_from(file, options))?;
-            let changed: Vec<_> = fields.keys().flat_map(|f| f.mp4()).collect();
-            let wanted = |a: &&Atom<'_>| match a.ident() {
-                AtomIdent::Fourcc(id) => {
-                    !changed.contains(&&id) && (keep_pictures || *a.ident() != COVR)
-                }
-                AtomIdent::Freeform { .. } => true,
+            let changed: Vec<_> = fields.keys().flat_map(|f| mp4_idents(*f)).collect();
+            let wanted = |a: &&Atom<'_>| {
+                let ident = a.ident();
+                !changed.iter().any(|c| c == ident) && (keep_pictures || *ident != COVR)
             };
             let atoms = f.ilst().into_iter().flatten();
             let mut out: Vec<_> = atoms

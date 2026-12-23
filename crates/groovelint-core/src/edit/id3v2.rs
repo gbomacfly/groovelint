@@ -79,22 +79,62 @@ impl Id3v2 {
         })
     }
 
-    /// Adds a comment without a description.
-    pub fn add_comment(&mut self, text: &str) {
-        let encoded = encode(text, self.header[0], None);
-        let mut data = vec![encoded[0]];
-        data.extend(b"eng");
-        // empty description, in the same encoding
-        data.extend(match encoded[0] {
-            1 => &[0xff, 0xfe, 0, 0][..],
-            _ => &[0][..],
+    /// Replaces the comments without a description. Those with one belong to other
+    /// programs, such as the volume data of iTunes.
+    pub fn set_comments(&mut self, values: &[String]) {
+        let place = self.frames.iter().position(is_plain_comment);
+        let old: Vec<Vec<u8>> = {
+            let old = self.frames.iter().filter(|f| is_plain_comment(f));
+            old.map(|f| f.data[..4].to_vec()).collect()
+        };
+        self.frames.retain(|f| !is_plain_comment(f));
+        let place = place.unwrap_or(self.frames.len());
+        let new = values.iter().enumerate().map(|(i, text)| {
+            let head = old.get(i);
+            let encoded = encode(text, self.header[0], head.map(|h| h[0]));
+            let mut data = vec![encoded[0]];
+            data.extend(head.map_or(&b"eng"[..], |h| &h[1..]));
+            // empty description, in the same encoding
+            data.extend(match encoded[0] {
+                1 => &[0xff, 0xfe, 0, 0][..],
+                _ => &[0][..],
+            });
+            data.extend(&encoded[1..]);
+            Frame {
+                id: *b"COMM",
+                flags: [0, 0],
+                data,
+            }
         });
-        data.extend(&encoded[1..]);
-        self.frames.push(Frame {
-            id: *b"COMM",
-            flags: [0, 0],
-            data,
-        });
+        let new: Vec<_> = new.collect();
+        self.frames.splice(place..place, new);
+    }
+
+    /// v2.3 has three frames for a point in time, v2.4 one.
+    pub fn set_date(&mut self, date: Option<&str>) {
+        let new: Vec<([u8; 4], String)> = match date {
+            None => Vec::new(),
+            Some(d) if self.header[0] >= 4 => vec![(*b"TDRC", d.to_owned())],
+            Some(d) => {
+                // 2021-05-17T20:15 becomes 2021, 1705 and 2015
+                let digits = |at: std::ops::Range<usize>| {
+                    d.get(at)
+                        .filter(|t| t.len() == 2 && t.bytes().all(|b| b.is_ascii_digit()))
+                };
+                let mut out = vec![(*b"TYER", d.get(..4).unwrap_or(d).to_owned())];
+                if let (Some(month), Some(day)) = (digits(5..7), digits(8..10)) {
+                    out.push((*b"TDAT", format!("{day}{month}")));
+                    if let (Some(hour), Some(minute)) = (digits(11..13), digits(14..16)) {
+                        out.push((*b"TIME", format!("{hour}{minute}")));
+                    }
+                }
+                out
+            }
+        };
+        for id in DATES {
+            let value = new.iter().find(|(i, _)| *i == id);
+            self.set_text(id, value.map(|(_, v)| v.clone()).as_slice());
+        }
     }
 
     /// `tag` is the whole area.
@@ -204,12 +244,44 @@ impl Id3v2 {
         Ok(out)
     }
 
+    /// Binary data of other programs: name and size.
+    pub fn programs(&self) -> Vec<(String, String)> {
+        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        let named = self.frames.iter().filter_map(|f| {
+            let mut parts = f.data.split(|b| *b == 0);
+            let name = match &f.id {
+                b"PRIV" => parts.next()?,
+                // encoding, MIME type, file name, description
+                b"GEOB" => parts.nth(3)?,
+                _ => return None,
+            };
+            Some((text(name), format!("{} bytes", f.data.len())))
+        });
+        named.collect()
+    }
+
     pub fn without(&self, ids: &[[u8; 4]]) -> Vec<&Frame> {
         self.frames
             .iter()
-            .filter(|f| !ids.contains(&f.id))
+            .filter(|f| !ids.contains(&f.id) || (f.id == *b"COMM" && !is_plain_comment(f)))
             .collect()
     }
+}
+
+/// Frames for a point in time.
+pub const DATES: [[u8; 4]; 4] = [*b"TYER", *b"TDAT", *b"TIME", *b"TDRC"];
+
+fn is_plain_comment(f: &Frame) -> bool {
+    f.id == *b"COMM"
+        && match f.data.first() {
+            Some(1) => matches!(
+                f.data.get(4..8),
+                Some([0xff, 0xfe, 0, 0] | [0xfe, 0xff, 0, 0])
+            ),
+            Some(2) => f.data.get(4..6) == Some(&[0, 0]),
+            Some(_) => f.data.get(4) == Some(&0),
+            None => false,
+        }
 }
 
 /// `None` if the bytes do not consist of frames followed by zeros only.
