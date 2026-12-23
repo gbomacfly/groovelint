@@ -209,6 +209,7 @@ fn feature_of(path: &str) -> Option<Feature> {
         "genres" => Some(Feature::Genres),
         "filenames" => Some(Feature::FileNames),
         "covers" => Some(Feature::Covers),
+        "sort" => Some(Feature::Sort),
         "fix" => Some(Feature::Fixes),
         "groups" => Some(Feature::Actions),
         "backup" => Some(Feature::Backup),

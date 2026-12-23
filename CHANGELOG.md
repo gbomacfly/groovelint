@@ -3,6 +3,25 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-23
+
+### Added
+- *Sort* moves files into folders built from their tags, with a template each for albums, albums
+  with several discs, compilations and single tracks, with preview and undo. An album moves as a
+  whole or not at all, nothing is overwritten, and files that have to stay come with the reason. (#14)
+- Covers, lyrics, booklets and cue sheets come along; empty folders are removed. M3U, M3U8 and PLS
+  playlists and cue sheets in the music folder get the new paths. (#14)
+- Templates to start with: genre first, artist first (Jellyfin, Navidrome, Kodi), Plex and Lidarr. (#15)
+- New rule `path-wrong` for files that are not where the templates put them, with a button to sort
+  just that album. Off until you switch it on under *Sort*. (#16)
+- Exceptions for a folder follow when its music moves. (#14)
+
+### Changed
+- Undoing finds files that have been moved since. (#14)
+- The list of changes is easier to read on phones.
+- The database gets a new version. After the update, older versions of groovelint can no
+  longer open it.
+
 ## [0.3.11] - 2026-12-23
 
 ### Added

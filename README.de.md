@@ -12,8 +12,8 @@ keinen Code davon.
 
 > [!NOTE]
 > **Liest nur, bis du Änderungen erlaubst.** Bisher kann groovelint Tags bearbeiten,
-> Genres zusammenführen, Tags aus Dateinamen ergänzen und Cover ändern, mit Vorschau und Undo.
-> Es folgen Sortieren (v0.4) und Abgleich im Netz (v0.5). Plan: [Roadmap](docs/ROADMAP.de.md).
+> Genres zusammenführen, Tags aus Dateinamen ergänzen, Cover ändern und Dateien in Ordner
+> sortieren, mit Vorschau und Undo. Es folgen Playlists und Export (v0.4) und Abgleich im Netz (v0.5). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 > [!WARNING]
 > **Komplett „vibe-gecoded“.** Code, Tests und dieses README stammen von einer KI
@@ -73,6 +73,7 @@ Exit-Codes: `0` keine Probleme, `1` Probleme gefunden, `2` Fehler. Die Datenbank
 | `genre-merged` | schon einmal zusammengeführte Genres, die wieder auftauchen |
 | `genre-unknown` | Genres, die nicht in deiner Liste stehen (aus, bis du eine anlegst) |
 | `filename-hidden` | unsichtbare Zeichen in Datei- oder Ordnernamen |
+| `path-wrong` | Dateien, die nicht dort liegen, wo deine Pfadvorlage sie hinlegt (aus, bis du sie unter *Sort* einschaltest) |
 | `cover-missing` | weder Cover-Datei (`cover`, `folder`, `front`, `album`) noch eingebettetes Bild |
 
 Ein Album ist ein Ordner; Disc-Ordner wie `CD 01` gehören zum Album darüber.
@@ -107,6 +108,10 @@ Groß- und Kleinschreibung, Aufräumen, Felder kopieren und zusammensetzen, Trac
 **Actions** sind mehrere dieser Schritte unter einem Namen, mit einer Vorschau und einem Undo.
 
 **ID3v1 und ID3v2** lassen sich bei jeder Änderung oder von Hand abgleichen, in jede Richtung.
+
+**Sort** verschiebt Dateien in Ordner, die aus ihren Tags entstehen, mit Vorlagen für Alben, mehrere
+Discs, Compilations und Einzeltracks. Cover, Songtexte und Booklets kommen mit, Playlists und
+Cue-Sheets bekommen die neuen Pfade. Mehr in der [Anleitung](docs/GUIDE.de.md#dateien-sortieren).
 
 **Covers** übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
 Bild, für die Bilddatei im Ordner und für die Tags. Alte Cover bleiben fürs Undo in der
@@ -157,8 +162,16 @@ min_cover_pixels = 300
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
-features_off = []                 # "files", "genres", "file_names", "covers", "fixes", "actions", "backup"
+features_off = []                 # "files", "genres", "file_names", "covers", "sort", "fixes", "actions", "backup"
 id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
+
+[sort]                            # was in [ ] steht, fällt weg, wenn das Feld leer ist
+album = "<genre>/<album artist>/<album>[ (<year>)]/<track> - <title>"
+multidisc = "<genre>/<album artist>/<album>[ (<year>)]/CD <disc>/<track> - <title>"
+compilation = "<genre>/Various Artists/<album>[ (<year>)]/[<disc>-]<track> - <artist> - <title>"
+single = "<genre>/<artist>/<artist> - <title>"
+album_from_percent = 50           # weniger vom Album vorhanden: Einzeltracks
+check = false                     # true: Regel path-wrong
 
 [backup]
 every = "day"                     # oder "week" (sonntags), "never"

@@ -11,6 +11,7 @@ GitHub.
 - [Genres](#genres)
 - [Tags from file names](#tags-from-file-names)
 - [Covers](#covers)
+- [Sorting files](#sorting-files)
 - [Action groups](#action-groups)
 - [ID3v1 and ID3v2](#id3v1-and-id3v2)
 - [Preview and undo](#preview-and-undo)
@@ -126,6 +127,42 @@ For a folder or the whole library, groovelint embeds cover files into tracks tha
 or saves embedded covers as files.
 
 Old covers stay in the database so that they can be restored. It grows with every changed cover.
+
+## Sorting files
+
+*Sort* moves files into folders built from their tags. There is one template for each case:
+
+| Template | For |
+|---|---|
+| Albums | one disc |
+| Albums with several discs | as soon as a disc number above 1, or more than one, appears |
+| Compilations | albums with different artists |
+| Single tracks | everything else, also albums of which less than half is there (adjustable) |
+
+Choose a set to start with (genre first, artist first, Plex, Lidarr) and change it as you like. Fields
+are in `< >`, folders are separated by `/`. What is in `[ ]` vanishes if its field is empty, so
+`<album>[ (<year>)]` also works without a year. The preview lists every move and all new folders.
+
+What you can rely on:
+
+- An album moves as a whole or not at all. If one track lacks a tag that the template needs, the album
+  stays, and the list says which track and which tag.
+- Nothing is overwritten. If two files would get the same place, one stays. Of two copies of an album,
+  only one is sorted.
+- Covers, lyrics, booklets and cue sheets come along. Empty folders are removed. A folder that still
+  holds something else, even a hidden file such as `.DS_Store`, stays.
+- M3U, M3U8 and PLS playlists and cue sheets in the music folder get the new paths. XSPF is not
+  supported yet.
+- Characters that Windows, network shares or USB sticks do not allow are replaced: `AC/DC` becomes
+  `AC-DC`.
+- Undo brings everything back, also tags you had changed before sorting.
+
+With *Report files that are elsewhere*, such files show up under *Problems* as `path-wrong`, with a
+button to sort just that album.
+
+**Other programs find your music by its path.** Traktor and rekordbox have to look for the moved files
+again. Leave music that Lidarr manages to Lidarr: it would take moved files for missing. Jellyfin wants
+a folder of its own for each album, so use *Artist first* there.
 
 ## Action groups
 

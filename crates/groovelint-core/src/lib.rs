@@ -11,6 +11,7 @@ pub mod filename;
 pub mod genre;
 pub mod journal;
 pub mod scan;
+pub mod sort;
 pub mod steps;
 pub mod text;
 mod track;

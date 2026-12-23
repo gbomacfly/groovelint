@@ -3,8 +3,11 @@
 
 use crate::db::{Db, Error, Result};
 use crate::edit::{self, Field, Fields, Items, Pictures, Raw};
+use crate::is_audio;
+use crate::sort::beside;
 use rusqlite::{params, OptionalExtension, Row, Transaction};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -106,7 +109,12 @@ pub enum Values {
         tags: Fields,
         id3v1: Option<String>,
     },
-    /// A cover file; `None`: it does not exist.
+    /// Where a file is, relative to the music folder. The first place is only for
+    /// showing it: the real one, which need not be valid UTF-8, is the path of the plan.
+    Place {
+        place: String,
+    },
+    /// The contents of a cover or playlist; `None`: it does not exist.
     File {
         file: Option<Hash>,
     },
@@ -147,7 +155,7 @@ impl Values {
     pub fn tags(&self) -> Option<&Fields> {
         match self {
             Self::Tags(f) | Self::Items { tags: f, .. } | Self::Id3 { tags: f, .. } => Some(f),
-            Self::Embedded { .. } | Self::File { .. } => None,
+            Self::Embedded { .. } | Self::File { .. } | Self::Place { .. } => None,
         }
     }
 
@@ -173,6 +181,7 @@ impl Values {
                 }
                 (values, found.raw)
             }
+            Self::Place { .. } => return Err("moves are handled elsewhere".to_owned()),
             Self::File { .. } => {
                 let found = edit::read_file(path)?;
                 (Self::file(found.as_deref()), found.into_iter().collect())
@@ -199,6 +208,7 @@ impl Values {
                 let raw = pictures.iter().map(picture).collect::<Result<_>>()?;
                 edit::write_pictures(path, change, &Pictures { raw, area: *area })
             }
+            Self::Place { .. } => Err("moves are handled elsewhere".to_owned()),
             Self::File { file } => {
                 let data = file.as_ref().map(picture).transpose()?;
                 edit::write_file(path, change, data.as_deref())
@@ -369,6 +379,55 @@ impl Db {
         Ok(())
     }
 
+    /// Files that stay as they are, for the preview.
+    pub fn add_left_out(
+        &mut self,
+        run: i64,
+        library: &Path,
+        files: &[(PathBuf, String)],
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for (path, why) in files {
+            let place = encode(&Values::Place {
+                place: path.to_string_lossy().into_owned(),
+            })?;
+            tx.prepare_cached(
+                "INSERT INTO change (run_id, library, path, before, after, status, message)
+                 VALUES (?1, ?2, ?3, ?4, ?4, 'skipped', ?5)",
+            )?
+            .execute(params![run, blob(library), blob(path), place, why])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// All carried out or undone moves, in their order.
+    pub(crate) fn moves(&self) -> Result<Vec<Change>> {
+        let mut q = self.conn.prepare(&format!(
+            "SELECT {COLUMNS} FROM change
+             WHERE after LIKE '{{\"place%' AND status IN ('done', 'undone') ORDER BY id"
+        ))?;
+        let rows = q.query_map([], change)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The folders after the moves of a run, and how many files come into each.
+    pub fn new_folders(&self, run: i64) -> Result<BTreeMap<PathBuf, usize>> {
+        let mut q = self.conn.prepare(
+            "SELECT after FROM change WHERE run_id = ?1 AND after LIKE '{\"place%'
+             AND status != 'skipped'",
+        )?;
+        let rows = q.query_map([run], |r| decode(&r.get::<_, String>(0)?))?;
+        let mut out = BTreeMap::new();
+        for values in rows {
+            if let Values::Place { place } = values? {
+                let folder = Path::new(&place).parent().unwrap_or(Path::new(""));
+                *out.entry(folder.to_path_buf()).or_default() += 1;
+            }
+        }
+        Ok(out)
+    }
+
     pub fn picture(&self, run: i64, hash: &str) -> Result<Option<Vec<u8>>> {
         let mut q = self
             .conn
@@ -463,7 +522,8 @@ impl Db {
     pub fn changes(&self, run: i64, offset: usize, limit: usize) -> Result<Vec<Change>> {
         let mut q = self.conn.prepare(&format!(
             "SELECT {COLUMNS} FROM change WHERE run_id = ?1
-             ORDER BY status != 'failed', message IS NULL, library, path LIMIT ?2 OFFSET ?3"
+             ORDER BY status != 'failed', status = 'skipped' AND message IS NOT NULL,
+             message IS NULL, library, path LIMIT ?2 OFFSET ?3"
         ))?;
         let rows = q.query_map(params![run, limit as i64, offset as i64], change)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -471,7 +531,7 @@ impl Db {
 
     pub fn changes_with(&self, run: i64, status: &[Status]) -> Result<Vec<Change>> {
         let mut q = self.conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM change WHERE run_id = ?1 ORDER BY library, path"
+            "SELECT {COLUMNS} FROM change WHERE run_id = ?1 ORDER BY id"
         ))?;
         let rows = q.query_map([run], change)?;
         let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -499,12 +559,63 @@ impl Db {
 
     /// Leaves a planned change out, or takes it back in.
     pub fn toggle_change(&self, change: i64) -> Result<()> {
+        let mut all = vec![change];
+        all.extend(self.beside_track(change)?);
+        for id in all {
+            // what is the same before and after is only listed to say why
+            self.conn.execute(
+                "UPDATE change SET status = iif(status = 'planned', 'skipped', 'planned')
+                 WHERE id = ?1 AND status IN ('planned', 'skipped') AND before != after",
+                [id],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Lyrics and the like that move along with a track.
+    fn beside_track(&self, change: i64) -> Result<Vec<i64>> {
+        let sql = format!("SELECT {COLUMNS}, run_id FROM change WHERE id = ?1");
+        let mut q = self.conn.prepare(&sql)?;
+        let mut rows = q.query_map([change], |r| Ok((self::change(r)?, r.get("run_id")?)))?;
+        let Some((track, run)) = rows.next().transpose()? else {
+            return Ok(Vec::new());
+        };
+        let Values::Place { place } = &track.plan.after else {
+            return Ok(Vec::new());
+        };
+        if !is_audio(&track.plan.path) {
+            return Ok(Vec::new());
+        }
+        let stem = [(track.plan.path.as_path(), Path::new(place))];
+        let mut near = self.changes_with(run, &[track.status])?;
+        near.retain(|c| {
+            !is_audio(&c.plan.path)
+                && c.plan.library == track.plan.library
+                && c.plan.path.parent() == track.plan.path.parent()
+                && c.plan
+                    .path
+                    .file_name()
+                    .and_then(|n| beside(n, &stem))
+                    .is_some()
+        });
+        Ok(near.iter().map(|c| c.id).collect())
+    }
+
+    /// The file was somewhere else than planned.
+    pub(crate) fn set_source(&self, change: i64, path: &Path) -> Result<()> {
+        let before = Values::Place {
+            place: path.to_string_lossy().into_owned(),
+        };
         self.conn.execute(
-            "UPDATE change SET status = iif(status = 'planned', 'skipped', 'planned')
-             WHERE id = ?1 AND status IN ('planned', 'skipped')",
-            [change],
+            "UPDATE change SET path = ?2, before = ?3 WHERE id = ?1",
+            params![change, blob(path), encode(&before)?],
         )?;
         Ok(())
+    }
+
+    pub(crate) fn last_change(&self) -> Result<i64> {
+        let last = "SELECT coalesce(max(id), 0) FROM change";
+        Ok(self.conn.query_row(last, [], |r| r.get(0))?)
     }
 
     pub fn start_run(&self, run: i64) -> Result<()> {

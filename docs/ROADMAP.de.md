@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 23.12.2026. v0.3.11: Genres, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent und abschaltbare Funktionen fertig. Als Nächstes Sortieren nach Pfadvorlagen (v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 23.12.2026. v0.4.0: Genres, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes Playlists und Export (Rest von v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -153,6 +153,8 @@ Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 **Fertig, wenn:** ein Abbruch an jeder Stelle keine beschädigte Datei hinterlässt und Undo die Tags exakt wiederherstellt
 
 ### M4: Sortieren (v0.4)
+**Fertig in v0.4.0:** Vorlagen, Vorschau, Begleitdateien, Anpassen von M3U, PLS und Cue, Undo, Presets, Regel `path-wrong`. Offen: neue Dateien sofort einsortieren, Playlists, Export, DJ-Laufwerk, Alben als eine Datei, Musikordner umziehen.
+
 **Pfade aus Tokens**, je eine Vorlage pro Fall statt Bedingungen in einer Zeile:
 
 ```toml

@@ -1,0 +1,246 @@
+//! Playlists and cue sheets name files by their path. When files move, they follow.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+use walkdir::WalkDir;
+
+/// Larger files are no playlists.
+const LARGEST: u64 = 8 << 20;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    M3u,
+    Pls,
+    Cue,
+}
+
+fn kind(path: &Path) -> Option<Kind> {
+    let e = path.extension()?.to_str()?.to_lowercase();
+    Some(match e.as_str() {
+        "m3u" | "m3u8" => Kind::M3u,
+        "pls" => Kind::Pls,
+        "cue" => Kind::Cue,
+        _ => return None,
+    })
+}
+
+/// Path, old and new contents of all lists that name moved files or have been moved
+/// themselves. The files are in their new places already.
+pub fn adapt(
+    library: &Path,
+    moves: &HashMap<PathBuf, PathBuf>,
+    skip: &HashSet<PathBuf>,
+) -> Vec<(PathBuf, Vec<u8>, Vec<u8>)> {
+    let mut out = Vec::new();
+    let before: HashMap<&PathBuf, &PathBuf> = moves.iter().map(|(a, b)| (b, a)).collect();
+    let shown =
+        |e: &walkdir::DirEntry| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.');
+    let all = WalkDir::new(library).sort_by_file_name().into_iter();
+    for e in all.filter_entry(shown).flatten() {
+        let Some(kind) = kind(e.path()).filter(|_| e.file_type().is_file()) else {
+            continue;
+        };
+        if e.metadata().map_or(true, |m| m.len() > LARGEST) {
+            continue;
+        }
+        let (Ok(path), Ok(old)) = (e.path().strip_prefix(library), fs::read(e.path())) else {
+            continue;
+        };
+        if skip.contains(path) {
+            continue;
+        }
+        let path = path.to_path_buf();
+        let old_path = before.get(&path).copied().unwrap_or(&path);
+        let parent = |p: &Path| p.parent().unwrap_or(Path::new("")).to_path_buf();
+        let place = Place {
+            library,
+            from: parent(old_path),
+            to: parent(&path),
+            moves,
+        };
+        let new = rewrite(&old, kind, &place);
+        if new != old {
+            out.push((path, old, new));
+        }
+    }
+    out
+}
+
+struct Place<'a> {
+    library: &'a Path,
+    /// Folder of the list, before and after.
+    from: PathBuf,
+    to: PathBuf,
+    moves: &'a HashMap<PathBuf, PathBuf>,
+}
+
+fn rewrite(data: &[u8], kind: Kind, place: &Place<'_>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    // old playlists are in Latin-1, where every byte is a character
+    let utf8 = std::str::from_utf8(data).is_ok();
+    for line in data.split_inclusive(|b| *b == b'\n') {
+        let end = line.len()
+            - line
+                .iter()
+                .rev()
+                .take_while(|b| b"\r\n".contains(b))
+                .count();
+        let (text, newline) = line.split_at(end);
+        // the mark at the start of some UTF-8 files
+        let mark = usize::from(text.starts_with(b"\xef\xbb\xbf")) * 3;
+        let (mark, text) = text.split_at(mark);
+        out.extend(mark);
+        match entry(text, kind).and_then(|(a, b)| Some((a, b, place.adapted(&text[a..b], utf8)?))) {
+            Some((a, b, new)) => {
+                out.extend(&text[..a]);
+                out.extend(new);
+                out.extend(&text[b..]);
+            }
+            None => out.extend(text),
+        }
+        out.extend(newline);
+    }
+    out
+}
+
+/// Where in the line the path is.
+fn entry(line: &[u8], kind: Kind) -> Option<(usize, usize)> {
+    let starts = |start: &str| {
+        let head = line.get(..start.len());
+        head.is_some_and(|h| h.eq_ignore_ascii_case(start.as_bytes()))
+    };
+    match kind {
+        Kind::M3u => (!line.is_empty() && line[0] != b'#').then_some((0, line.len())),
+        Kind::Pls => {
+            let at = line.iter().position(|b| *b == b'=')?;
+            let digits = line.get(4..at)?;
+            let fits = starts("file") && digits.iter().all(u8::is_ascii_digit);
+            fits.then_some((at + 1, line.len()))
+        }
+        Kind::Cue => {
+            let text = line.iter().position(|b| !b.is_ascii_whitespace())?;
+            if !line[text..]
+                .get(..5)
+                .is_some_and(|h| h.eq_ignore_ascii_case(b"FILE "))
+            {
+                return None;
+            }
+            let a = line.iter().position(|b| *b == b'"')? + 1;
+            let b = line.iter().rposition(|b| *b == b'"')?;
+            (a < b).then_some((a, b))
+        }
+    }
+}
+
+impl Place<'_> {
+    /// The new text for an entry, if it has to change.
+    fn adapted(&self, entry: &[u8], utf8: bool) -> Option<Vec<u8>> {
+        let text = match utf8 {
+            true => String::from_utf8(entry.to_vec()).ok()?,
+            false => entry.iter().copied().map(char::from).collect(),
+        };
+        let backslashes = text.contains('\\') && !text.contains('/');
+        let path = match backslashes {
+            true => text.replace('\\', "/"),
+            false => text.clone(),
+        };
+        if path.contains("://") {
+            return None;
+        }
+        let path = Path::new(&path);
+        let absolute = path.is_absolute();
+        let old = match absolute {
+            true => path.strip_prefix(self.library).ok()?.to_path_buf(),
+            false => plain(&self.from.join(path))?,
+        };
+        let new = self.moves.get(&old).unwrap_or(&old);
+        if *new == old && (absolute || self.from == self.to) {
+            return None;
+        }
+        let new = match absolute {
+            true => self.library.join(new),
+            false => relative(&self.to, new),
+        };
+        let new = new.to_str()?;
+        let new = match backslashes {
+            true => new.replace('/', "\\"),
+            false => new.to_owned(),
+        };
+        if utf8 {
+            return Some(new.into_bytes());
+        }
+        new.chars()
+            .map(|c| u8::try_from(u32::from(c)).ok())
+            .collect()
+    }
+}
+
+/// Without "." and ".."; `None` if it leads out of the library.
+fn plain(path: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::Normal(n) => out.push(n),
+            Component::CurDir => {}
+            Component::ParentDir if out.pop() => {}
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+fn relative(from: &Path, to: &Path) -> PathBuf {
+    let same = from
+        .iter()
+        .zip(to.iter())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let up = from.iter().skip(same).map(|_| "..".as_ref());
+    up.chain(to.iter().skip(same)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(text: &[u8], kind: Kind, from: &str, to: &str) -> Vec<u8> {
+        let moves = [("Old/a.mp3", "New/Ä/b.mp3"), ("Old/x.mp3", "Old/y.mp3")];
+        let moves = moves.map(|(a, b)| (a.into(), b.into())).into();
+        let place = Place {
+            library: Path::new("/music"),
+            from: from.into(),
+            to: to.into(),
+            moves: &moves,
+        };
+        rewrite(text, kind, &place)
+    }
+
+    #[test]
+    fn playlists() {
+        let old = "\u{feff}#EXTM3U\r\n#EXTINF:1,Old/a.mp3\r\nOld/a.mp3\r\nother.mp3\r\n\r\n/music/Old/a.mp3\nhttp://x/Old/a.mp3";
+        let new = "\u{feff}#EXTM3U\r\n#EXTINF:1,Old/a.mp3\r\nNew/Ä/b.mp3\r\nother.mp3\r\n\r\n/music/New/Ä/b.mp3\nhttp://x/Old/a.mp3";
+        assert_eq!(run(old.as_bytes(), Kind::M3u, "", ""), new.as_bytes());
+        let old = b"../Old/a.mp3\n..\\Old\\x.mp3\n../../out.mp3\nz.mp3";
+        let new = "../../New/Ä/b.mp3\n..\\..\\Old\\y.mp3\n../../out.mp3\n../../Lists/z.mp3";
+        assert_eq!(run(old, Kind::M3u, "Lists", "P/Q"), new.as_bytes());
+        let old = b"[playlist]\nFile1=Old/x.mp3\nTitle1=Old/x.mp3\n";
+        let new = b"[playlist]\nFile1=Old/y.mp3\nTitle1=Old/x.mp3\n";
+        assert_eq!(run(old, Kind::Pls, "", ""), new);
+    }
+
+    #[test]
+    fn latin1_stays_latin1() {
+        let new = run(b"\xdcb.mp3\nOld/a.mp3", Kind::M3u, "", "");
+        assert_eq!(new, b"\xdcb.mp3\nNew/\xc4/b.mp3");
+        let old = b"S\xfc/../Old/x.mp3";
+        assert_eq!(run(old, Kind::M3u, "", ""), b"Old/y.mp3");
+    }
+
+    #[test]
+    fn cue_sheets() {
+        let old = b"TITLE \"a.mp3\"\r\nFILE \"a.mp3\" MP3\r\n  TRACK 01 AUDIO\r\n";
+        let new = b"TITLE \"a.mp3\"\r\nFILE \"b.mp3\" MP3\r\n  TRACK 01 AUDIO\r\n";
+        assert_eq!(run(old, Kind::Cue, "Old", "New/Ä"), new);
+    }
+}

@@ -1,0 +1,156 @@
+//! The page for sorting files by path templates.
+
+use super::*;
+use groovelint_core::sort::{Sort, Token, PRESETS};
+use std::path::Path;
+
+pub fn page(app: &App, view: &View, sort: &Sort, folder: &str, error: Option<&str>) -> Html {
+    let examples = sort.examples();
+    let current = PRESETS.iter().find(|(name, ..)| {
+        let same = |p: Sort| {
+            (p.album, p.multidisc, p.compilation, p.single)
+                == (
+                    sort.album.clone(),
+                    sort.multidisc.clone(),
+                    sort.compilation.clone(),
+                    sort.single.clone(),
+                )
+        };
+        Sort::preset(name).is_some_and(same)
+    });
+    let template = |i: usize, name: &str, title: &str, value: &str| {
+        html! {
+            label { (title)
+                input .wide type="text" name=(name) value=(value) required autocomplete="off" spellcheck="false";
+                @if let Ok(e) = &examples { span .muted { "Example: " (visible(&e[i])) } }
+            }
+        }
+    };
+    super::page(
+        "Sort files",
+        html! {
+            (header(app, view, "/sort"))
+            main {
+                h1 { "Sort files" }
+                p .muted {
+                    "Moves files into folders built from their tags. Covers, lyrics and booklets come along, "
+                    "and playlists and cue sheets get the new paths. You see a preview before anything changes, and everything can be undone."
+                }
+                @if let Some(e) = error { p .notice role="alert" { strong { "Not saved. " } (visible(e)) } }
+                nav .chips aria-label="Templates to start with" {
+                    @for (name, title, about) in PRESETS {
+                        a .on[current.is_some_and(|c| c.0 == name)] href={ "/sort?" (query(&[("preset", name), ("folder", folder)])) } title=(about) { (title) }
+                    }
+                }
+                p .muted {
+                    @match current {
+                        Some((_, title, about)) => { strong { (title) ": " } (about) "." },
+                        None => "Your own templates.",
+                    }
+                    " A template is used once you save it or show a preview."
+                }
+                form .cards method="post" action="/sort" {
+                    fieldset {
+                        legend { "Templates" }
+                        (template(0, "album", "Albums", &sort.album))
+                        (template(1, "multidisc", "Albums with several discs", &sort.multidisc))
+                        (template(2, "compilation", "Compilations", &sort.compilation))
+                        (template(3, "single", "Single tracks", &sort.single))
+                        p .muted {
+                            "Fields: " code { @for (i, (_, name, _)) in Token::ALL.iter().enumerate() { @if i > 0 { " " } "<" (name) ">" } }
+                            ". What is in " code { "[ ]" } " vanishes if its field is empty. Folders are separated by /, the ending is added."
+                        }
+                    }
+                    div {
+                        fieldset {
+                            legend { "Options" }
+                            (folder_input(folder))
+                            label { "It counts as an album if at least this much of it is there (percent)"
+                                input type="number" name="percent" min="0" max="100" required value=(sort.album_from_percent);
+                            }
+                            label .check {
+                                input type="checkbox" name="check" checked[sort.check];
+                                span {
+                                    "Report files that are elsewhere" br;
+                                    span .muted { "As the problem " code { "path-wrong" } ", with a button to sort just that album" }
+                                }
+                            }
+                        }
+                        p .muted {
+                            "An album moves as a whole or not at all. Files without the tags a template needs stay where they are, and the preview says why. "
+                            "Nothing is ever overwritten."
+                        }
+                        p .muted {
+                            "Jellyfin wants a folder of its own for each album, so single tracks of one artist should not lie loose in a folder there."
+                        }
+                        div .actions {
+                            button .primary name="action" value="preview" { "Preview" }
+                            button name="action" value="save" { "Only save" }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/// Nothing can be moved; the files that would have to be, and why not.
+pub fn nothing(c: &Config, stay: &[(i64, &PathBuf, &String)]) -> Html {
+    const SHOWN: usize = 200;
+    super::page(
+        "Nothing to sort",
+        html! {
+            main {
+                h1 { @if stay.is_empty() { "Everything is in its place" } @else { "Nothing can be sorted yet" } }
+                @if !stay.is_empty() {
+                    p { "These files stay where they are:" }
+                    ul .files {
+                        @for (lib, path, why) in stay.iter().take(SHOWN) {
+                            @let path = path.to_string_lossy();
+                            li { (file_link(c, *lib, &path, &path)) ": " (visible(why)) }
+                        }
+                    }
+                    @if stay.len() > SHOWN { p { "… and " (stay.len() - SHOWN) " more" } }
+                }
+                p { a href="/sort" { "Back to the templates" } }
+            }
+        },
+    )
+}
+
+/// The new folders of a run.
+pub fn folders(run: &Run, folders: &BTreeMap<PathBuf, usize>) -> Html {
+    const SHOWN: usize = 500;
+    html! {
+        @if !folders.is_empty() {
+            @if !run.started {
+                div .notice {
+                    "Programs that remember where files are, such as Traktor, rekordbox or Lidarr, have to be told about the new places. "
+                    "Playlists and cue sheets in the music folder get the new paths; they appear in this list afterwards."
+                    @if run.count(Status::Skipped) > 0 { " Files that have to stay where they are come last, with the reason." }
+                }
+            }
+            details .overview {
+                summary { (folders.len()) " folders" }
+                ul {
+                    @for (folder, n) in folders.iter().take(SHOWN) {
+                        li { (folder_name(&folder.to_string_lossy())) " " span .muted { (n) } }
+                    }
+                }
+                @if folders.len() > SHOWN { p { "… and " (folders.len() - SHOWN) " more" } }
+            }
+        }
+    }
+}
+
+/// Files and folders that change are easier to see than two long paths.
+pub fn place(new: &str) -> Html {
+    let path = Path::new(new);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let folder = path.parent().unwrap_or(Path::new("")).to_string_lossy();
+    html! {
+        span .muted { "→ " @if !folder.is_empty() { (visible(&folder)) "/" } }
+        wbr;
+        (visible(&name))
+    }
+}

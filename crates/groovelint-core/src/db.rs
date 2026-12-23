@@ -36,7 +36,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 // paths are blobs: file names on Unix need not be valid UTF-8
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS library (
@@ -390,8 +390,8 @@ impl Db {
                 tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
-            // new: pictures (5), ID3v1 (6) and entries of FLAC files (7) in the journal
-            4..=6 => {
+            // new in the journal: pictures (5), ID3v1 (6), entries of FLAC files (7), moves (8)
+            4..=7 => {
                 tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
@@ -518,6 +518,27 @@ impl Db {
         for p in paths {
             tx.prepare_cached("DELETE FROM file WHERE library_id = ?1 AND path = ?2")?
                 .execute(params![library, blob(p)])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// A file or cover is somewhere else now, with everything known about it.
+    pub fn move_file(&mut self, library: i64, from: &Path, to: &Path, stamp: Stamp) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for table in ["file", "cover"] {
+            tx.prepare_cached(&format!(
+                "UPDATE OR REPLACE {table} SET path = ?3, size = ?4, mtime_ns = ?5, ctime_ns = ?6
+                 WHERE library_id = ?1 AND path = ?2"
+            ))?
+            .execute(params![
+                library,
+                blob(from),
+                blob(to),
+                stamp.size,
+                stamp.mtime_ns,
+                stamp.ctime_ns
+            ])?;
         }
         tx.commit()?;
         Ok(())

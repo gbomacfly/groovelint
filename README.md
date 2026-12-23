@@ -12,8 +12,8 @@ code with it.
 
 > [!NOTE]
 > **Read-only until you allow changes.** So far groovelint can edit tags, merge genres, fill in
-> tags from file names and change covers, with preview and undo. Next come sorting files (v0.4) and
-> matching (v0.5). Plan:
+> tags from file names, change covers and sort files into folders, with preview and undo. Next come
+> playlists and export (v0.4) and matching (v0.5). Plan:
 > [Roadmap (German)](docs/ROADMAP.de.md).
 
 > [!WARNING]
@@ -74,6 +74,7 @@ Exit codes: `0` no problems, `1` problems found, `2` error. The database is
 | `genre-merged` | genres you have merged before that are back |
 | `genre-unknown` | genres that are not in your list (off until you set one) |
 | `filename-hidden` | invisible characters in file or folder names |
+| `path-wrong` | files that are not where your path template puts them (off until you switch it on under *Sort*) |
 | `cover-missing` | neither a cover file (`cover`, `folder`, `front`, `album`) nor embedded art |
 
 An album is a folder; disc folders such as `CD 01` belong to the album above them.
@@ -106,6 +107,10 @@ upper and lower case, clean up, copy and build fields, number tracks.
 **Actions** are several of these steps under one name, with one preview and one undo.
 
 **ID3v1 and ID3v2** can be brought together with every change or by hand, in either direction.
+
+**Sort** moves files into folders built from their tags, with templates for albums, several discs,
+compilations and single tracks. Covers, lyrics and booklets come along, playlists and cue sheets get
+the new paths. See the [guide](docs/GUIDE.md#sorting-files).
 
 **Covers** copies a cover from the same or another album, or takes an uploaded picture, for
 the cover file and the tags. Old covers stay in the database for undoing, so it grows with
@@ -155,8 +160,16 @@ min_cover_pixels = 300
 genres = []                       # allowed genres, empty = all
 
 writable = []                     # music folders in which files may be changed
-features_off = []                 # "files", "genres", "file_names", "covers", "fixes", "actions", "backup"
+features_off = []                 # "files", "genres", "file_names", "covers", "sort", "fixes", "actions", "backup"
 id3v1 = "off"                     # with every change: "to_v1", "to_v2", "both" or "remove"
+
+[sort]                            # what is in [ ] vanishes if its field is empty
+album = "<genre>/<album artist>/<album>[ (<year>)]/<track> - <title>"
+multidisc = "<genre>/<album artist>/<album>[ (<year>)]/CD <disc>/<track> - <title>"
+compilation = "<genre>/Various Artists/<album>[ (<year>)]/[<disc>-]<track> - <artist> - <title>"
+single = "<genre>/<artist>/<artist> - <title>"
+album_from_percent = 50           # less of an album than this: single tracks
+check = false                     # true: rule path-wrong
 
 [backup]
 every = "day"                     # or "week" (on Sundays), "never"

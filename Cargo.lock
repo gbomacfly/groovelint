@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint"
-version = "0.3.11"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -571,11 +571,12 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "walkdir",
 ]
 
 [[package]]
 name = "groovelint-core"
-version = "0.3.11"
+version = "0.4.0"
 dependencies = [
  "image",
  "imagesize",
@@ -594,7 +595,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint-testlib"
-version = "0.3.11"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",

@@ -12,11 +12,13 @@ mod field;
 pub mod id3v1;
 mod id3v2;
 mod picture;
+mod place;
 mod tail;
 
 pub use comments::Items;
 pub use field::{Field, Fields};
 pub use picture::{image, with_front, Raw};
+pub use place::move_file;
 
 use crate::{read_track, Track};
 use id3v2::Id3v2;

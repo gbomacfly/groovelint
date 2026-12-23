@@ -6,6 +6,7 @@ pub mod covers;
 pub mod files;
 pub mod groups;
 pub mod setup;
+pub mod sort;
 pub mod tools;
 
 use crate::report::AlbumReport;
@@ -17,6 +18,7 @@ use groovelint_core::db::Library;
 use groovelint_core::edit::id3v1::{self, Sync};
 use groovelint_core::edit::Fields;
 use groovelint_core::filename::SUGGESTIONS;
+use groovelint_core::is_cover;
 use groovelint_core::journal::{Change, Hash, Run, Status, Values};
 use groovelint_core::text::visible;
 use maud::{html, Html, DOCTYPE};
@@ -127,6 +129,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                     (Feature::Genres, "/genres", "Genres"),
                     (Feature::FileNames, "/filenames", "File names"),
                     (Feature::Covers, "/covers", "Covers"),
+                    (Feature::Sort, "/sort", "Sort"),
                     (Feature::Actions, "/groups", "Actions"),
                 ] {
                     @if view.config.has(feature) { a href=(url) { (title) } }
@@ -357,6 +360,8 @@ pub fn folder(
                                     li {
                                         span { (finding(f)) }
                                         @if c.has(Feature::Fixes) { (fix_button(Some(lib.id), folder, f.rule)) }
+                                        // the music folder itself would be everything
+                                        @if can_ignore && f.rule == "path-wrong" { (sort_button(lib.id, folder)) }
                                         @if can_ignore {
                                             (ignore_button(&Ignore {
                                                 rule: Some(f.rule.to_owned()),
@@ -802,6 +807,16 @@ fn fix_button(library: Option<i64>, folder: &str, rule: &str) -> Html {
     }
 }
 
+fn sort_button(library: i64, folder: &str) -> Html {
+    html! {
+        form method="post" action="/sort/album" {
+            input type="hidden" name="lib" value=(library);
+            input type="hidden" name="folder" value=(folder);
+            button { "Sort" }
+        }
+    }
+}
+
 fn ago(created: i64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let minutes = (now.map_or(0, |d| d.as_secs() as i64) - created).max(0) / 60;
@@ -874,7 +889,14 @@ pub fn runs(app: &App, view: &View, runs: &[Run], current: usize, pages: usize) 
     )
 }
 
-pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize) -> Html {
+pub fn run(
+    app: &App,
+    view: &View,
+    run: &Run,
+    changes: &[Change],
+    folders: &BTreeMap<PathBuf, usize>,
+    current: usize,
+) -> Html {
     let url = format!("/changes/{}", run.id);
     let here = match current {
         0 => url.clone(),
@@ -943,14 +965,15 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
                     }
                     @if !run.started { (action("discard", None, "", "Discard", false)) }
                 } }
-                div .scroll {
+                (sort::folders(run, folders))
+                div .scroll.list-of-changes {
                     table {
                         thead { tr { th { "File" } th { "Change" } th { "State" } th {} } }
                         tbody {
                             @for c in changes {
                                 tr .affected[c.status == Status::Failed] .off[c.status == Status::Skipped] {
                                     td .file { (visible(&c.plan.path.to_string_lossy())) }
-                                    td .change { (difference(run.id, &c.plan.before, &c.plan.after)) }
+                                    td .change { (difference(run.id, c)) }
                                     td {
                                         (c.status.name())
                                         @if let Some(m) = &c.message { ": " (visible(m)) }
@@ -959,7 +982,7 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
                                         @match c.status {
                                             Status::Planned if !run.started && !pending =>
                                                 (action("toggle", Some(c.id), "", "Leave out", false)),
-                                            Status::Skipped if !run.started && !pending =>
+                                            Status::Skipped if !run.started && !pending && c.plan.before != c.plan.after =>
                                                 (action("toggle", Some(c.id), "", "Include", false)),
                                             Status::Done =>
                                                 (action("undo", Some(c.id), "", "Undo", busy || !locked.is_empty())),
@@ -977,7 +1000,8 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
     )
 }
 
-fn difference(run: i64, before: &Values, after: &Values) -> Html {
+fn difference(run: i64, c: &Change) -> Html {
+    let (before, after) = (&c.plan.before, &c.plan.after);
     let picture = |hash: &Hash| {
         html! {
             img .small src={ "/picture/" (run) "/" (hash) } alt="" width="72" height="72" loading="lazy";
@@ -1000,6 +1024,10 @@ fn difference(run: i64, before: &Values, after: &Values) -> Html {
         }
         (Values::Embedded { pictures: old, .. }, Values::Embedded { pictures: new, .. }) => {
             pictures("embedded", old, new)
+        }
+        (Values::Place { .. }, Values::Place { place }) if before != after => sort::place(place),
+        (Values::File { .. }, Values::File { .. }) if !is_cover(&c.plan.path) => {
+            html! { "New paths of the files in it" }
         }
         (Values::File { file: old }, Values::File { file: new }) => {
             pictures("file", old.as_slice(), new.as_slice())

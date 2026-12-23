@@ -1774,3 +1774,100 @@ fn fixes_stay_in_their_folder() {
     }
     assert!(!planned(&[("folder", "")]).contains("Preview for 1 files"));
 }
+
+fn tree(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let files = walkdir::WalkDir::new(root).into_iter().map(Result::unwrap);
+    let files = files.filter(|e| e.file_type().is_file());
+    files
+        .map(|e| (e.path().to_path_buf(), fs::read(e.path()).unwrap()))
+        .collect()
+}
+
+#[test]
+fn sorting_files() {
+    let s = Server::start(150);
+    let form = |album: &str, action: &str| {
+        encode(&[
+            ("album", album),
+            (
+                "multidisc",
+                "<album artist>/<album>/Disc <disc>/<track> - <title>",
+            ),
+            ("compilation", "Various/<album>/[<disc>-]<track> - <title>"),
+            ("single", "<artist>/Singles/<title>"),
+            ("percent", "40"),
+            ("check", "on"),
+            ("folder", ""),
+            ("action", action),
+        ])
+    };
+    let album = "Sorted/<album artist>/<album>[ (<year>)]/<track> <title>";
+    // presets are only shown, not saved
+    let page = s.get("/sort?preset=plex").body;
+    assert!(page.contains("Avoure/Aura/203 - Morning Sun.mp3"), "{page}");
+    assert!(s.get("/sort").body.contains("Techno/Avoure/Aura (2021)/03"));
+    // nothing may be changed yet
+    let a = s.post("/sort", &form(album, "preview"));
+    assert_eq!(a.status, 400);
+    s.allow_changes();
+    let a = s.post("/sort", &form("<album>/<track>", "save"));
+    assert_eq!(a.status, 400);
+    assert!(a.body.contains("needs &lt;title&gt;"), "{}", a.body);
+    assert!(a.body.contains("&lt;album&gt;/&lt;track&gt;"));
+
+    assert_eq!(s.post("/sort", &form(album, "save")).status, 303);
+    let config = fs::read_to_string(s.dir.path().join("groovelint.toml")).unwrap();
+    assert!(
+        config.contains("[sort]") && config.contains(album),
+        "{config}"
+    );
+    let wrong = |s: &Server| s.report()["summary"]["by_rule"]["path-wrong"].as_u64();
+    assert!(wrong(&s) > Some(5));
+
+    // one album
+    let report = s.report();
+    let albums = report["albums"].as_array().unwrap();
+    let one = albums.iter().find(|a| {
+        let rules = a["findings"].as_array().unwrap();
+        a["folder"] != "" && rules.iter().any(|f| f["rule"] == "path-wrong")
+    });
+    let folder = one.unwrap()["folder"].as_str().unwrap().to_owned();
+    let page = s.get(&format!(
+        "/folder?{}",
+        encode(&[("lib", "1"), ("folder", &folder)])
+    ));
+    assert!(page.body.contains("/sort/album"));
+    let a = s.post("/sort/album", &encode(&[("lib", "1"), ("folder", &folder)]));
+    assert_eq!(a.status, 303, "{}", a.body);
+
+    // everything, with an exception that has to follow
+    let ignore = encode(&[("folder", &folder), ("rule", "cover-missing")]);
+    s.post("/ignore", &ignore);
+    let before = tree(&s.music());
+    let a = s.post("/sort", &form(album, "preview"));
+    assert_eq!(a.status, 303, "{}", a.body);
+    let run = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+    let run = run.unwrap().to_owned();
+    let page = s.get(&run).body;
+    assert!(page.contains("class=\"overview\"") && page.contains("Leave out"));
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    let page = s.get(&run).body;
+    assert!(!page.contains("because of a problem"), "{page}");
+    let after = tree(&s.music());
+    assert_eq!(before.len(), after.len());
+    assert!(before.keys().ne(after.keys()));
+    let config = fs::read_to_string(s.dir.path().join("groovelint.toml")).unwrap();
+    assert!(
+        !config.contains(&format!("folder = {folder:?}")),
+        "{config}"
+    );
+    // what is left could not be moved at all, or needs to be looked at
+    assert!(wrong(&s).is_none(), "{:?}", s.report()["albums"]);
+
+    s.post(&run, "action=undo");
+    s.wait_until_idle();
+    assert!(tree(&s.music()) == before);
+    let config = fs::read_to_string(s.dir.path().join("groovelint.toml")).unwrap();
+    assert!(config.contains(&format!("folder = {folder:?}")), "{config}");
+}

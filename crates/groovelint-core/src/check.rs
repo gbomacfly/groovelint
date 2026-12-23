@@ -40,6 +40,10 @@ pub const RULES: &[(&str, &str)] = &[
     ("track-duplicate", "The same track number twice"),
     ("cover-missing", "No cover, neither as file nor embedded"),
     ("cover-small", "The best cover is smaller than you want"),
+    (
+        "path-wrong",
+        "Files that are not where your path template puts them (switch it on under Sort)",
+    ),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

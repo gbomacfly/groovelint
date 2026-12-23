@@ -1,12 +1,15 @@
 //! All problems of all libraries, for the command line and the web UI.
 
 use anyhow::Result;
+use groovelint_core::album::Album;
 use groovelint_core::album::{group, Kind};
 use groovelint_core::check::{check, Covers, Finding};
-use groovelint_core::config::Config;
-use groovelint_core::db::{Db, Library};
+use groovelint_core::config::{Config, Feature};
+use groovelint_core::db::{Db, File, Library};
+use groovelint_core::sort;
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 
 #[derive(Serialize)]
 pub struct Report {
@@ -39,6 +42,38 @@ pub struct AlbumReport {
     pub findings: Vec<Finding>,
 }
 
+/// Files that belong elsewhere, if somebody wants to know.
+pub struct Misplaced(HashMap<PathBuf, PathBuf>);
+
+impl Misplaced {
+    pub fn new(files: &[File], config: &Config) -> Self {
+        let wanted = config.sort.check
+            && config.has(Feature::Sort)
+            && !config.disabled.iter().any(|r| r == "path-wrong");
+        Self(match wanted {
+            true => sort::misplaced(files, &config.sort),
+            false => HashMap::new(),
+        })
+    }
+
+    pub fn finding(&self, album: &Album<'_>, config: &Config) -> Option<Finding> {
+        if self.0.is_empty() || !config.wants("path-wrong", album) {
+            return None;
+        }
+        let new = |p: &PathBuf| Some((p.to_string_lossy().into_owned(), self.0.get(p)?));
+        let wrong: Vec<_> = album.files.iter().filter_map(|f| new(&f.path)).collect();
+        let (_, example) = wrong.first()?;
+        Some(Finding {
+            rule: "path-wrong",
+            message: match wrong.len() {
+                1 => format!("Belongs in {}", example.display()),
+                n => format!("{n} files belong elsewhere, such as {}", example.display()),
+            },
+            files: wrong.into_iter().map(|(f, _)| f).collect(),
+        })
+    }
+}
+
 pub fn report(db: &Db, libraries: &[Library], config: &Config) -> Result<Report> {
     let mut summary = Totals::default();
     let mut albums = Vec::new();
@@ -48,9 +83,11 @@ pub fn report(db: &Db, libraries: &[Library], config: &Config) -> Result<Report>
         let covers = Covers::new(&db.covers(lib.id)?);
         summary.files += files.len();
         groovelint_core::genre::count(&files, &mut genres);
+        let misplaced = Misplaced::new(&files, config);
         for album in group(&files) {
             summary.albums += 1;
-            let findings = check(&album, &covers, config);
+            let mut findings = check(&album, &covers, config);
+            findings.extend(misplaced.finding(&album, config));
             if findings.is_empty() {
                 continue;
             }

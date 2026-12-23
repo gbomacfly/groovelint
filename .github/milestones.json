@@ -136,11 +136,13 @@
     "issues": [
       {
         "title": "Sort files by path templates",
-        "body": "Templates with tokens for album, multi-disc, compilation and single, with preview and undo."
+        "body": "Templates with tokens for album, multi-disc, compilation and single, with preview and undo.",
+        "done": true
       },
       {
         "title": "Presets for players",
-        "body": "Jellyfin, Plex, Navidrome, Kodi, Lidarr, Picard, genre first."
+        "body": "Jellyfin, Plex, Navidrome, Kodi, Lidarr, genre first.",
+        "done": true
       },
       {
         "title": "Default path",

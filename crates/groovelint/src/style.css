@@ -288,3 +288,17 @@ ul.files li { break-inside: avoid; padding: .15rem 0; }
 @media (min-width: 140rem) {
   html { font-size: 112.5%; }
 }
+
+/* sorting */
+.overview { margin: 1rem 0; }
+.overview ul { columns: 26rem; max-height: 24rem; overflow-y: auto; padding-left: 1.2rem; }
+.overview li { overflow-wrap: anywhere; break-inside: avoid; }
+.cards label > .muted { display: block; overflow-wrap: anywhere; }
+.list-of-changes td.change { min-width: 16rem; }
+@media (max-width: 45rem) {
+  .list-of-changes thead { display: none; }
+  .list-of-changes tr, .list-of-changes td { display: block; min-width: 0 !important; }
+  .list-of-changes tr { padding: .5rem 0; border-top: 1px solid var(--line); }
+  .list-of-changes td { border: 0; padding: .15rem .75rem; }
+  .list-of-changes td:empty { display: none; }
+}

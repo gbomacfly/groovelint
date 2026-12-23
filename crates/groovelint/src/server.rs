@@ -7,10 +7,11 @@ pub mod covers;
 pub mod files;
 pub mod groups;
 pub mod setup;
+pub mod sort;
 
 use crate::backup::Paths;
 use crate::login::Login;
-use crate::report::{report, Report};
+use crate::report::{report, Misplaced, Report};
 use crate::ui;
 use anyhow::{bail, Context, Result};
 use axum::body::Bytes;
@@ -474,11 +475,9 @@ fn change_files(app: &App, db: &mut Db, run: i64, undo: Option<Option<i64>>) -> 
                 _ if o.done == 0 => Ok(()),
                 _ => remember_genres(app, db, run, undo.is_none()),
             };
-            remembered
-                .err()
-                .map(|e| format!("{e:#}"))
-                .into_iter()
-                .collect()
+            let followed = sort::exceptions_follow(app, db, &o.moved);
+            let errors = remembered.err().into_iter().chain(followed.err());
+            errors.map(|e| format!("{e:#}")).collect()
         }
         Err(e) => {
             // the file in progress must not be stuck until the next start
@@ -536,6 +535,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/groups", get(groups::page).post(groups::save))
         .route("/groups/run", post(groups::run))
         .route("/fix", post(groups::fix))
+        .route("/sort", get(sort::page).post(sort::save))
+        .route("/sort/album", post(sort::album))
         .route("/changes", get(runs))
         .route("/changes/{run}", get(run).post(run_action))
         .route("/status", get(status))
@@ -630,9 +631,15 @@ async fn folder(State(app): State<Arc<App>>, Query(q): Query<FolderQuery>) -> Re
             return Ok(not_found("This music folder is unknown."));
         };
         let path = Path::new(&q.folder);
-        let (files, covers) = {
+        let (files, covers, misplaced) = {
             let db = lock(&app.db);
-            (db.files_below(lib.id, path)?, db.covers(lib.id)?)
+            // whether a place is free depends on all files
+            let all = match view.config.sort.check {
+                true => db.files(lib.id)?,
+                false => Vec::new(),
+            };
+            let misplaced = Misplaced::new(&all, &view.config);
+            (db.files_below(lib.id, path)?, db.covers(lib.id)?, misplaced)
         };
         let covers = Covers::new(&covers);
         // subfolders are albums of their own
@@ -640,7 +647,8 @@ async fn folder(State(app): State<Arc<App>>, Query(q): Query<FolderQuery>) -> Re
             .into_iter()
             .filter(|a| a.folder == path)
             .map(|a| {
-                let findings = check(&a, &covers, &view.config);
+                let mut findings = check(&a, &covers, &view.config);
+                findings.extend(misplaced.finding(&a, &view.config));
                 (a, findings)
             })
             .collect();
@@ -1092,8 +1100,9 @@ async fn run(
             return Ok(not_found("This change does not exist (any more)."));
         };
         let changes = db.changes(id, q.page.saturating_mul(ui::PER_PAGE), ui::PER_PAGE)?;
+        let folders = db.new_folders(id)?;
         drop(db);
-        Ok(html(ui::run(&app, &view, &run, &changes, q.page)))
+        Ok(html(ui::run(&app, &view, &run, &changes, &folders, q.page)))
     })
     .await
 }

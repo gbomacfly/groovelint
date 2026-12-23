@@ -3,6 +3,7 @@
 use crate::album::{key, Album};
 use crate::check::{REQUIRED, RULES};
 use crate::edit::id3v1::Sync;
+use crate::sort::Sort;
 use crate::steps::Group;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -32,6 +33,7 @@ pub struct Config {
     /// What happens to ID3v1 with every change of an MP3 file.
     pub id3v1: Sync,
     pub backup: Backup,
+    pub sort: Sort,
     pub action_group: Vec<Group>,
     pub ignore: Vec<Ignore>,
 }
@@ -49,6 +51,7 @@ impl Default for Config {
             writable: Vec::new(),
             features_off: Vec::new(),
             id3v1: Sync::Off,
+            sort: Sort::default(),
             action_group: Vec::new(),
             backup: Backup::default(),
             ignore: Vec::new(),
@@ -64,17 +67,19 @@ pub enum Feature {
     Genres,
     FileNames,
     Covers,
+    Sort,
     Fixes,
     Actions,
     Backup,
 }
 
 impl Feature {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Files,
         Self::Genres,
         Self::FileNames,
         Self::Covers,
+        Self::Sort,
         Self::Fixes,
         Self::Actions,
         Self::Backup,
@@ -87,6 +92,7 @@ impl Feature {
             Self::Genres => "genres",
             Self::FileNames => "file_names",
             Self::Covers => "covers",
+            Self::Sort => "sort",
             Self::Fixes => "fixes",
             Self::Actions => "actions",
             Self::Backup => "backup",
@@ -99,6 +105,7 @@ impl Feature {
             Self::Genres => "Genres",
             Self::FileNames => "File names",
             Self::Covers => "Covers",
+            Self::Sort => "Sort",
             Self::Fixes => "One-click fixes",
             Self::Actions => "Actions",
             Self::Backup => "Backup",
@@ -111,6 +118,7 @@ impl Feature {
             Self::Genres => "Merge genres and keep them that way",
             Self::FileNames => "Fill in tags from the names of files and folders",
             Self::Covers => "Choose, embed and save covers",
+            Self::Sort => "Move files to folders built from their tags",
             Self::Fixes => "Buttons next to problems that need no decision",
             Self::Actions => "Several steps under one name, for many files",
             Self::Backup => "Copies of the database by schedule",

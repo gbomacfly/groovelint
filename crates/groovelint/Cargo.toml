@@ -26,6 +26,7 @@ serde_json.workspace = true
 sha2.workspace = true
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
+walkdir.workspace = true
 tokio = { version = "1", features = ["net", "rt-multi-thread", "signal", "time"] }
 
 # musl's own allocator serialises all threads
@@ -36,3 +37,4 @@ mimalloc = { version = "0.1", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 groovelint-testlib = { path = "../testlib" }
 tempfile = "3"
+walkdir.workspace = true

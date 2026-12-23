@@ -11,6 +11,7 @@ deren Tag.
 - [Genres](#genres)
 - [Tags aus Dateinamen](#tags-aus-dateinamen)
 - [Cover](#cover)
+- [Dateien sortieren](#dateien-sortieren)
 - [Aktionsgruppen](#aktionsgruppen)
 - [ID3v1 und ID3v2](#id3v1-und-id3v2)
 - [Vorschau und Undo](#vorschau-und-undo)
@@ -129,6 +130,42 @@ legt eingebettete Cover als Datei ab.
 
 Alte Cover bleiben in der Datenbank, damit sie sich wiederherstellen lassen. Sie wächst also mit jedem
 geänderten Cover.
+
+## Dateien sortieren
+
+*Sort* verschiebt Dateien in Ordner, die aus ihren Tags entstehen. Für jeden Fall gibt es eine Vorlage:
+
+| Vorlage | Für |
+|---|---|
+| Albums | eine Disc |
+| Albums with several discs | sobald eine Disc-Nummer über 1 oder mehr als eine vorkommt |
+| Compilations | Alben mit verschiedenen Künstlern |
+| Single tracks | alles andere, auch Alben, von denen weniger als die Hälfte da ist (einstellbar) |
+
+Wähl einen Satz als Anfang (*Genre first*, *Artist first*, *Plex*, *Lidarr*) und ändere ihn nach
+Wunsch. Felder stehen in `< >`, Ordner trennt `/`. Was in `[ ]` steht, fällt weg, wenn das Feld leer
+ist; `<album>[ (<year>)]` geht also auch ohne Jahr. Die Vorschau zeigt jede Verschiebung und alle neuen
+Ordner.
+
+Darauf kannst du dich verlassen:
+
+- Ein Album zieht ganz um oder gar nicht. Fehlt einem Track ein Tag, den die Vorlage braucht, bleibt das
+  Album liegen, und die Liste nennt Track und Tag.
+- Nichts wird überschrieben. Hätten zwei Dateien denselben Platz, bleibt eine liegen. Von zwei Kopien
+  eines Albums wird nur eine einsortiert.
+- Cover, Songtexte, Booklets und Cue-Sheets kommen mit. Leere Ordner verschwinden. Ein Ordner, in dem noch
+  etwas liegt, und sei es eine versteckte Datei wie `.DS_Store`, bleibt.
+- Playlists (M3U, M3U8, PLS) und Cue-Sheets im Musikordner bekommen die neuen Pfade. XSPF geht noch nicht.
+- Zeichen, die Windows, Netzlaufwerke oder USB-Sticks nicht erlauben, werden ersetzt: Aus `AC/DC` wird
+  `AC-DC`.
+- Undo bringt alles zurück, auch Tags, die du vor dem Sortieren geändert hattest.
+
+Mit *Report files that are elsewhere* erscheinen solche Dateien unter *Problems* als `path-wrong`, mit
+einem Knopf, der nur dieses Album einsortiert.
+
+**Andere Programme finden deine Musik über den Pfad.** Traktor und rekordbox müssen die verschobenen
+Dateien neu suchen. Musik, die Lidarr verwaltet, überlass Lidarr: Es hielte verschobene Dateien für
+fehlend. Jellyfin will für jedes Album einen eigenen Ordner; nimm dort *Artist first*.
 
 ## Aktionsgruppen
 
