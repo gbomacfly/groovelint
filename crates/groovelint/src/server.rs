@@ -845,7 +845,15 @@ struct FilenamesQuery {
 async fn filenames(State(app): State<Arc<App>>, Query(q): Query<FilenamesQuery>) -> Reply {
     let page = blocking(move || {
         let view = app.fresh_view()?;
-        Ok(ui::filenames(&app, &view, &q.folder))
+        let mut unmatched = Vec::new();
+        let db = lock(&app.db);
+        for lib in &app.libraries {
+            let files = db.files(lib.id)?;
+            let options = filename::Options::default();
+            unmatched.extend(filename::plan(&lib.path, &files, Path::new(""), &options).unmatched);
+        }
+        drop(db);
+        Ok(ui::filenames(&app, &view, &q.folder, &unmatched))
     });
     Ok(html(page.await?))
 }
@@ -889,10 +897,10 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             let files = db.files(lib.id)?;
             let o = filename::plan(&lib.path, &files, Path::new(&folder), &options);
             all.plans.extend(o.plans);
-            all.unmatched += o.unmatched;
+            all.unmatched.extend(o.unmatched);
         }
-        if all.unmatched > 0 {
-            title += &format!(" ({} names do not fit)", all.unmatched);
+        if !all.unmatched.is_empty() {
+            title += &format!(" ({} names do not fit)", all.unmatched.len());
         }
         let run = match all.plans.is_empty() {
             true => None,
@@ -901,9 +909,8 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         Ok((run, all.unmatched))
     })
     .await?;
-    if run.is_none() && unmatched > 0 {
-        let text = format!("{unmatched} files need tags, but none of their names fits.");
-        return Ok(html(ui::message("No name fits", &text)));
+    if run.is_none() && !unmatched.is_empty() {
+        return Ok(html(ui::no_name_fits(&unmatched)));
     }
     Ok(to_run(run))
 }

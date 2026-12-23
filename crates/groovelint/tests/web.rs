@@ -518,6 +518,20 @@ fn tags_from_file_names() {
     assert_eq!(old.track_number.as_deref(), Some("4"));
     assert!(old.genre.is_some());
 
+    // the one that is left is named, and the folder can stand for the artist
+    assert!(s
+        .get("/filenames")
+        .body
+        .contains("Techno/2021 [neu]/Untitled.mp3"));
+    let answer = s.post("/filenames", &form).body;
+    assert!(
+        answer.contains("Techno/2021 [neu]/Untitled.mp3"),
+        "{answer}"
+    );
+    let pattern = ("pattern", "<artist>/<title>");
+    let by_folder = s.post("/filenames", &encode(&[("folder", "Techno"), pattern]));
+    assert!(by_folder.head.contains("location: /changes/"));
+
     s.post(&url, "action=undo");
     s.wait_until_idle();
     // files that had no tag have none again

@@ -12,6 +12,7 @@ use groovelint_core::journal::{Change, Run, Status};
 use groovelint_core::text::visible;
 use maud::{html, Html, DOCTYPE};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const PER_PAGE: usize = 100;
@@ -587,7 +588,34 @@ fn folder_input(value: &str) -> Html {
     }
 }
 
-pub fn filenames(app: &App, view: &View, folder: &str) -> Html {
+/// The files, and what to do about them.
+fn unmatched_files(files: &[PathBuf]) -> Html {
+    const SHOWN: usize = 100;
+    html! {
+        ul .files { @for f in files.iter().take(SHOWN) { li { (visible(&f.to_string_lossy())) } } }
+        @if files.len() > SHOWN { p { "… and " (files.len() - SHOWN) " more" } }
+        p .muted {
+            "If the folder is named after the artist, use the pattern " code { "<artist>/<title>" }
+            " and enter the folder under “Only in this folder”."
+        }
+    }
+}
+
+pub fn no_name_fits(files: &[PathBuf]) -> Html {
+    page(
+        "No name fits",
+        html! {
+            main .narrow {
+                h1 { "No name fits" }
+                p { "These files need tags, but their names do not fit the pattern:" }
+                (unmatched_files(files))
+                p { a href="/filenames" { "Choose another pattern" } }
+            }
+        },
+    )
+}
+
+pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[PathBuf]) -> Html {
     page(
         "File names",
         html! {
@@ -635,6 +663,10 @@ pub fn filenames(app: &App, view: &View, folder: &str) -> Html {
                         }
                     }
                     button .primary { "Preview" }
+                }
+                @if !unmatched.is_empty() {
+                    h2 { "Not recognised by “Automatic”: " (unmatched.len()) }
+                    (unmatched_files(unmatched))
                 }
             }
         },

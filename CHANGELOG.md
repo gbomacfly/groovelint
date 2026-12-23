@@ -3,6 +3,12 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.4] - 2026-12-23
+
+### Added
+- File names that do not fit are listed, on the page “File names” and instead of a preview.
+- The pattern `<artist>/<title>`, for folders named after the artist.
+
 ## [0.3.3] - 2026-12-23
 
 ### Fixed

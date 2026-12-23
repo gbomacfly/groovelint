@@ -3,7 +3,7 @@
 use crate::db::File;
 use crate::edit::{supported, Field, Fields};
 use crate::journal::Plan;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Tried in this order if no pattern is given; the first that fits wins.
 /// `<artist> - <title>` fits almost everything and has to come last.
@@ -25,6 +25,7 @@ pub const SUGGESTIONS: &[&str] = &[
     "<track> - <artist> - <title>",
     "<artist> - <album> - <track> - <title>",
     "<artist>/<album>/<track> - <title>",
+    "<artist>/<title>",
     "<artist>/<album>/<title>",
     "<genre>/<artist>/<artist> - <title>",
 ];
@@ -211,7 +212,7 @@ pub fn read(path: &Path, options: &Options) -> Option<Fields> {
 pub struct Outcome {
     pub plans: Vec<Plan>,
     /// Files that need tags, but whose names do not fit.
-    pub unmatched: usize,
+    pub unmatched: Vec<PathBuf>,
 }
 
 pub fn plan(library: &Path, files: &[File], folder: &Path, options: &Options) -> Outcome {
@@ -227,7 +228,7 @@ pub fn plan(library: &Path, files: &[File], folder: &Path, options: &Options) ->
             continue;
         }
         let Some(mut after) = read(&f.path, options) else {
-            out.unmatched += 1;
+            out.unmatched.push(f.path.clone());
             continue;
         };
         after.retain(|field, new| match field.of(track) {
