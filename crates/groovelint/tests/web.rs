@@ -202,6 +202,8 @@ fn pages_and_exceptions() {
     let index = s.get("/");
     assert_eq!(index.status, 200);
     assert!(index.body.contains(&format!("{count} of ")));
+    let version = concat!(">v", env!("CARGO_PKG_VERSION"), "</a>");
+    assert!(index.body.contains(version));
     assert!(index.body.contains("Page 1 of 2"));
     assert!(index.head.contains("content-security-policy"));
     // one rule only

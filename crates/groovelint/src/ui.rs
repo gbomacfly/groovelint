@@ -32,6 +32,9 @@ fn folder_url(library: i64, folder: &str) -> String {
     q.finish()
 }
 
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/tag/");
+
 fn page(title: &str, content: Html) -> Html {
     html! {
         (DOCTYPE)
@@ -87,6 +90,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
     html! {
         header .top {
             a .brand href="/" { img src="/static/icon.svg" alt="" width="24" height="24"; "groovelint" }
+            a .version href={ (RELEASES) "v" (VERSION) } rel="noreferrer" title="Release notes" { "v" (VERSION) }
             span #scan .muted data-running=(scan.running) role="status" { (scan_text(&scan)) }
             form method="post" action="/scan" {
                 input type="hidden" name="back" value=(back);

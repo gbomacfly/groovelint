@@ -3,6 +3,14 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.2] - 2026-12-23
+
+### Added
+- The web UI shows the version, with a link to its release notes.
+
+### Fixed
+- On phones, the menu no longer runs over the edge of the screen.
+
 ## [0.3.1] - 2026-12-23
 
 ### Added
