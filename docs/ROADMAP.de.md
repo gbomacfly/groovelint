@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 23.12.2026. v0.3.6: Genres, Tags aus Dateinamen, Cover und Dateibrowser mit Tag-Editor fertig. Als Nächstes Backup und Login (v0.3.7), dann ID3-Abgleich, Aktionsgruppen und Korrekturen (v0.3.8). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 23.12.2026. v0.3.7: Genres, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup und Login fertig. Als Nächstes ID3-Abgleich, Suchen und Ersetzen, Aktionsgruppen und Korrekturen (v0.3.8), dann Assistent und abschaltbare Funktionen (v0.3.9). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -96,7 +96,7 @@ Cargo-Workspace: heute `groovelint-core`, `groovelint` (CLI) und `testlib`. Weit
 ### M3: Bearbeiten (v0.3)
 Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 
-**Fertig:** Fundament und „Genres zusammenführen“ (v0.3.0), Tags aus dem Dateinamen, neue Tags für MP3s ohne Tag, Genre für Dateien ohne Genre, Begrenzung auf einen Ordner (v0.3.1), Cover (v0.3.5), Dateibrowser mit Ansichten, Vorschlägen, Nummerieren und Tag → Tag (v0.3.6). MP3 läuft über einen eigenen Editor, der nur die gewünschten Felder austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. **Noch offen:** freie und mehrfach belegte Felder, Suchen und Ersetzen, Aktionsgruppen, Vorhören, Backup der Datenbank, Ein-Klick-Korrekturen, WAV/AIFF
+**Fertig:** Fundament und „Genres zusammenführen“ (v0.3.0), Tags aus dem Dateinamen, neue Tags für MP3s ohne Tag, Genre für Dateien ohne Genre, Begrenzung auf einen Ordner (v0.3.1), Cover (v0.3.5), Dateibrowser mit Ansichten, Vorschlägen, Nummerieren und Tag → Tag (v0.3.6). MP3 läuft über einen eigenen Editor, der nur die gewünschten Felder austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. **Noch offen:** freie und mehrfach belegte Felder, Suchen und Ersetzen, Aktionsgruppen, Vorhören, Ein-Klick-Korrekturen, WAV/AIFF
 
 **Fundament**
 - Schreiben ist aus, bis es pro Bibliothek eingeschaltet wird; der Musikordner muss dafür ohne `:ro` eingebunden sein
@@ -136,7 +136,7 @@ Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 - **Tags aus dem Dateinamen:** `Avoure - Aura (Extended Remix).mp3` wird zu Künstler und Titel, mit frei wählbarem Muster
 - Ein-Klick-Korrekturen für Leerzeichen, HTML-Reste, Album-Künstler, Disc- und Tracknummern, einheitliche Schreibweise
 
-**Backup der Datenbank**
+**Backup der Datenbank** (fertig in v0.3.7, externe Ziele über rclone)
 - `groovelint backup ZIEL` und ein Zeitplan in der Konfiguration, ohne Cronjob auf dem Host; ein eigener Cronjob geht auch
 - Kopie im laufenden Betrieb, danach geprüft; enthalten sind Undo-Historie samt alter Cover, Ausnahmen und Konfiguration
 - Rotation, z. B. 7 tägliche, 4 wöchentliche, 6 monatliche
@@ -147,7 +147,7 @@ Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 - Jede Funktion ist einzeln an- und abschaltbar; Abgeschaltetes verschwindet aus dem Menü
 - Beim ersten Start führt ein Assistent durch Musikordner, Schreibrechte, genutzte Programme, Regeln und Automatik; er lässt sich jederzeit wieder öffnen, auch für einzelne Schritte
 
-**Login** (vorgezogen aus v1.0, weil groovelint inzwischen Dateien ändert)
+**Login** (fertig in v0.3.7; vorgezogen aus v1.0, weil groovelint inzwischen Dateien ändert)
 - Optionales Passwort, Geheimnisse auch als Datei oder Umgebungsvariable; OIDC bleibt in v1.0
 
 **Fertig, wenn:** ein Abbruch an jeder Stelle keine beschädigte Datei hinterlässt und Undo die Tags exakt wiederherstellt

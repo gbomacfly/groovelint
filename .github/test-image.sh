@@ -1,25 +1,48 @@
 #!/usr/bin/env bash
-# Starts the image the way compose.yaml does and waits until it is healthy.
+# Starts both images the way compose.yaml does, waits until they are healthy and
+# makes a backup.
 set -euo pipefail
 work=$(mktemp -d)
-mkdir "$work/config" "$work/music"
-chmod 777 "$work/config"
+mkdir "$work/config" "$work/backup" "$work/music"
+chmod 777 "$work/config" "$work/backup"
 docker build -q -t groovelint-test .
+docker build -q -t groovelint-test-rclone --target with-rclone .
 sed -e "s|ghcr.io/gbomacfly/groovelint:latest|groovelint-test|" \
-    -e "s|\./config|$work/config|" -e "s|/path/to/music|$work/music|" \
+    -e "s|\./config|$work/config|" -e "s|\./backup|$work/backup|" -e "s|/path/to/music|$work/music|" \
     compose.yaml >"$work/compose.yaml"
 compose() { docker compose -f "$work/compose.yaml" "$@"; }
 trap 'compose logs; compose down' EXIT
+
+healthy() {
+    for _ in $(seq 30); do
+        if curl -fsS http://127.0.0.1:3230/health; then
+            echo
+            docker exec groovelint /groovelint health
+            return
+        fi
+        sleep 1
+    done
+    echo "the container does not answer" >&2
+    return 1
+}
+
 compose up -d
-for _ in $(seq 30); do
-    if curl -fsS http://127.0.0.1:3230/health; then
-        echo
-        docker exec groovelint /groovelint health
-        grep -q "No music found yet" <<<"$(curl -fsS http://127.0.0.1:3230/)"
-        docker image ls groovelint-test
-        exit 0
-    fi
-    sleep 1
-done
-echo "the container does not answer" >&2
-exit 1
+healthy
+grep -q "No music found yet" <<<"$(curl -fsS http://127.0.0.1:3230/)"
+docker exec groovelint /groovelint backup
+backup=$(find "$work/backup" -name 'groovelint-*.tar.gz' | sort | tail -1)
+test -n "$backup"
+compose down
+compose run --rm groovelint restore "/backup/$(basename "$backup")"
+
+# the other image, with a target that rclone writes to
+printf '[there]\ntype = local\n' >"$work/config/rclone.conf"
+printf '[backup]\nremotes = ["there:/backup/remote"]\n' >"$work/config/groovelint.toml"
+chmod -R a+rwX "$work/config" 2>/dev/null || sudo chmod -R a+rwX "$work/config"
+sed -i "s|image: groovelint-test$|image: groovelint-test-rclone|" "$work/compose.yaml"
+compose up -d
+healthy
+docker exec groovelint rclone version
+docker exec groovelint /groovelint backup
+ls "$work"/backup/remote/groovelint-*.tar.gz
+docker image ls --filter reference='groovelint-test*'

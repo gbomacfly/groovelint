@@ -1,0 +1,199 @@
+//! Who may do what: requests from other websites, and the optional login.
+
+use super::*;
+use crate::login::{COOKIE, DAYS};
+use axum::http::Uri;
+use base64::prelude::{Engine, BASE64_STANDARD};
+
+/// There need not be a login, so at least other websites must not be able to change
+/// anything through the browser of a visitor.
+pub(super) async fn protect(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
+    if request.method() == Method::POST && !same_origin(request.headers()) {
+        return (StatusCode::FORBIDDEN, "request from another website").into_response();
+    }
+    let (method, uri) = (request.method().clone(), request.uri().clone());
+    let refused = refused(&app, &method, &uri, request.headers().clone()).await;
+    let mut response = match refused {
+        Some(r) => r,
+        None => next.run(request).await,
+    };
+    let headers = response.headers_mut();
+    for (name, value) in [
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; \
+             connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+        ),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "same-origin"),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    response
+}
+
+/// The answer if a login is needed first.
+async fn refused(
+    app: &Arc<App>,
+    method: &Method,
+    uri: &Uri,
+    headers: HeaderMap,
+) -> Option<Response> {
+    let path = uri.path();
+    let open = matches!(path, "/login" | "/health") || path.starts_with("/static/");
+    if open || !app.login.needed() {
+        return None;
+    }
+    if session(&headers).is_some_and(|t| app.login.knows(t)) {
+        return None;
+    }
+    if let Some(password) = basic(&headers) {
+        let app = app.clone();
+        let right = tokio::task::spawn_blocking(move || app.login.is_right(&password));
+        if right.await.unwrap_or(false) {
+            return None;
+        }
+        return Some((StatusCode::UNAUTHORIZED, "wrong password").into_response());
+    }
+    // scripts and programs cannot do anything with a login page
+    let page = *method == Method::GET
+        && headers
+            .get("sec-fetch-dest")
+            .is_none_or(|d| d == "document")
+        && !path.starts_with("/api/");
+    if !page {
+        return Some((StatusCode::UNAUTHORIZED, "login needed").into_response());
+    }
+    let next = uri.path_and_query().map_or("/", |p| p.as_str());
+    let query = form_urlencoded::Serializer::new(String::new())
+        .append_pair("next", next)
+        .finish();
+    Some(Redirect::to(&format!("/login?{query}")).into_response())
+}
+
+fn session(headers: &HeaderMap) -> Option<&str> {
+    let all = headers.get_all(header::COOKIE).iter();
+    let mut pairs = all
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'));
+    pairs.find_map(|p| p.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+}
+
+/// For scripts: `curl -u any:password`.
+fn basic(headers: &HeaderMap) -> Option<String> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let data = BASE64_STANDARD.decode(value.strip_prefix("Basic ")?).ok()?;
+    let text = String::from_utf8(data).ok()?;
+    text.split_once(':')
+        .map(|(_, password)| password.to_owned())
+}
+
+/// Compares host names without ports: a reverse proxy may change the port.
+pub(super) fn same_origin(headers: &HeaderMap) -> bool {
+    let text = |name| {
+        headers
+            .get(name)
+            .and_then(|v: &HeaderValue| v.to_str().ok())
+    };
+    let Some(origin) = text(header::ORIGIN) else {
+        // browsers always send it with POST; without it, it is curl or the like
+        return !headers.contains_key(header::ORIGIN);
+    };
+    let origin = origin.split_once("://").map(|(_, host)| host);
+    match (origin, text(header::HOST)) {
+        (Some(o), Some(h)) => host_name(o).eq_ignore_ascii_case(host_name(h)),
+        _ => false,
+    }
+}
+
+fn host_name(host: &str) -> &str {
+    match host.rsplit_once(':') {
+        Some((name, port)) if port.chars().all(|c| c.is_ascii_digit()) => name,
+        _ => host,
+    }
+}
+
+/// Only addresses of this server.
+pub(super) fn local(to: &str) -> &str {
+    let good = to.starts_with('/')
+        && !to.starts_with("//")
+        && !to.contains(['\\', '\r', '\n'])
+        && to.parse::<Uri>().is_ok();
+    if good {
+        to
+    } else {
+        "/"
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct NextQuery {
+    next: String,
+}
+
+pub(super) async fn login_page(Query(q): Query<NextQuery>) -> Response {
+    html(ui::access::login(local(&q.next), false))
+}
+
+pub(super) async fn login(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Reply {
+    let form = fields(&body);
+    let password = field(&form, "password").unwrap_or_default().to_owned();
+    let next = local(field(&form, "next").unwrap_or("/")).to_owned();
+    let token = blocking(move || match app.login.is_right(&password) {
+        true => app.login.open_session().map(Some),
+        false => Ok(None),
+    });
+    let Some(token) = token.await? else {
+        let page = html(ui::access::login(&next, true));
+        return Ok((StatusCode::UNAUTHORIZED, page).into_response());
+    };
+    // a cookie marked as secure would be lost without HTTPS
+    let https = headers
+        .get(header::ORIGIN)
+        .is_some_and(|o| o.as_bytes().starts_with(b"https://"));
+    let secure = if https { "; Secure" } else { "" };
+    let age = DAYS * 86_400;
+    let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}");
+    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&next)).into_response())
+}
+
+pub(super) async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply {
+    if let Some(token) = session(&headers).map(str::to_owned) {
+        blocking(move || app.login.close_session(&token)).await?;
+    }
+    let cookie = format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+    Ok(([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response())
+}
+
+pub(super) async fn page(State(app): State<Arc<App>>) -> Reply {
+    let page = blocking(move || Ok(ui::access::settings(&app, &*app.fresh_view()?)));
+    Ok(html(page.await?))
+}
+
+pub(super) async fn set_password(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    let form = fields(&body);
+    let get = |name: &str| field(&form, name).unwrap_or_default().to_owned();
+    let (old, new, again) = (get("old"), get("new"), get("again"));
+    let remove = field(&form, "remove").is_some();
+    let error = blocking(move || {
+        if app.login.needed() && !app.login.is_right(&old) {
+            return Ok(Some("The present password is wrong.".to_owned()));
+        }
+        if remove {
+            return Ok(app.login.set("").err().map(|e| e.to_string()));
+        }
+        if new.is_empty() {
+            return Ok(Some("Enter a new password.".to_owned()));
+        }
+        if new != again {
+            return Ok(Some("The two new passwords are different.".to_owned()));
+        }
+        Ok(app.login.set(&new).err().map(|e| e.to_string()))
+    });
+    if let Some(e) = error.await? {
+        let page = html(ui::message("Not changed", &e));
+        return Ok((StatusCode::BAD_REQUEST, page).into_response());
+    }
+    Ok(Redirect::to("/access").into_response())
+}

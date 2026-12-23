@@ -1,9 +1,13 @@
 //! The web server. Pages are built in `ui.rs`; this file holds state, routes and
 //! the background scan.
 
+pub mod access;
+pub mod backups;
 pub mod covers;
 pub mod files;
 
+use crate::backup::Paths;
+use crate::login::Login;
 use crate::report::{report, Report};
 use crate::ui;
 use anyhow::{bail, Context, Result};
@@ -78,6 +82,10 @@ pub struct App {
     scan_queued: AtomicBool,
     /// Only one change of the configuration or the view at a time.
     changes: Mutex<()>,
+    pub login: Login,
+    paths: Paths,
+    backups: Mutex<backups::Backups>,
+    backup_now: Sender<()>,
 }
 
 /// Scans and changes run one after the other in a single thread, so a scan never
@@ -117,6 +125,10 @@ impl App {
             };
         }
         s
+    }
+
+    pub fn backups(&self) -> backups::Backups {
+        lock(&self.backups).clone()
     }
 
     pub fn pending(&self, run: i64) -> bool {
@@ -187,12 +199,28 @@ pub fn serve(o: Options) -> Result<()> {
     if let Some(e) = &view.config_error {
         bail!("{e}");
     }
+    let paths = Paths {
+        db: o.db_file.clone(),
+        config: o.config_file.clone(),
+    };
+    let _lock = crate::backup::lock(&paths)?;
+    if _lock.is_none() {
+        eprintln!("groovelint: another groovelint uses the same database");
+    }
     let interrupted = apply::recover(&o.db)?;
     if interrupted > 0 {
         eprintln!("groovelint: checked {interrupted} changes that were interrupted");
     }
     let (tasks, queue) = mpsc::channel();
+    let (backup_now, backup_queue) = mpsc::channel();
     let app = Arc::new(App {
+        login: Login::load(&o.db_file)?,
+        backups: Mutex::new(backups::Backups {
+            running: false,
+            state: crate::backup::State::load(&paths),
+        }),
+        paths,
+        backup_now,
         db: Mutex::new(o.db),
         config_file: o.config_file,
         libraries: o.libraries,
@@ -210,6 +238,12 @@ pub fn serve(o: Options) -> Result<()> {
     std::thread::Builder::new()
         .name("scan".into())
         .spawn(move || work(&scanner, scan_db, &queue, pause))?;
+
+    let backup_db = Db::open(&o.db_file)?;
+    let keeper = app.clone();
+    std::thread::Builder::new()
+        .name("backup".into())
+        .spawn(move || backups::work(&keeper, &backup_db, &backup_queue))?;
 
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -416,58 +450,20 @@ fn router(app: Arc<App>) -> Router {
         .route("/changes", get(runs))
         .route("/changes/{run}", get(run).post(run_action))
         .route("/status", get(status))
+        .route("/login", get(access::login_page).post(access::login))
+        .route("/logout", post(access::logout))
+        .route("/access", get(access::page).post(access::set_password))
+        .route("/backup", get(backups::page).post(backups::save))
+        .route("/backup/now", post(backups::start))
+        .route("/backup/add", post(backups::add))
+        .route("/backup/remove", post(backups::remove))
+        .route("/backup/test", post(backups::test))
+        .route("/backup/file/{name}", get(backups::download))
         .route("/api/report", get(api_report))
         .route("/health", get(|| async { "ok" }))
         .route("/static/{file}", get(static_file))
-        .layer(middleware::from_fn(protect))
+        .layer(middleware::from_fn_with_state(app.clone(), access::protect))
         .with_state(app)
-}
-
-/// There is no login, so at least other websites must not be able to change
-/// anything through the browser of a visitor.
-async fn protect(request: Request, next: Next) -> Response {
-    if request.method() == Method::POST && !same_origin(request.headers()) {
-        return (StatusCode::FORBIDDEN, "request from another website").into_response();
-    }
-    let mut response = next.run(request).await;
-    let headers = response.headers_mut();
-    for (name, value) in [
-        (
-            header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; \
-             connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-        ),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::REFERRER_POLICY, "same-origin"),
-    ] {
-        headers.insert(name, HeaderValue::from_static(value));
-    }
-    response
-}
-
-/// Compares host names without ports: a reverse proxy may change the port.
-fn same_origin(headers: &HeaderMap) -> bool {
-    let text = |name| {
-        headers
-            .get(name)
-            .and_then(|v: &HeaderValue| v.to_str().ok())
-    };
-    let Some(origin) = text(header::ORIGIN) else {
-        // browsers always send it with POST; without it, it is curl or the like
-        return !headers.contains_key(header::ORIGIN);
-    };
-    let origin = origin.split_once("://").map(|(_, host)| host);
-    match (origin, text(header::HOST)) {
-        (Some(o), Some(h)) => host_name(o).eq_ignore_ascii_case(host_name(h)),
-        _ => false,
-    }
-}
-
-fn host_name(host: &str) -> &str {
-    match host.rsplit_once(':') {
-        Some((name, port)) if port.chars().all(|c| c.is_ascii_digit()) => name,
-        _ => host,
-    }
 }
 
 struct AppError(anyhow::Error);
@@ -697,8 +693,7 @@ fn exception(form: &[(String, String)]) -> Ignore {
 /// Only back to our own pages.
 fn back(form: &[(String, String)]) -> Response {
     let to = field(form, "back").unwrap_or("/");
-    let local = to.starts_with('/') && !to.starts_with("//") && !to.contains(['\\', '\r', '\n']);
-    Redirect::to(if local { to } else { "/" }).into_response()
+    Redirect::to(access::local(to)).into_response()
 }
 
 async fn ignore(State(app): State<Arc<App>>, body: Bytes) -> Reply {
@@ -1011,6 +1006,7 @@ async fn status(State(app): State<Arc<App>>) -> Reply {
         "text": ui::scan_text(&s),
         "run": s.run,
         "pending": *lock(&app.pending),
+        "backup": app.backups().running,
         "errors": s.errors,
     }))
 }
@@ -1061,7 +1057,7 @@ mod tests {
             if let Some(o) = origin {
                 h.insert(header::ORIGIN, HeaderValue::from_static(o));
             }
-            same_origin(&h)
+            access::same_origin(&h)
         };
         assert!(check(Some("http://nas:3230"), "nas:3230"));
         assert!(check(

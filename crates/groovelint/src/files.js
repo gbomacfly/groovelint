@@ -3,6 +3,15 @@
 const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const browser = $("#browser");
+// after the login has expired, the page asks for the password again
+const fetch = async (...what) => {
+  const answer = await window.fetch(...what);
+  if (answer.status === 401) {
+    location.reload();
+    await new Promise(() => {});
+  }
+  return answer;
+};
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 const command = (e) => (mac ? e.metaKey : e.ctrlKey);
 

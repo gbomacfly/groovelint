@@ -1,5 +1,7 @@
 //! The pages. Works without JavaScript; `app.js` only adds live scan progress.
 
+pub mod access;
+pub mod backups;
 pub mod covers;
 pub mod files;
 
@@ -129,6 +131,9 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                 "The last working settings are in use."
                 pre { (visible(e)) }
             }
+        }
+        @if back != "/backup" && app.backups().state.failed() {
+            div .notice { strong { "The last backup failed. " } a href="/backup" { "Details" } }
         }
         @if !scan.errors.is_empty() {
             div .notice {
@@ -402,6 +407,17 @@ pub fn folder(
     )
 }
 
+/// The pages that belong to the settings.
+fn settings_links(here: &str) -> Html {
+    html! {
+        nav .chips aria-label="Settings" {
+            @for (url, text) in [("/settings", "Rules and files"), ("/backup", "Backup"), ("/access", "Login")] {
+                a .on[url == here] href=(url) { (text) }
+            }
+        }
+    }
+}
+
 pub fn settings(app: &App, view: &View) -> Html {
     let c = &view.config;
     page(
@@ -409,7 +425,7 @@ pub fn settings(app: &App, view: &View) -> Html {
         html! {
             (header(app, view, "/settings"))
             main .narrow {
-                p { a href="/" { "All problems" } }
+                (settings_links("/settings"))
                 h1 { "Settings" }
                 form method="post" action="/settings" {
                     fieldset {

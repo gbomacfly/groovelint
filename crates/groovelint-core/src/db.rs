@@ -338,6 +338,20 @@ impl Db {
         Ok(out.into_iter().map(|(name, n)| (text(name), n)).collect())
     }
 
+    /// Writes a consistent copy, also while others are writing.
+    pub fn snapshot(&self, to: &Path) -> Result<()> {
+        self.conn
+            .execute("VACUUM INTO ?1", [&*to.to_string_lossy()])?;
+        let copy = Connection::open(to)?;
+        let answer: String = copy.query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+        match answer.as_str() {
+            "ok" => Ok(()),
+            e => Err(Error::Message(format!(
+                "the copy of the database is damaged: {e}"
+            ))),
+        }
+    }
+
     pub fn open(file: &Path) -> Result<Self> {
         Self::init(Connection::open(file)?)
     }

@@ -18,13 +18,19 @@ Only the latest version gets fixes.
 
 ## What to know when running it
 
-- **There is no login yet.** Everybody who can reach the port can read your library and, where
-  you have allowed it, change files. Do not expose it to the internet. For access from outside,
-  use a VPN or a reverse proxy with a login.
+- **Set a password** under *Settings → Login*. Without one, everybody who can reach the port can
+  read your library and, where you have allowed it, change files.
+- Do not expose it directly to the internet. There is one password without a second factor, and
+  no HTTPS. For access from outside, use a VPN or a reverse proxy with HTTPS.
 - Changing files is off until you allow it for a music folder. If you only want checks, mount
   the music read-only (`:ro`).
 - The container needs no root rights: run it with your own user and group, as in
   [compose.yaml](compose.yaml).
+- The configuration folder holds the hash of the password (`login.json`) and the access data of
+  external backup targets (`rclone.conf`). Neither is part of the backups. rclone only obscures
+  passwords, it does not encrypt them.
+- When adding an SFTP target, enter the host key. Without it, groovelint cannot notice if another
+  computer pretends to be your server.
 - The database contains tags, file names and old covers for undoing. Treat it like the music.
 
 ## What counts as a security problem
@@ -34,6 +40,7 @@ Only the latest version gets fixes.
   scripts through tags, file names or pictures (XSS)
 - Code execution, or lasting damage to files, caused by a crafted music file or picture
 - Changing files in a folder for which this is not allowed
+- Getting past the login
 
-Not a security problem: the missing login itself, as described above, or a crash of the scan on
+Not a security problem: access without a password as long as none is set, or a crash of the scan on
 a damaged file that is reported properly. For those, a normal issue is fine.

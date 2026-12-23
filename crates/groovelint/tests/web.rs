@@ -1051,3 +1051,196 @@ fn browsing_and_editing_by_hand() {
             .contains("Select files"));
     }
 }
+
+#[test]
+fn login_protects_everything() {
+    let s = Server::start(100);
+    assert_eq!(s.get("/access").status, 200);
+    let set = |form: &[(&str, &str)], headers: &str| {
+        s.request("POST", "/access", headers, &encode(form)).status
+    };
+    assert_eq!(set(&[("new", "short"), ("again", "short")], ""), 400);
+    assert_eq!(
+        set(&[("new", "long enough"), ("again", "different")], ""),
+        400
+    );
+    let long = [("new", "long enough"), ("again", "long enough")];
+    assert_eq!(set(&long, ""), 303);
+
+    for path in [
+        "/",
+        "/files",
+        "/backup",
+        "/access",
+        "/changes",
+        "/covers",
+        "/settings",
+    ] {
+        let a = s.get(path);
+        assert_eq!(a.status, 303, "{path}");
+        assert!(a.head.contains("location: /login?next=%2f"), "{}", a.head);
+        assert!(a.body.is_empty());
+    }
+    assert_eq!(s.get("/api/report").status, 401);
+    for path in [
+        "/scan",
+        "/files/change",
+        "/backup/now",
+        "/settings",
+        "/logout",
+    ] {
+        assert_eq!(s.post(path, "").status, 401, "{path}");
+    }
+    assert_eq!(set(&long, ""), 401, "nobody may simply set a new password");
+    let script = s.request("GET", "/status", "Sec-Fetch-Dest: empty\r\n", "");
+    assert_eq!(script.status, 401);
+    for path in ["/health", "/login", "/static/style.css"] {
+        assert_eq!(s.get(path).status, 200, "{path}");
+    }
+
+    let login = |password: &str, next: &str| {
+        s.post("/login", &encode(&[("password", password), ("next", next)]))
+    };
+    assert_eq!(login("wrong password", "/").status, 401);
+    assert_eq!(login("", "/").status, 401);
+    let elsewhere = login("long enough", "//evil.example/");
+    assert!(
+        elsewhere.head.contains("location: /\r\n"),
+        "{}",
+        elsewhere.head
+    );
+    let a = login("long enough", "/files?lib=1");
+    assert!(a.head.contains("location: /files?lib=1"), "{}", a.head);
+    let cookie = a
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("set-cookie: "))
+        .unwrap();
+    assert!(cookie.contains("httponly") && cookie.contains("samesite=lax"));
+    let cookie = format!("Cookie: x=1; {}\r\n", cookie.split(';').next().unwrap());
+    assert_eq!(s.request("GET", "/files", &cookie, "").status, 200);
+    // the cookie does not help other websites
+    let foreign = format!("{cookie}Origin: http://evil.example\r\n");
+    assert_eq!(s.request("POST", "/scan", &foreign, "").status, 403);
+    // eDpsb25nIGVub3VnaA==: "x:long enough"
+    let basic = "Authorization: Basic eDpsb25nIGVub3VnaA==\r\n";
+    assert_eq!(s.request("GET", "/api/report", basic, "").status, 200);
+    let basic = "Authorization: Basic eDp3cm9uZw==\r\n";
+    assert_eq!(s.request("GET", "/api/report", basic, "").status, 401);
+
+    assert_eq!(set(&[("old", "wrong"), ("remove", "1")], &cookie), 400);
+    assert_eq!(s.request("POST", "/logout", &cookie, "").status, 303);
+    assert_eq!(s.request("GET", "/files", &cookie, "").status, 303);
+}
+
+#[test]
+fn backup_and_restore() {
+    let s = Server::start(200);
+    s.allow_changes();
+    let folder = s.dir.path().join("backups");
+    fs::create_dir(&folder).unwrap();
+    let config = s.dir.path().join("groovelint.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    let text = format!("{text}[backup]\nevery = \"never\"\nkeep_days = 1\nkeep_weeks = 0\nkeep_months = 0\nfolder = {folder:?}\n");
+    fs::write(&config, text).unwrap();
+    // something that is not ours, and an old backup of ours
+    fs::write(folder.join("photo.jpg"), "x").unwrap();
+    fs::write(folder.join("groovelint-20200101T000000Z.tar.gz"), "x").unwrap();
+
+    // a change with a cover, so that there is something to lose
+    let file = albums_with_mp3(&s);
+    let before = fs::read(s.music().join(&file)).unwrap();
+    let form = [
+        ("file", format!("1:{}", file.to_str().unwrap())),
+        ("action", "save".to_owned()),
+        ("o.title", "x".to_owned()),
+        ("f.title", "Changed".to_owned()),
+    ];
+    let form: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let run = change(&s, &form)["run"].to_string();
+    s.wait_until_idle();
+
+    assert_eq!(s.post("/backup/now", "").status, 303);
+    let start = Instant::now();
+    while s.get("/status").body.contains("\"backup\":true") {
+        assert!(start.elapsed() < Duration::from_secs(30));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let page = s.get("/backup").body;
+    assert!(page.contains("last good one"), "{page}");
+    let names: Vec<String> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(
+        names.len(),
+        2,
+        "the old one is gone, nothing else: {names:?}"
+    );
+    let name = names.iter().find(|n| *n != "photo.jpg").unwrap();
+    assert_eq!(s.get(&format!("/backup/file/{name}")).status, 200);
+    for wrong in [
+        "photo.jpg",
+        "..%2Fg.db",
+        "groovelint-20200101T000000Z.tar.gz",
+    ] {
+        assert_eq!(
+            s.get(&format!("/backup/file/{wrong}")).status,
+            404,
+            "{wrong}"
+        );
+    }
+
+    let restore = |dir: &Path, from: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_groovelint"))
+            .arg("restore")
+            .arg(from)
+            .env("GROOVELINT_DB", dir.join("g.db"))
+            .output()
+            .unwrap()
+    };
+    let out = restore(s.dir.path(), &folder.join(name));
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("still running"));
+
+    // everything lost: back from the backup, and the change can still be undone
+    let mut s = s;
+    s.child.kill().unwrap();
+    s.child.wait().unwrap();
+    let dir = std::mem::replace(&mut s.dir, tempfile::tempdir().unwrap());
+    drop(s);
+    fs::write(dir.path().join("g.db"), "rubbish").unwrap();
+    fs::remove_file(&config).unwrap();
+    let out = restore(dir.path(), &folder.join("photo.jpg"));
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(
+        fs::read(dir.path().join("g.db")).unwrap(),
+        b"rubbish",
+        "nothing was touched"
+    );
+    let out = restore(dir.path(), &folder.join(name));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let kept = fs::read_dir(dir.path()).unwrap().filter(|e| {
+        let name = e.as_ref().unwrap().file_name();
+        name.to_string_lossy().starts_with("g.db.before-")
+    });
+    assert_eq!(kept.count(), 1);
+
+    let s = Server::start_in(dir);
+    s.post(&format!("/changes/{run}"), "action=undo");
+    s.wait_until_idle();
+    assert!(fs::read(s.music().join(&file)).unwrap() == before);
+}
+
+/// Path of a readable MP3 file with a title.
+fn albums_with_mp3(s: &Server) -> PathBuf {
+    let all = tags(&s.music());
+    let mut all = all.into_iter().filter(|(p, t)| {
+        p.extension().is_some_and(|e| e == "mp3") && t.as_ref().is_ok_and(|t| t.title.is_some())
+    });
+    all.next().unwrap().0
+}

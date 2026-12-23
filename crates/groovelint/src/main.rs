@@ -1,3 +1,5 @@
+mod backup;
+mod login;
 mod report;
 mod server;
 mod ui;
@@ -81,6 +83,16 @@ enum Command {
         #[arg(long, env = "GROOVELINT_LISTEN", default_value = "127.0.0.1:3230")]
         listen: SocketAddr,
     },
+    /// Make a backup now, for example from a cron job
+    Backup {
+        /// Only into this folder, instead of all configured targets
+        folder: Option<PathBuf>,
+    },
+    /// Put a backup in place of the database; the server must not run
+    Restore {
+        /// File, or "target:folder/file" for rclone
+        file: String,
+    },
     /// List known music folders
     Libraries,
     /// Forget a music folder (removes it from the database, not from the disk)
@@ -125,6 +137,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
     let config_file = cli
         .config
         .unwrap_or_else(|| db_file.with_file_name("groovelint.toml"));
+    let paths = backup::Paths {
+        db: db_file.clone(),
+        config: config_file.clone(),
+    };
+    if let Command::Restore { file } = &cli.command {
+        for line in backup::restore(&paths, file)? {
+            println!("{}", visible(&line));
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     let mut db = open(&db_file)?;
     let mut out = BufWriter::new(io::stdout().lock());
     let code = match cli.command {
@@ -184,7 +206,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             })?;
             return Ok(ExitCode::SUCCESS);
         }
-        Command::Health { .. } => unreachable!("handled above"),
+        Command::Backup { folder } => {
+            let config = Config::load(&config_file).map_err(anyhow::Error::msg)?;
+            let state = backup::run(&db, &paths, &config.backup, folder.as_deref());
+            server::backups::report(&state);
+            ExitCode::from(if state.failed() { 2 } else { 0 })
+        }
+        Command::Health { .. } | Command::Restore { .. } => unreachable!("handled above"),
         Command::Libraries => {
             for lib in db.libraries()? {
                 let n = db.file_count(lib.id)?;

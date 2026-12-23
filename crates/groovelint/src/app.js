@@ -4,11 +4,14 @@ let edited = false;
 document.addEventListener("input", () => (edited = true));
 // a run of changes that is not finished yet
 const progress = document.getElementById("progress");
-let running = status?.dataset.running === "true";
+let running = status?.dataset.running === "true" || !!document.getElementById("backup-running");
 
 async function poll() {
   try {
-    const s = await (await fetch("/status")).json();
+    const answer = await fetch("/status");
+    if (answer.status === 401) return location.reload();
+    const s = await answer.json();
+    if (document.getElementById("backup-running") && !s.backup) return location.reload();
     status.textContent = s.text;
     if (progress) {
       const run = Number(progress.dataset.run);
@@ -21,7 +24,7 @@ async function poll() {
       // the file browser keeps its selection
       if (!typing && !document.getElementById("browser")) return location.reload();
     }
-    running = s.running;
+    running = s.running || s.backup;
   } catch {
     status.textContent = "Server not reachable";
   }

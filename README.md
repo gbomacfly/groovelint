@@ -25,18 +25,19 @@ code with it.
 **Docker Compose** (amd64 and arm64):
 
 ```sh
-mkdir -p groovelint/config && cd groovelint
+mkdir -p groovelint/config groovelint/backup && cd groovelint
 curl -fsSLO https://raw.githubusercontent.com/gbomacfly/groovelint/main/compose.yaml
 vim compose.yaml          # set your music folder
 docker compose up -d
 ```
 
 Then open `http://<host>:3230`. The user in `compose.yaml` (1000:1000) must be able to
-write to `config` and to read the music, which is mounted read-only.
+write to `config` and `backup` and to read the music, which is mounted read-only.
 To let groovelint change files, see [Changing files](#changing-files).
 
 > [!IMPORTANT]
-> There is no login. Only use it in your own network or behind a reverse proxy with one.
+> Without a password, everybody in your network can use groovelint. Set one under
+> *Settings → Login*.
 
 **Binaries** for Linux and macOS: [Releases](https://github.com/gbomacfly/groovelint/releases).
 From source: `cargo install --git https://github.com/gbomacfly/groovelint groovelint`.
@@ -102,6 +103,35 @@ edit their tags on the right, undo with one click.
 the cover file and the tags. Old covers stay in the database for undoing, so it grows with
 every changed cover.
 
+## Backup
+
+If a folder is mounted as `/backup`, as in `compose.yaml`, groovelint saves the database with
+the whole undo history, old covers, exceptions and settings every night. It keeps the last 7
+days, 4 weeks and 6 months. Time, number and targets are under *Settings → Backup*.
+
+**External targets** such as SFTP, S3, WebDAV, SMB or Google Drive work with
+[rclone](https://rclone.org), which is only in the image `ghcr.io/gbomacfly/groovelint:latest-rclone`.
+SFTP and S3 can be set up in the web UI, everything else once with
+`docker exec -it groovelint rclone config`. Servers that only know SCP mostly offer SFTP as well.
+
+```sh
+docker exec groovelint /groovelint backup      # now, for example from your own cron job
+docker compose stop                            # to restore, stop it first
+docker compose run --rm groovelint restore /backup/groovelint-20261223T023000Z.tar.gz
+docker compose up -d
+```
+
+Restoring keeps the present files under another name. With rclone, a file can also be fetched
+directly: `restore target:folder/file`. The backup contains neither your music nor passwords
+nor the access data of external targets (`rclone.conf`).
+
+## Login
+
+Optional, one password, under *Settings → Login*. It can also come from outside: set
+`GROOVELINT_PASSWORD_FILE` or `GROOVELINT_PASSWORD`. Scripts use it like this:
+`curl -u x:PASSWORD http://<host>:3230/api/report`. If you forget it, delete `login.json` next
+to the database and restart.
+
 ## Configuration
 
 `groovelint.toml` next to the database (in the container: `/config`). Everything can also
@@ -118,6 +148,15 @@ genres = []                       # allowed genres, empty = all
 
 writable = []                     # music folders in which files may be changed
 
+[backup]
+every = "day"                     # or "week" (on Sundays), "never"
+time = "03:30"                    # in the time zone TZ
+keep_days = 7
+keep_weeks = 4
+keep_months = 6
+remotes = []                      # targets of rclone, e.g. ["nas:backup/groovelint"]
+# folder = "/backup"              # instead of GROOVELINT_BACKUP
+
 [genre_map]                       # merged genres, filled by the web UI
 "Hip-Hop" = "Hip Hop"
 
@@ -132,7 +171,7 @@ rule = "cover-missing"
 ## Security
 
 [SECURITY.md](SECURITY.md) says how to report problems and what to know when running it.
-There is no login yet, so do not expose groovelint to the internet.
+Set a password before others can reach groovelint, and do not expose it directly to the internet.
 
 ## Development
 

@@ -38,11 +38,13 @@
       },
       {
         "title": "Backup of the database",
-        "body": "Schedule and rotation, also to an external target. Contains the undo history with old covers, exceptions and configuration. With restore."
+        "body": "Schedule and rotation, also to an external target. Contains the undo history with old covers, exceptions and configuration. With restore.",
+        "done": true
       },
       {
         "title": "Optional login",
-        "body": "groovelint changes files, so access should be protectable."
+        "body": "groovelint changes files, so access should be protectable.",
+        "done": true
       },
       {
         "title": "Synchronise ID3v1 and ID3v2",

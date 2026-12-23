@@ -25,6 +25,7 @@ pub struct Config {
     pub genre_map: BTreeMap<String, String>,
     /// Music folders in which files may be changed.
     pub writable: Vec<String>,
+    pub backup: Backup,
     pub ignore: Vec<Ignore>,
 }
 
@@ -39,9 +40,86 @@ impl Default for Config {
             genres: Vec::new(),
             genre_map: BTreeMap::new(),
             writable: Vec::new(),
+            backup: Backup::default(),
             ignore: Vec::new(),
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Every {
+    Never,
+    #[default]
+    Day,
+    /// On Sundays.
+    Week,
+}
+
+/// Backups of the database. Without a folder and remotes, there are none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Backup {
+    pub every: Every,
+    /// "03:30", in the time zone of the environment variable TZ.
+    pub time: String,
+    /// How many backups to keep: the last of each of so many days, weeks, months.
+    pub keep_days: u32,
+    pub keep_weeks: u32,
+    pub keep_months: u32,
+    /// Instead of the folder from the environment.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// Targets for rclone, such as "nas:backup/groovelint".
+    pub remotes: Vec<String>,
+}
+
+impl Default for Backup {
+    fn default() -> Self {
+        Self {
+            every: Every::Day,
+            time: "03:30".to_owned(),
+            keep_days: 7,
+            keep_weeks: 4,
+            keep_months: 6,
+            folder: None,
+            remotes: Vec::new(),
+        }
+    }
+}
+
+impl Backup {
+    /// Hour and minute.
+    pub fn at(&self) -> Option<(i8, i8)> {
+        let (h, m) = self.time.split_once(':')?;
+        let (h, m) = (h.parse().ok()?, m.parse().ok()?);
+        ((0..24).contains(&h) && (0..60).contains(&m)).then_some((h, m))
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        if self.at().is_none() {
+            return Err(format!("backup time {:?} is not like \"03:30\"", self.time));
+        }
+        if self.folder.as_deref().is_some_and(|f| !f.starts_with('/')) {
+            return Err("the backup folder needs a full path".to_owned());
+        }
+        self.remotes
+            .iter()
+            .try_for_each(|r| remote_name(r).map(drop))
+    }
+}
+
+/// The name before the colon. Everything else could be an option or a local path.
+pub fn remote_name(remote: &str) -> Result<&str, String> {
+    let name = remote.split_once(':').map(|(name, _)| name);
+    let good = |n: &&str| {
+        n.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && n.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c))
+    };
+    name.filter(good)
+        .filter(|_| !remote.chars().any(char::is_control))
+        .ok_or_else(|| format!("backup target {remote:?} is not like \"name:folder\""))
 }
 
 /// An exception. All given conditions must match; at least a folder or an artist
@@ -129,6 +207,7 @@ impl Config {
         if self.writable.iter().any(|w| !w.starts_with('/')) {
             return Err("writable needs the full paths of music folders".to_owned());
         }
+        self.backup.validate()?;
         for i in &self.ignore {
             if i.folder.is_none() && i.artist.is_none() {
                 return Err("an [[ignore]] entry needs a folder or an artist".to_owned());

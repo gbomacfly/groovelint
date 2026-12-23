@@ -3,6 +3,20 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.7] - 2026-12-23
+
+### Added
+- Backup of the database with the whole undo history, old covers, exceptions and settings:
+  every night, checked after writing, with rotation by days, weeks and months. In the
+  container it starts as soon as a folder is mounted as `/backup`.
+- External targets with rclone: SFTP and S3 from the web UI, everything else rclone can do.
+  Needs the new image with `-rclone` at the end of the tag.
+- Commands `groovelint backup` and `groovelint restore`.
+- Optional login with a password, set in the web UI or from outside.
+
+### Changed
+- `compose.yaml` mounts `./backup` and sets the time zone.
+
 ## [0.3.6] - 2026-12-23
 
 ### Added
