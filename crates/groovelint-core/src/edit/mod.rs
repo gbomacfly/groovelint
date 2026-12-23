@@ -7,18 +7,22 @@
 //!    the same, otherwise the new file is thrown away.
 //! 3. Files that cannot be handled safely are refused with a reason.
 
+mod field;
 mod id3v2;
 mod tail;
 
+pub use field::{Field, Fields};
+
+use crate::{read_track, Track};
 use id3v2::Id3v2;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, TaggedFileExt};
 use lofty::flac::FlacFile;
-use lofty::mp4::{AtomIdent, Mp4File};
+use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst, Mp4File};
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OpusFile, VorbisFile};
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey};
+use lofty::tag::Accessor;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
@@ -27,27 +31,30 @@ use tail::Tail;
 
 type Result<T> = std::result::Result<T, String>;
 
+const MORE: &str = "the check failed: more than the wanted fields would change";
 const TEMP_PREFIX: &str = ".groovelint-";
 
 fn context<T, E: std::fmt::Display>(what: &str, r: std::result::Result<T, E>) -> Result<T> {
     r.map_err(|e| format!("{what}: {e}"))
 }
 
-/// All genres of a file.
-pub fn genres(path: &Path) -> Result<Vec<String>> {
-    let read = || -> Result<Vec<String>> {
+/// The present values of these fields.
+pub fn read(path: &Path, fields: impl Iterator<Item = Field>) -> Result<Fields> {
+    let read = || -> Result<Fields> {
         let file = context("reading tags", Probe::open(path))?;
         let file = context("reading tags", file.guess_file_type())?;
         let file = context("reading tags", file.read())?;
         let tag = file.primary_tag().or_else(|| file.first_tag());
-        Ok(tag.map_or_else(Vec::new, |t| {
-            let genres = t.get_strings(ItemKey::Genre);
-            genres
-                .filter(|g| !g.is_empty())
+        let values = |f: Field| {
+            let values = tag.into_iter().flat_map(|t| t.get_strings(f.key()));
+            values
+                .filter(|v| !v.is_empty())
                 .map(str::to_owned)
                 .collect()
-        }))
+        };
+        Ok(fields.map(|f| (f, values(f))).collect())
     };
+    let read = std::panic::AssertUnwindSafe(read);
     std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
 }
 
@@ -89,8 +96,9 @@ pub fn temp_file(path: &Path, change: i64) -> PathBuf {
     path.with_file_name(format!("{TEMP_PREFIX}{change}.tmp"))
 }
 
-/// Replaces all genres of a file. `change` only serves to name the temporary file.
-pub fn set_genres(path: &Path, change: i64, genres: &[String]) -> Result<()> {
+/// Sets these fields and nothing else. `change` only serves to name the temporary
+/// file.
+pub fn write(path: &Path, change: i64, fields: &Fields) -> Result<()> {
     let format = format(path).ok_or("this file type cannot be changed yet")?;
     let before = context("reading the file", fs::symlink_metadata(path))?;
     if !before.is_file() {
@@ -100,7 +108,7 @@ pub fn set_genres(path: &Path, change: i64, genres: &[String]) -> Result<()> {
         return Err("the file has hard links, for example a running torrent".to_owned());
     }
     let temp = temp_file(path, change);
-    let result = std::panic::catch_unwind(|| build(path, &temp, format, genres))
+    let result = std::panic::catch_unwind(|| build(path, &temp, format, fields))
         .unwrap_or_else(|_| Err("the tag parser crashed on this file".to_owned()))
         .and_then(|()| {
             let after = context("reading the file", fs::symlink_metadata(path))?;
@@ -127,7 +135,8 @@ pub fn set_genres(path: &Path, change: i64, genres: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn build(path: &Path, temp: &Path, format: Format, genres: &[String]) -> Result<()> {
+fn build(path: &Path, temp: &Path, format: Format, fields: &Fields) -> Result<()> {
+    let track = read_track(path)?;
     let mut old = context("reading the file", File::open(path))?;
     let mut new = context(
         "creating the new file",
@@ -139,19 +148,26 @@ fn build(path: &Path, temp: &Path, format: Format, genres: &[String]) -> Result<
             .open(temp),
     )?;
     match format {
-        Format::Mp3 => mp3(&mut old, &mut new, genres)?,
+        Format::Mp3 => mp3(&mut old, &mut new, &track, fields)?,
         _ => {
             context("copying the file", io::copy(&mut old, &mut new))?;
-            let before = snapshot(&mut old, format)?;
-            change(&mut new, format, genres)?;
-            if snapshot(&mut new, format)? != before {
-                return Err("the check failed: more than the genre would change".to_owned());
+            let before = snapshot(&mut old, format, fields)?;
+            change(&mut new, format, fields)?;
+            if snapshot(&mut new, format, fields)? != before {
+                return Err(MORE.to_owned());
             }
         }
     }
-    // the same view as everywhere else in the program; the type comes from the content
-    if self::genres(temp)? != genres {
-        return Err("the check failed: the new genre is not read back correctly".to_owned());
+    if read(temp, fields.keys().copied())? != *fields {
+        return Err("the check failed: the new values are not read back correctly".to_owned());
+    }
+    // the same view as everywhere else in the program
+    let mut expected = track;
+    for (field, values) in fields {
+        field.set(&mut expected, values);
+    }
+    if read_track(temp)? != expected {
+        return Err(MORE.to_owned());
     }
     copy_attributes(path, &old, &new)?;
     context("writing to disk", new.sync_all())
@@ -231,21 +247,39 @@ fn read_mp3(file: &mut File) -> Result<Mp3> {
     })
 }
 
-fn mp3(old: &mut File, new: &mut File, genres: &[String]) -> Result<()> {
+fn mp3(old: &mut File, new: &mut File, track: &Track, fields: &Fields) -> Result<()> {
     let Mp3 {
-        head,
-        mut tail,
+        head: old_head,
+        tail: old_tail,
         audio,
     } = read_mp3(old)?;
-    // a new ID3v2 tag with nothing but the genre would hide the old title and artist
-    let mut head = head.ok_or("the file has no ID3v2 tag, which cannot be created yet")?;
-    let before = (head.clone(), tail.clone());
-    head.set_text(*b"TCON", genres);
-    let number = genres.first().and_then(|g| {
-        let list = lofty::id3::v1::GENRES;
-        list.iter().position(|k| k.eq_ignore_ascii_case(g))
-    });
-    tail.set_genre(genres, number.map(|n| n as u8));
+    let ids: Vec<_> = fields.keys().map(|f| f.id3v2()).collect();
+    let mut head = match &old_head {
+        Some(h) => h.clone(),
+        // a new tag hides the old ones, so it has to take over what they contain
+        None if old_tail.has_ape() => {
+            return Err("the file only has an APE tag, which cannot be changed yet".to_owned())
+        }
+        None => from_id3v1(track, &old_tail),
+    };
+    let mut tail = old_tail.clone();
+    for (field, values) in fields {
+        let id = field.id3v2();
+        let mut values = values.clone();
+        if *field == Field::TrackNumber {
+            // "4/12": the total stays
+            let text = head.text(id).unwrap_or_default();
+            if let (Some(n), Some((_, total))) = (values.first_mut(), text.split_once('/')) {
+                *n = format!("{n}/{total}");
+            }
+        }
+        head.set_text(id, &values);
+        let old_values: Vec<String> = match field.of(track) {
+            Some(v) => v.split('\0').map(str::to_owned).collect(),
+            None => Vec::new(),
+        };
+        tail.set(*field, &old_values, &fields[field]);
+    }
 
     context("writing", new.write_all(&head.to_bytes()?))?;
     context("reading the file", old.seek(SeekFrom::Start(audio.0)))?;
@@ -256,87 +290,131 @@ fn mp3(old: &mut File, new: &mut File, genres: &[String]) -> Result<()> {
     context("writing", new.write_all(&tail.to_bytes()))?;
 
     let check = read_mp3(new)?;
-    let same = check
-        .head
-        .is_some_and(|h| h.without(*b"TCON") == before.0.without(*b"TCON"))
-        && check.tail.without_genre() == before.1.without_genre()
+    let frames = |h: &Option<Id3v2>| -> Vec<id3v2::Frame> {
+        let h = h.iter().flat_map(|h| h.without(&ids));
+        h.cloned().collect()
+    };
+    let same = (old_head.is_none() || frames(&check.head) == frames(&old_head))
+        && check.tail.without(fields) == old_tail.without(fields)
         && copied == audio.1
         && check.audio.1 == audio.1;
     if !same {
-        return Err("the check failed: more than the genre would change".to_owned());
+        return Err(MORE.to_owned());
     }
     Ok(())
 }
 
-fn change(file: &mut File, format: Format, genres: &[String]) -> Result<()> {
+fn from_id3v1(track: &Track, tail: &Tail) -> Id3v2 {
+    let mut head = Id3v2::new();
+    if !tail.has_id3v1() {
+        return head;
+    }
+    for field in Field::ALL {
+        if let Some(v) = field.of(track) {
+            head.set_text(field.id3v2(), &[v.to_owned()]);
+        }
+    }
+    if let Some(date) = &track.date {
+        head.set_text(*b"TYER", std::slice::from_ref(date));
+    }
+    if let Some(comment) = tail.comment() {
+        head.add_comment(&comment);
+    }
+    head
+}
+
+fn change(file: &mut File, format: Format, fields: &Fields) -> Result<()> {
     let options = WriteOptions::default();
     let set = |c: &mut VorbisComments| {
-        // field names ignore case, but `remove` does not
-        let keys = c.items().map(|(k, _)| k.to_owned());
-        let old: Vec<String> = keys.filter(|k| k.eq_ignore_ascii_case("genre")).collect();
-        for key in old {
-            c.remove(&key).for_each(drop);
-        }
-        for g in genres {
-            c.push("GENRE".to_owned(), g.clone());
+        for (field, values) in fields {
+            // names ignore case, but `remove` does not
+            let keys = c.items().map(|(k, _)| k.to_owned());
+            let old: Vec<String> = keys.filter(|k| is_comment(*field, k)).collect();
+            for key in old {
+                c.remove(&key).for_each(drop);
+            }
+            for v in values {
+                c.push(field.vorbis()[0].to_owned(), v.clone());
+            }
         }
     };
-    let none = "the file has no tags, which cannot be created yet";
-    // a macro, because the types share no trait for their comments
-    macro_rules! edit {
-        ($type:ty, $tag:ident, $change:expr) => {{
-            context("reading tags", file.rewind())?;
-            let mut f = context(
-                "reading tags",
-                <$type>::read_from(file, ParseOptions::new()),
-            )?;
-            $change(f.$tag());
-            context("reading tags", file.rewind())?;
-            context("writing tags", f.save_to(file, options))?;
-        }};
-    }
+    context("reading tags", file.rewind())?;
+    let parse = ParseOptions::new();
     match format {
         Format::Mp3 => unreachable!("has its own editor"),
         Format::Flac => {
-            context("reading tags", file.rewind())?;
-            let mut f = context(
-                "reading tags",
-                FlacFile::read_from(file, ParseOptions::new()),
-            )?;
+            let mut f = context("reading tags", FlacFile::read_from(file, parse))?;
             if f.id3v2().is_some() {
                 return Err("FLAC files with an ID3 tag cannot be changed yet".to_owned());
             }
-            set(f.vorbis_comments_mut().ok_or(none)?);
+            if f.vorbis_comments().is_none() {
+                f.set_vorbis_comments(VorbisComments::default());
+            }
+            f.vorbis_comments_mut().map(set);
             context("reading tags", file.rewind())?;
-            context("writing tags", f.save_to(file, options))?;
+            context("writing tags", f.save_to(file, options))
         }
-        Format::Opus => edit!(OpusFile, vorbis_comments_mut, set),
-        Format::Vorbis => edit!(VorbisFile, vorbis_comments_mut, set),
+        Format::Opus => {
+            let mut f = context("reading tags", OpusFile::read_from(file, parse))?;
+            set(f.vorbis_comments_mut());
+            context("reading tags", file.rewind())?;
+            context("writing tags", f.save_to(file, options))
+        }
+        Format::Vorbis => {
+            let mut f = context("reading tags", VorbisFile::read_from(file, parse))?;
+            set(f.vorbis_comments_mut());
+            context("reading tags", file.rewind())?;
+            context("writing tags", f.save_to(file, options))
+        }
         Format::Mp4 => {
-            context("reading tags", file.rewind())?;
-            let mut f = context(
-                "reading tags",
-                Mp4File::read_from(file, ParseOptions::new()),
-            )?;
-            let ilst = f.ilst_mut().ok_or(none)?;
-            if genres.len() > 1 {
-                return Err("several genres in M4A files are not supported".to_owned());
+            let mut f = context("reading tags", Mp4File::read_from(file, parse))?;
+            if f.ilst().is_none() {
+                f.set_ilst(Ilst::default());
             }
-            match genres.first() {
-                Some(g) => ilst.set_genre(g.clone()),
-                None => ilst.remove_genre(),
+            if let Some(ilst) = f.ilst_mut() {
+                set_mp4(ilst, fields)?;
             }
             context("reading tags", file.rewind())?;
-            context("writing tags", f.save_to(file, options))?;
+            context("writing tags", f.save_to(file, options))
+        }
+    }
+}
+
+fn is_comment(field: Field, key: &str) -> bool {
+    field.vorbis().iter().any(|k| k.eq_ignore_ascii_case(key))
+}
+
+fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
+    for (field, values) in fields {
+        if values.len() > 1 {
+            return Err("several values per field in M4A files are not supported".to_owned());
+        }
+        let total = ilst.track_total();
+        for id in field.mp4() {
+            ilst.remove(&AtomIdent::Fourcc(**id)).for_each(drop);
+        }
+        if *field == Field::TrackNumber {
+            // number and total share one entry
+            if let Some(v) = values.first() {
+                ilst.set_track(context("the track number", v.parse())?);
+            }
+            if let Some(t) = total {
+                ilst.set_track_total(t);
+            }
+        } else if let Some(v) = values.first() {
+            let ident = AtomIdent::Fourcc(*field.mp4()[0]);
+            ilst.insert(Atom::new(ident, AtomData::UTF8(v.clone())));
         }
     }
     Ok(())
 }
 
 /// Everything in the file that must not change, as comparable pieces.
-fn snapshot(file: &mut File, format: Format) -> Result<Vec<Vec<u8>>> {
+fn snapshot(file: &mut File, format: Format, fields: &Fields) -> Result<Vec<Vec<u8>>> {
     let comments = |c: &VorbisComments| -> Vec<Vec<u8>> {
-        let items = c.items().filter(|(k, _)| !k.eq_ignore_ascii_case("genre"));
+        let items = c
+            .items()
+            .filter(|(k, _)| !fields.keys().any(|f| is_comment(*f, k)));
         let mut out: Vec<_> = items
             .map(|(k, v)| format!("{k}={v}").into_bytes())
             .collect();
@@ -384,10 +462,14 @@ fn snapshot(file: &mut File, format: Format) -> Result<Vec<Vec<u8>>> {
         }
         Format::Mp4 => {
             let f = context("reading tags", Mp4File::read_from(file, options))?;
-            let genre = [AtomIdent::Fourcc(*b"\xa9gen"), AtomIdent::Fourcc(*b"gnre")];
+            let changed: Vec<_> = fields.keys().flat_map(|f| f.mp4()).collect();
+            let wanted = |a: &&Atom<'_>| match a.ident() {
+                AtomIdent::Fourcc(id) => !changed.contains(&&id),
+                AtomIdent::Freeform { .. } => true,
+            };
             let atoms = f.ilst().into_iter().flatten();
             let mut out: Vec<_> = atoms
-                .filter(|a| !genre.contains(a.ident()))
+                .filter(wanted)
                 .map(|a| format!("{a:?}").into_bytes())
                 .collect();
             out.push(format!("{:?}", f.properties().duration()).into());

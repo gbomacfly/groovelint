@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 23.12.2026. v0.3.0: Schreib-Fundament und Genres fertig. Als Nächstes Cover, Tags von Hand und Tags aus dem Dateinamen (v0.3.x). Offen aus M0: der Vergleich mit bliss
+Stand: 23.12.2026. v0.3.1: Genres und Tags aus Dateinamen fertig. Als Nächstes Cover, dann Tags von Hand (v0.3.x). Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -96,7 +96,7 @@ Cargo-Workspace: heute `groovelint-core`, `groovelint` (CLI) und `testlib`. Weit
 ### M3: Bearbeiten (v0.3)
 Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 
-**Fertig in v0.3.0:** Fundament und „Genres zusammenführen“. MP3 läuft über einen eigenen Editor, der nur das gewünschte Feld austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. Noch offen: WAV/AIFF, MP3 ohne ID3v2-Tag, Genre für Dateien ohne Genre.
+**Fertig:** Fundament und „Genres zusammenführen“ (v0.3.0), Tags aus dem Dateinamen, neue Tags für MP3s ohne Tag, Genre für Dateien ohne Genre, Begrenzung auf einen Ordner (v0.3.1). MP3 läuft über einen eigenen Editor, der nur die gewünschten Felder austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. **Noch offen:** Cover, Tags von Hand, Ein-Klick-Korrekturen, WAV/AIFF
 
 **Fundament**
 - Schreiben ist aus, bis es pro Bibliothek eingeschaltet wird; der Musikordner muss dafür ohne `:ro` eingebunden sein

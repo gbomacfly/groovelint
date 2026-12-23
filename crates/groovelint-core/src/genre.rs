@@ -1,6 +1,7 @@
 //! Merging genres.
 
 use crate::db::File;
+use crate::edit::Field;
 use crate::journal::Plan;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -15,11 +16,15 @@ pub fn split(genre: Option<&str>) -> impl Iterator<Item = &str> {
         .filter(|g| !g.is_empty())
 }
 
-/// Number of tracks per genre.
+/// Number of tracks per genre; the empty name counts tracks without one.
 pub fn count(files: &[File], counts: &mut BTreeMap<String, usize>) {
     for f in files {
         let genre = f.track.as_ref().ok().and_then(|t| t.genre.as_deref());
-        for g in split(genre).collect::<BTreeSet<_>>() {
+        let mut names: BTreeSet<&str> = split(genre).collect();
+        if names.is_empty() && f.track.is_ok() {
+            names.insert("");
+        }
+        for g in names {
             match counts.get_mut(g) {
                 Some(n) => *n += 1,
                 None => {
@@ -37,6 +42,10 @@ pub fn merge(
     map: &BTreeMap<String, String>,
     keep_others: bool,
 ) -> Option<Vec<String>> {
+    // the empty name stands for tracks without a genre
+    if genres.is_empty() {
+        return map.get("").map(|target| vec![target.clone()]);
+    }
     if !genres.iter().any(|g| map.contains_key(g)) {
         return None;
     }
@@ -57,19 +66,20 @@ pub fn merge(
 pub fn plan(
     library: &Path,
     files: &[File],
+    folder: &Path,
     map: &BTreeMap<String, String>,
     keep_others: bool,
 ) -> Vec<Plan> {
     let mut out = Vec::new();
-    for f in files {
+    for f in files.iter().filter(|f| f.path.starts_with(folder)) {
         let Ok(track) = &f.track else { continue };
         let before: Vec<String> = split(track.genre.as_deref()).map(str::to_owned).collect();
         if let Some(after) = merge(&before, map, keep_others) {
             out.push(Plan {
                 library: library.to_path_buf(),
                 path: f.path.clone(),
-                before,
-                after,
+                before: [(Field::Genre, before)].into(),
+                after: [(Field::Genre, after)].into(),
             });
         }
     }
@@ -79,6 +89,8 @@ pub fn plan(
 /// Adds a merge to the remembered ones. Chains are resolved: if A became B and B
 /// now becomes C, then A becomes C as well.
 pub fn remember(known: &mut BTreeMap<String, String>, sources: &[String], target: &str) {
+    // "no genre" is a gap that was filled, not a rule
+    let sources: Vec<String> = sources.iter().filter(|s| !s.is_empty()).cloned().collect();
     known.remove(target);
     for old in known.values_mut() {
         if sources.contains(old) {
@@ -121,6 +133,10 @@ mod tests {
         assert_eq!(merge(&["Pop", "Rap"], false), Some(list(&["Hip Hop"])));
         assert_eq!(merge(&["Hip Hop"], false), None);
         assert_eq!(merge(&["Pop"], false), None);
+        assert_eq!(merge(&[], true), None);
+        let fill = map(&[("", "Techno")]);
+        assert_eq!(super::merge(&[], &fill, true), Some(list(&["Techno"])));
+        assert_eq!(super::merge(&list(&["Pop"]), &fill, true), None);
     }
 
     #[test]

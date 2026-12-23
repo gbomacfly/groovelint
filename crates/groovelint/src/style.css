@@ -98,6 +98,10 @@ main .notice { margin: 1rem 0; }
 .genres .similar { margin: .2rem 0; border-radius: 6px; background: var(--warn-bg); }
 .actions { margin-bottom: 1rem; }
 tr.off { opacity: .5; }
+td.change { overflow-wrap: anywhere; }
+td.change del { color: var(--muted); }
+input.wide { display: block; width: 100%; margin-top: .3rem; }
+fieldset input[type=text] { display: block; margin-top: .3rem; }
 td button { white-space: nowrap; }
 
 @media (max-width: 45rem) {

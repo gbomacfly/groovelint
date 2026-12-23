@@ -35,7 +35,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 // paths are blobs: file names on Unix need not be valid UTF-8
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS library (
@@ -131,6 +131,10 @@ impl Db {
                 tx.execute_batch("DROP TABLE file; DROP TABLE cover;")?;
                 tx.execute_batch(SCHEMA)?;
                 tx.execute_batch(crate::journal::SCHEMA)?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            3 => {
+                crate::journal::migrate_genres(&tx)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             SCHEMA_VERSION => {}

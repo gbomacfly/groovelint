@@ -6,6 +6,7 @@ pub mod check;
 pub mod config;
 pub mod db;
 pub mod edit;
+pub mod filename;
 pub mod genre;
 pub mod journal;
 pub mod scan;

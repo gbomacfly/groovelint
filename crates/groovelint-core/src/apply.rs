@@ -1,7 +1,7 @@
 //! Carries out planned changes and takes them back.
 
 use crate::db::{Db, Error, Library, Result};
-use crate::edit;
+use crate::edit::{self, Fields};
 use crate::journal::{Change, Status};
 use crate::read_track;
 use crate::walk::{Entry, Stamp};
@@ -103,7 +103,7 @@ fn one(db: &mut Db, library: &Library, c: &Change, direction: Direction) -> Resu
         ),
     };
     let path = library.path.join(&c.plan.path);
-    let current = match edit::genres(&path) {
+    let current = match edit::read(&path, to.keys().copied()) {
         Ok(g) => g,
         Err(e) => {
             refuse(db, c, direction, &e)?;
@@ -114,14 +114,14 @@ fn one(db: &mut Db, library: &Library, c: &Change, direction: Direction) -> Resu
         // never overwrite what somebody has changed in the meantime
         if current != *from {
             let message = format!(
-                "the genre is {:?} by now, so nothing was changed",
-                current.join(", ")
+                "the file has other values by now ({}), so nothing was changed",
+                describe(&current)
             );
             refuse(db, c, direction, &message)?;
             return Ok(false);
         }
         db.set_status(c.id, during, None)?;
-        if let Err(e) = edit::set_genres(&path, c.id, to) {
+        if let Err(e) = edit::write(&path, c.id, to) {
             refuse(db, c, direction, &e)?;
             return Ok(false);
         }
@@ -138,6 +138,13 @@ fn one(db: &mut Db, library: &Library, c: &Change, direction: Direction) -> Resu
     Ok(true)
 }
 
+fn describe(fields: &Fields) -> String {
+    let parts = fields
+        .iter()
+        .map(|(f, v)| format!("{}: {:?}", f.name(), v.join(", ")));
+    parts.collect::<Vec<_>>().join(", ")
+}
+
 /// Cleans up after a crash: a file is either still the old one or already the new
 /// one, because it is replaced in a single step.
 pub fn recover(db: &Db) -> Result<usize> {
@@ -145,7 +152,8 @@ pub fn recover(db: &Db) -> Result<usize> {
     for c in &changes {
         let path = c.plan.library.join(&c.plan.path);
         let _ = std::fs::remove_file(edit::temp_file(&path, c.id));
-        let status = match (edit::genres(&path), c.status) {
+        let current = edit::read(&path, c.plan.after.keys().copied());
+        let status = match (current, c.status) {
             (Ok(g), _) if g == c.plan.after => Status::Done,
             (Ok(_), Status::Undoing) => Status::Undone,
             // unreadable, perhaps not mounted: a second try will notice the real state

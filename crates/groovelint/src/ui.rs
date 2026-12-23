@@ -6,6 +6,8 @@ use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
 use groovelint_core::config::Ignore;
 use groovelint_core::db::Library;
+use groovelint_core::edit::Fields;
+use groovelint_core::filename::SUGGESTIONS;
 use groovelint_core::journal::{Change, Run, Status};
 use groovelint_core::text::visible;
 use maud::{html, Html, DOCTYPE};
@@ -93,6 +95,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
             nav {
                 a href="/" { "Problems" }
                 a href="/genres" { "Genres" }
+                a href="/filenames" { "File names" }
                 a href="/changes" { "Changes" }
                 a href="/settings" { "Settings" }
             }
@@ -315,6 +318,9 @@ pub fn folder(
                                     }
                                 }
                             }
+                            @if can_ignore && findings.iter().any(|f| f.rule == "tag-missing") {
+                                p { a href={ "/filenames?" (query(&[("folder", folder)])) } { "Fill in tags from the file names" } }
+                            }
                             @if can_ignore && !findings.is_empty() {
                                 div .actions {
                                     (ignore_button(&Ignore {
@@ -472,7 +478,8 @@ pub fn genres(app: &App, view: &View) -> Html {
     let c = &view.config;
     // different spellings end up next to each other
     let mut groups: BTreeMap<String, Vec<(&str, usize)>> = BTreeMap::new();
-    for (genre, n) in &view.report.genres {
+    let without = view.report.genres.get("").copied().unwrap_or(0);
+    for (genre, n) in view.report.genres.iter().filter(|(g, _)| !g.is_empty()) {
         groups.entry(key(genre)).or_default().push((genre, *n));
     }
     let returned: usize = (c.genre_map.keys())
@@ -483,7 +490,7 @@ pub fn genres(app: &App, view: &View) -> Html {
         html! {
             (header(app, view, "/genres"))
             main {
-                h1 { (view.report.genres.len()) " genres" }
+                h1 { (groups.values().map(Vec::len).sum::<usize>()) " genres" }
                 p .muted {
                     "Select the genres to merge and enter the one they should get. "
                     "You see a preview before anything changes."
@@ -500,7 +507,7 @@ pub fn genres(app: &App, view: &View) -> Html {
                             input type="text" name="target" list="known" autocomplete="off" required;
                         }
                         datalist #known {
-                            @for g in view.report.genres.keys() { option value=(g) {} }
+                            @for g in view.report.genres.keys().filter(|g| !g.is_empty()) { option value=(g) {} }
                         }
                         label { "If a track has other genres, too"
                             select name="others" {
@@ -508,6 +515,7 @@ pub fn genres(app: &App, view: &View) -> Html {
                                 option value="replace" { "remove them" }
                             }
                         }
+                        (folder_input(""))
                         label .check {
                             input type="checkbox" name="remember" checked;
                             span { "Remember for new files" }
@@ -515,6 +523,14 @@ pub fn genres(app: &App, view: &View) -> Html {
                         button .primary { "Preview" }
                     }
                     ul .genres {
+                        @if without > 0 {
+                            li {
+                                label .check {
+                                    input type="checkbox" name="genre" value="";
+                                    span { em { "No genre" } " " span .muted { (without) } }
+                                }
+                            }
+                        }
                         @for group in groups.values() {
                             li .similar[group.len() > 1] {
                                 @for (genre, n) in group {
@@ -540,6 +556,68 @@ pub fn genres(app: &App, view: &View) -> Html {
                             }
                         }
                     }
+                }
+            }
+        },
+    )
+}
+
+fn folder_input(value: &str) -> Html {
+    html! {
+        label { "Only in this folder"
+            input type="text" name="folder" value=(value) placeholder="everywhere" autocomplete="off";
+        }
+    }
+}
+
+pub fn filenames(app: &App, view: &View, folder: &str) -> Html {
+    page(
+        "File names",
+        html! {
+            (header(app, view, "/filenames"))
+            main .narrow {
+                h1 { "Tags from file names" }
+                p .muted {
+                    "Fills in what is missing, for example artist and title from “Avoure - Aura.mp3”. "
+                    "You see a preview before anything changes."
+                }
+                form method="post" action="/filenames" {
+                    fieldset {
+                        legend { "Pattern" }
+                        label .check {
+                            input type="radio" name="pattern" value="" checked;
+                            span {
+                                "Automatic" br;
+                                span .muted { "Recognises artist, title and track number for files without artist or title" }
+                            }
+                        }
+                        @for p in SUGGESTIONS {
+                            label .check {
+                                input type="radio" name="pattern" value=(p);
+                                code { (p) }
+                            }
+                        }
+                        label { "Your own pattern"
+                            input .wide type="text" name="custom" placeholder="<genre>/<artist>/<title> [<skip>]" autocomplete="off";
+                        }
+                        p .muted {
+                            "Fields: " code { "<artist> <title> <album> <album artist> <track> <genre>" }
+                            ", and " code { "<skip>" } " for text to leave out. Folders are separated by /."
+                        }
+                    }
+                    fieldset {
+                        legend { "Options" }
+                        (folder_input(folder))
+                        label .check {
+                            input type="checkbox" name="brackets";
+                            span { "Remove [text in square brackets] from the end of titles" }
+                        }
+                        label .check {
+                            input type="checkbox" name="overwrite";
+                            span { "Also replace tags that are already there" }
+                        }
+                    }
+                    button .primary { "Preview" }
                 }
             }
         },
@@ -664,13 +742,12 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
                 }
                 div .scroll {
                     table {
-                        thead { tr { th { "File" } th { "Before" } th { "After" } th { "State" } th {} } }
+                        thead { tr { th { "File" } th { "Change" } th { "State" } th {} } }
                         tbody {
                             @for c in changes {
                                 tr .affected[c.status == Status::Failed] .off[c.status == Status::Skipped] {
                                     td .file { (visible(&c.plan.path.to_string_lossy())) }
-                                    td { (values(&c.plan.before)) }
-                                    td { (values(&c.plan.after)) }
+                                    td .change { (difference(&c.plan.before, &c.plan.after)) }
                                     td {
                                         (c.status.name())
                                         @if let Some(m) = &c.message { ": " (visible(m)) }
@@ -701,6 +778,19 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
             }
         },
     )
+}
+
+fn difference(before: &Fields, after: &Fields) -> Html {
+    html! {
+        @for (field, new) in after {
+            @let old = before.get(field).map_or(&[][..], Vec::as_slice);
+            div {
+                span .muted { (field.name()) ": " }
+                @if !old.is_empty() { del { (values(old)) } " → " }
+                @if new.is_empty() { em { "empty" } } @else { (values(new)) }
+            }
+        }
+    }
 }
 
 fn values(genres: &[String]) -> Html {

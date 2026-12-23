@@ -3,6 +3,19 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.1] - 2026-12-23
+
+### Added
+- Tags from file names: artist, title, track number, album, album artist and genre, with
+  automatic recognition, ready-made patterns or your own such as
+  `<genre>/<artist>/<title> [<skip>]`. Fills gaps by default, with preview and undo.
+- MP3 files without a tag get one. If there is only an old ID3v1 tag, its contents are
+  taken over.
+- Genres: a genre for tracks without one, and merging limited to one folder.
+
+### Changed
+- Old APE and ID3v1 tags only change where they have the same value as the main tag.
+
 ## [0.3.0] - 2026-12-23
 
 The first version that can change files. This is off until you allow it in the settings.

@@ -11,8 +11,8 @@ preview. Self-hosted, written in Rust, built for speed. The idea comes from
 code with it.
 
 > [!NOTE]
-> **Read-only until you allow changes.** So far groovelint can merge genres, with preview
-> and undo. More editing follows, then sorting files (v0.4) and matching (v0.5). Plan:
+> **Read-only until you allow changes.** So far groovelint can merge genres and fill in
+> tags from file names, with preview and undo. More editing follows, then sorting files (v0.4) and matching (v0.5). Plan:
 > [Roadmap (German)](docs/ROADMAP.de.md).
 
 > [!WARNING]
@@ -86,10 +86,14 @@ Leave it off for folders whose tags another program manages, such as Lidarr.
   place in one step. If anything but the wanted field would change, the original stays.
 - In MP3 files, everything else stays the same byte for byte, including the data of
   Traktor and Serato.
-- Refused with a reason: files with hard links, WAV and AIFF, MP3 without an ID3v2 tag,
-  ID3v2.2, and files that were changed in the meantime.
+- Refused with a reason: files with hard links, MP3 with only an APE tag or with ID3v2.2,
+  and files that were changed in the meantime. WAV and AIFF are left out for now.
 
 It is still a young program: have a backup.
+
+**Genres** merges several genres into one and remembers it for new files. **File names**
+fills in missing tags from names such as `Avoure - Aura.mp3`; patterns can include folders:
+`<genre>/<artist>/<album>/<track> - <title>`. `<skip>` stands for text to leave out.
 
 ## Configuration
 

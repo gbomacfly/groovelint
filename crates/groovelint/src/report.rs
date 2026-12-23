@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 #[derive(Serialize)]
 pub struct Report {
     pub summary: Totals,
-    /// Tracks per genre.
+    /// Tracks per genre; the empty name counts tracks without one.
     pub genres: BTreeMap<String, usize>,
     pub albums: Vec<AlbumReport>,
 }

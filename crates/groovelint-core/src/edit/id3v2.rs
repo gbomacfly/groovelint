@@ -47,6 +47,54 @@ pub fn area(start: &[u8]) -> Result<Option<usize>, String> {
 }
 
 impl Id3v2 {
+    /// An empty v2.3 tag, the version every program can read.
+    pub fn new() -> Self {
+        Self {
+            header: [3, 0, 0],
+            syncsafe: false,
+            frames: Vec::new(),
+            area: 0,
+        }
+    }
+
+    /// Text of the first frame `id`.
+    pub fn text(&self, id: [u8; 4]) -> Option<String> {
+        let data = &self.frames.iter().find(|f| f.id == id)?.data;
+        let (encoding, text) = data.split_first()?;
+        let utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
+            let units = bytes.chunks_exact(2).map(|b| read([b[0], b[1]]));
+            String::from_utf16_lossy(&units.collect::<Vec<_>>())
+        };
+        Some(match encoding {
+            0 => text.iter().map(|b| char::from(*b)).collect(),
+            1 => match text {
+                [0xfe, 0xff, rest @ ..] => utf16(rest, u16::from_be_bytes),
+                [0xff, 0xfe, rest @ ..] => utf16(rest, u16::from_le_bytes),
+                _ => return None,
+            },
+            2 => utf16(text, u16::from_be_bytes),
+            _ => String::from_utf8_lossy(text).into_owned(),
+        })
+    }
+
+    /// Adds a comment without a description.
+    pub fn add_comment(&mut self, text: &str) {
+        let encoded = encode(text, self.header[0], None);
+        let mut data = vec![encoded[0]];
+        data.extend(b"eng");
+        // empty description, in the same encoding
+        data.extend(match encoded[0] {
+            1 => &[0xff, 0xfe, 0, 0][..],
+            _ => &[0][..],
+        });
+        data.extend(&encoded[1..]);
+        self.frames.push(Frame {
+            id: *b"COMM",
+            flags: [0, 0],
+            data,
+        });
+    }
+
     /// `tag` is the whole area.
     pub fn parse(tag: &[u8]) -> Result<Self, String> {
         let header = [tag[3], tag[4], tag[5]];
@@ -101,8 +149,11 @@ impl Id3v2 {
             .insert(place.unwrap_or(self.frames.len()), frame);
     }
 
-    /// Keeps the old size if the frames fit.
+    /// Keeps the old size if the frames fit. A tag without frames vanishes.
     pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        if self.frames.is_empty() {
+            return Ok(Vec::new());
+        }
         let too_large = || "the ID3v2 tag would become too large".to_owned();
         let mut body = Vec::with_capacity(self.area);
         for f in &self.frames {
@@ -130,8 +181,11 @@ impl Id3v2 {
         Ok(out)
     }
 
-    pub fn without(&self, id: [u8; 4]) -> Vec<&Frame> {
-        self.frames.iter().filter(|f| f.id != id).collect()
+    pub fn without(&self, ids: &[[u8; 4]]) -> Vec<&Frame> {
+        self.frames
+            .iter()
+            .filter(|f| !ids.contains(&f.id))
+            .collect()
     }
 }
 
@@ -165,7 +219,11 @@ fn frames(mut body: &[u8], syncsafe: bool) -> Option<Vec<Frame>> {
 
 fn encode(text: &str, version: u8, wanted: Option<u8>) -> Vec<u8> {
     match wanted {
-        Some(0) | None if text.is_ascii() => [&[0], text.as_bytes()].concat(),
+        None if text.is_ascii() => [&[0], text.as_bytes()].concat(),
+        Some(0) if text.chars().all(|c| u8::try_from(c).is_ok()) => {
+            let bytes = text.chars().filter_map(|c| u8::try_from(c).ok());
+            std::iter::once(0).chain(bytes).collect()
+        }
         Some(1) => utf16(text),
         _ if version >= 4 => [&[3], text.as_bytes()].concat(),
         // v2.3 knows no UTF-8
@@ -244,7 +302,7 @@ pub(crate) mod tests {
             tag.set_text(*b"TCON", &["Drum & Bass – Größe".into()]);
             let written = tag.to_bytes().unwrap();
             let new = Id3v2::parse(&written).unwrap();
-            assert_eq!(new.without(*b"TCON"), old.without(*b"TCON"));
+            assert_eq!(new.without(&[*b"TCON"]), old.without(&[*b"TCON"]));
             assert_eq!(new.frames[2].id, *b"TCON");
             assert_ne!(new.frames[2], old.frames[2]);
             // with enough padding the audio data stays where it is
@@ -264,6 +322,30 @@ pub(crate) mod tests {
         let again = Id3v2::parse(&bytes).unwrap();
         assert!(!again.syncsafe);
         assert!(again.to_bytes().unwrap() == bytes);
+    }
+
+    #[test]
+    fn every_encoding_survives_a_round_trip() {
+        let latin1 = b"\0M\xfcde".to_vec();
+        let frames: [&[u8]; 4] = [
+            &latin1,
+            b"\x01\xff\xfeM\0\xfc\0d\0e\0",
+            b"\x03M\xc3\xbcde",
+            b"\0Mude",
+        ];
+        for data in frames {
+            let mut tag = Id3v2::new();
+            tag.header[0] = 4;
+            tag.frames.push(Frame {
+                id: *b"TPE1",
+                flags: [0, 0],
+                data: data.to_vec(),
+            });
+            let old = tag.text(*b"TPE1").unwrap();
+            tag.set_text(*b"TPE1", &["Other".into()]);
+            tag.set_text(*b"TPE1", &[old]);
+            assert_eq!(tag.frames[0].data, data);
+        }
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use groovelint_core::edit::{self, Field, Fields};
 use groovelint_testlib::generate::{generate, Options};
 use std::collections::BTreeMap;
 use std::fs;
@@ -166,6 +167,11 @@ fn assert_only_genre_differs(old: &Path, new: &Path) {
         after.genre = None;
         assert_eq!(before, after, "{path:?}");
     }
+}
+
+fn set_genre(path: &Path, genre: &str) {
+    let fields = [(Field::Genre, vec![genre.to_owned()])].into();
+    edit::write(path, 0, &fields).unwrap();
 }
 
 fn leftovers(root: &Path) -> usize {
@@ -364,13 +370,14 @@ fn merging_genres_and_undoing() {
         .unwrap()
         .0;
     let foreign = s.music().join(&changed);
-    groovelint_core::edit::set_genres(&foreign, 0, &["Mine".into()]).unwrap();
+    set_genre(&foreign, "Mine");
     s.post(&url, "action=undo");
     s.wait_until_idle();
-    assert_eq!(groovelint_core::edit::genres(&foreign).unwrap(), ["Mine"]);
+    let genre = groovelint_core::read_track(&foreign).unwrap().genre;
+    assert_eq!(genre.as_deref(), Some("Mine"));
     assert!(!remembered());
     assert!(s.get(&url).body.contains("nothing was changed"));
-    groovelint_core::edit::set_genres(&foreign, 0, &["Jazz".into()]).unwrap();
+    set_genre(&foreign, "Jazz");
     assert_eq!(tags(&copy), tags(&s.music()));
 }
 
@@ -394,7 +401,7 @@ fn remembered_genres_come_back_as_findings() {
                 .is_ok_and(|t| t.genre.as_deref() == Some("Dance Pop"))
         })
         .unwrap();
-    groovelint_core::edit::set_genres(&s.music().join(path), 0, &["Pop".into()]).unwrap();
+    set_genre(&s.music().join(path), "Pop");
     s.post("/scan", "");
     s.wait_until_idle();
     assert_eq!(s.report()["summary"]["by_rule"]["genre-merged"], 1);
@@ -441,4 +448,121 @@ fn survives_being_killed() {
     let mp3 = |p: &Path| p.extension().is_some_and(|e| e == "mp3");
     let different = old.iter().filter(|(p, c)| mp3(p) && new[*p] != **c);
     assert_eq!(different.count(), 0);
+}
+
+#[test]
+fn tags_from_file_names() {
+    let s = Server::start(200);
+    s.allow_changes();
+    let folder = s.music().join("Techno/2021 [neu]");
+    fs::create_dir_all(&folder).unwrap();
+    let audio = contents(&s.music());
+    let mp3 = audio
+        .iter()
+        .find(|(p, c)| p.extension().is_some_and(|e| e == "mp3") && c.starts_with(b"ID3"))
+        .unwrap()
+        .1;
+    // the same audio data without any tag
+    let size = mp3[6..10].iter().fold(0, |n, b| n << 7 | usize::from(*b));
+    let bare = &mp3[10 + size..];
+    // and with an old tag only
+    let mut id3v1 = b"TAGOld Title".to_vec();
+    id3v1.resize(63, 0);
+    id3v1.extend(b"Old Album");
+    id3v1.resize(93, 0);
+    id3v1.extend(b"1999A comment");
+    id3v1.resize(126, 0);
+    id3v1.extend([4, 18]);
+    let files = [
+        (
+            "Avoure - Aura (Grigor\u{e9} Remix) [Label].mp3",
+            bare.to_vec(),
+        ),
+        ("Goom Gum \u{2014} Like A Friend.mp3", bare.to_vec()),
+        ("Somebody - Something.mp3", [bare, &id3v1].concat()),
+        ("Untitled.mp3", bare.to_vec()),
+    ];
+    for (name, data) in &files {
+        fs::write(folder.join(name), data).unwrap();
+    }
+    s.post("/scan", "");
+    s.wait_until_idle();
+
+    let form = encode(&[("folder", "Techno/2021 [neu]/"), ("brackets", "on")]);
+    let a = s.post("/filenames", &form);
+    let url = a
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("location: "))
+        .unwrap()
+        .to_owned();
+    let preview = s.get(&url).body;
+    assert!(preview.contains("Preview for 3 files"), "{preview}");
+    assert!(preview.contains("(1 names do not fit)"));
+    s.post(&url, "action=apply");
+    s.wait_until_idle();
+
+    let read = |name: &str| groovelint_core::read_track(&folder.join(name)).unwrap();
+    let aura = read(files[0].0);
+    assert_eq!(aura.artist.as_deref(), Some("Avoure"));
+    assert_eq!(aura.title.as_deref(), Some("Aura (Grigor\u{e9} Remix)"));
+    assert_eq!(read(files[1].0).artist.as_deref(), Some("Goom Gum"));
+    // what the old tag knew is still there, only the gap was filled
+    let old = read(files[2].0);
+    assert_eq!(old.artist.as_deref(), Some("Somebody"));
+    assert_eq!(old.title.as_deref(), Some("Old Title"));
+    assert_eq!(old.album.as_deref(), Some("Old Album"));
+    assert_eq!(old.date.as_deref(), Some("1999"));
+    assert_eq!(old.track_number.as_deref(), Some("4"));
+    assert!(old.genre.is_some());
+
+    s.post(&url, "action=undo");
+    s.wait_until_idle();
+    // files that had no tag have none again
+    for (name, data) in &files[..2] {
+        assert!(fs::read(folder.join(name)).unwrap() == *data, "{name}");
+    }
+    assert_eq!(read(files[2].0).artist, None);
+}
+
+/// Several fields at once in every format, and back.
+#[test]
+fn all_formats_with_all_fields() {
+    let s = Server::start(500);
+    let before = contents(&s.music());
+    let old = tags(&s.music());
+    let new = |f: Field| match f {
+        Field::TrackNumber => vec!["77".to_owned()],
+        f => vec![format!("Neu \u{2013} {}", f.name())],
+    };
+    let mut formats = std::collections::BTreeSet::new();
+    for (path, track) in &old {
+        let Ok(track) = track else { continue };
+        let file = s.music().join(path);
+        formats.insert(path.extension().unwrap().to_owned());
+        let after = Field::ALL.map(|f| (f, new(f))).into();
+        let was = edit::read(&file, Field::ALL.into_iter()).unwrap();
+        edit::write(&file, 1, &after).unwrap();
+        let changed = groovelint_core::read_track(&file).unwrap();
+        assert_eq!(changed.track_number.as_deref(), Some("77"));
+        assert_eq!(changed.track_total, track.track_total);
+        assert_eq!(changed.date, track.date);
+        assert_eq!(changed.embedded_pictures, track.embedded_pictures);
+        // empty the fields, then restore them
+        let mut none: Fields = Field::ALL.map(|f| (f, Vec::new())).into();
+        if path.extension().is_some_and(|e| e == "mp3") {
+            // "77/12" is one field: without the number, the total would be lost
+            assert!(edit::write(&file, 1, &none).is_err());
+            none.remove(&Field::TrackNumber);
+        }
+        edit::write(&file, 1, &none).unwrap();
+        edit::write(&file, 1, &was).unwrap();
+    }
+    assert_eq!(formats.len(), 4);
+    assert_eq!(tags(&s.music()), old);
+    let now = contents(&s.music());
+    let damaged = old.iter().filter(|(_, t)| t.is_err());
+    for (path, _) in damaged {
+        assert!(now[path] == before[path]);
+    }
 }

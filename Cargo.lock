@@ -366,7 +366,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -384,13 +384,14 @@ dependencies = [
 
 [[package]]
 name = "groovelint-core"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "imagesize",
  "lofty",
  "rayon",
  "rusqlite",
  "serde",
+ "serde_json",
  "tempfile",
  "toml",
  "walkdir",
@@ -399,7 +400,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint-testlib"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "clap",

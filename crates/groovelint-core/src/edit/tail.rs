@@ -1,5 +1,7 @@
 //! The old tags at the end of an MP3 file: APEv2, followed by ID3v1. Some programs
-//! still read them, so the genre in there has to change as well.
+//! still read them, so the same fields in there have to change as well.
+
+use super::field::{Field, Fields};
 
 const FOOTER: usize = 32;
 const ID3V1: usize = 128;
@@ -57,19 +59,45 @@ impl Tail {
         })
     }
 
-    /// Changes the genre where there is one; adds nothing.
-    pub fn set_genre(&mut self, values: &[String], number: Option<u8>) {
+    pub fn has_ape(&self) -> bool {
+        self.ape.is_some()
+    }
+
+    pub fn has_id3v1(&self) -> bool {
+        self.id3v1.is_some()
+    }
+
+    /// The comment of the ID3v1 tag.
+    pub fn comment(&self) -> Option<String> {
+        let t = self.id3v1.as_ref()?;
+        // v1.1 keeps the track number in the last two bytes
+        let end = if t[125] == 0 { 125 } else { 127 };
+        let text: String = t[97..end].iter().map(|b| char::from(*b)).collect();
+        let text = text.trim_end_matches(['\0', ' ']);
+        (!text.is_empty()).then(|| text.to_owned())
+    }
+
+    /// Changes a field where it has the old value; adds nothing. What differs from
+    /// the main tag stays as it is, otherwise undoing could not restore it.
+    pub fn set(&mut self, field: Field, old: &[String], new: &[String]) {
         if let Some(ape) = &mut self.ape {
-            let is_genre = |i: &Item| i.key.eq_ignore_ascii_case(b"genre");
-            if values.is_empty() {
-                ape.items.retain(|i| !is_genre(i));
+            let (old, new) = (old.join("\0"), new.join("\0"));
+            let hit = |i: &Item| is_key(i, field) && i.value == old.as_bytes();
+            if new.is_empty() {
+                ape.items.retain(|i| !hit(i));
             }
-            for item in ape.items.iter_mut().filter(|i| is_genre(i)) {
-                item.value = values.join("\0").into_bytes();
+            for item in ape.items.iter_mut().filter(|i| hit(i)) {
+                item.value = new.clone().into_bytes();
             }
         }
-        if let Some(byte) = self.id3v1.as_mut().and_then(|t| t.last_mut()) {
-            *byte = number.unwrap_or(0xff); // 255: none
+        if let (Some(tag), Some(range)) = (&mut self.id3v1, id3v1_range(field)) {
+            if field == Field::TrackNumber && tag[125] != 0 {
+                return; // v1.0, the bytes belong to the comment
+            }
+            let slot = &mut tag[range];
+            if slot == id3v1_value(field, old) {
+                slot.copy_from_slice(&id3v1_value(field, new));
+            }
         }
     }
 
@@ -99,15 +127,54 @@ impl Tail {
         out
     }
 
-    /// Everything but the genre, to compare before and after.
-    pub fn without_genre(&self) -> Self {
+    /// Everything but these fields, to compare before and after.
+    pub fn without(&self, fields: &Fields) -> Self {
         let mut t = self.clone();
-        t.set_genre(&[], None);
         t.size = 0;
         if let Some(a) = &mut t.ape {
             a.footer[12..20].fill(0);
+            a.items.retain(|i| !fields.keys().any(|f| is_key(i, *f)));
+        }
+        if let Some(tag) = &mut t.id3v1 {
+            for range in fields.keys().filter_map(|f| id3v1_range(*f)) {
+                tag[range].fill(0);
+            }
         }
         t
+    }
+}
+
+fn is_key(item: &Item, field: Field) -> bool {
+    let mut keys = field.ape().iter();
+    keys.any(|k| item.key.eq_ignore_ascii_case(k.as_bytes()))
+}
+
+fn id3v1_range(field: Field) -> Option<std::ops::Range<usize>> {
+    Some(match field {
+        Field::Title => 3..33,
+        Field::Artist => 33..63,
+        Field::Album => 63..93,
+        Field::TrackNumber => 126..127,
+        Field::Genre => 127..128,
+        Field::AlbumArtist => return None,
+    })
+}
+
+fn id3v1_value(field: Field, values: &[String]) -> Vec<u8> {
+    let first = values.first().map_or("", String::as_str);
+    match field {
+        Field::TrackNumber => vec![first.parse().unwrap_or(0)],
+        Field::Genre => {
+            let mut list = lofty::id3::v1::GENRES.iter();
+            let number = list.position(|k| k.eq_ignore_ascii_case(first));
+            vec![number.map_or(0xff, |n| n as u8)] // 255: none
+        }
+        _ => {
+            let bytes = first.chars().map(|c| u8::try_from(c).unwrap_or(b'?'));
+            let mut out: Vec<u8> = bytes.take(30).collect();
+            out.resize(30, 0);
+            out
+        }
     }
 }
 
@@ -185,8 +252,12 @@ pub(crate) mod tests {
         .to_bytes()
     }
 
+    fn list(value: &str) -> Vec<String> {
+        vec![value.to_owned()]
+    }
+
     #[test]
-    fn genre_changes_and_the_rest_stays() {
+    fn fields_change_and_the_rest_stays() {
         let tags = old_tags();
         assert_eq!(Tail::needed(&tags), tags.len());
         let old = Tail::parse(&[&b"audio"[..], &tags].concat()).unwrap();
@@ -194,12 +265,20 @@ pub(crate) mod tests {
         assert!(old.to_bytes() == tags);
 
         let mut new = old.clone();
-        new.set_genre(&["Hip Hop".into()], Some(7));
+        new.set(Field::Genre, &list("Acid"), &list("Hip Hop"));
+        new.set(Field::Title, &list("Title"), &list("Größe"));
+        new.set(Field::Artist, &list("something else"), &list("B"));
         let bytes = new.to_bytes();
         let again = Tail::parse(&bytes).unwrap();
-        assert_eq!(again.without_genre(), old.without_genre());
-        assert_eq!(bytes.last(), Some(&7));
+        let fields = [(Field::Genre, vec![]), (Field::Title, vec![])].into();
+        assert_eq!(again.without(&fields), old.without(&fields));
+        assert_ne!(again.without(&Fields::new()), old.without(&Fields::new()));
         assert!(bytes.windows(7).any(|w| w == b"Hip Hop"));
+        assert!(bytes.windows(9).any(|w| w == b"TAGGr\xf6\xdfe\0"));
+
+        new.set(Field::Genre, &list("Hip Hop"), &list("Acid"));
+        new.set(Field::Title, &list("Größe"), &list("Title"));
+        assert!(new.to_bytes() == tags);
     }
 
     #[test]

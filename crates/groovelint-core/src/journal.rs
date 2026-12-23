@@ -1,8 +1,9 @@
 //! Planned and applied changes. Unlike the rest of the database, this cannot be
 //! restored by a scan, so migrations must never drop these tables.
 
-use crate::db::{Db, Result};
-use rusqlite::{params, OptionalExtension, Row};
+use crate::db::{Db, Error, Result};
+use crate::edit::{Field, Fields};
+use rusqlite::{params, OptionalExtension, Row, Transaction};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -70,13 +71,14 @@ impl Status {
     }
 }
 
-/// New genres for one file.
+/// New values for some fields of one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plan {
     pub library: PathBuf,
     pub path: PathBuf,
-    pub before: Vec<String>,
-    pub after: Vec<String>,
+    /// Exactly the fields of `after`.
+    pub before: Fields,
+    pub after: Fields,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,7 +114,6 @@ impl Run {
     }
 }
 
-// Genres are stored with the unit separator, which no tag contains.
 const SEPARATOR: char = '\u{1f}';
 
 fn join(values: &[String]) -> String {
@@ -126,6 +127,36 @@ fn split(text: &str) -> Vec<String> {
     text.split(SEPARATOR).map(str::to_owned).collect()
 }
 
+fn encode(fields: &Fields) -> Result<String> {
+    serde_json::to_string(fields).map_err(|e| Error::Message(e.to_string()))
+}
+
+fn decode(text: &str) -> rusqlite::Result<Fields> {
+    serde_json::from_str(text).map_err(|e| {
+        rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(e))
+    })
+}
+
+/// Until v0.3.0, a change could only be about genres.
+pub(crate) fn migrate_genres(tx: &Transaction<'_>) -> Result<()> {
+    let mut q = tx.prepare("SELECT id, before, after FROM change")?;
+    let rows = q.query_map([], |r| {
+        Ok((
+            r.get::<_, i64>(0)?,
+            r.get::<_, String>(1)?,
+            r.get::<_, String>(2)?,
+        ))
+    })?;
+    for row in rows.collect::<rusqlite::Result<Vec<_>>>()? {
+        let genres = |text: &str| encode(&[(Field::Genre, split(text))].into());
+        tx.execute(
+            "UPDATE change SET before = ?2, after = ?3 WHERE id = ?1",
+            params![row.0, genres(&row.1)?, genres(&row.2)?],
+        )?;
+    }
+    Ok(())
+}
+
 fn change(r: &Row<'_>) -> rusqlite::Result<Change> {
     let path = |bytes: Vec<u8>| PathBuf::from(OsStr::from_bytes(&bytes));
     let (before, after): (String, String) = (r.get(4)?, r.get(5)?);
@@ -135,8 +166,8 @@ fn change(r: &Row<'_>) -> rusqlite::Result<Change> {
         plan: Plan {
             library: path(r.get(2)?),
             path: path(r.get(3)?),
-            before: split(&before),
-            after: split(&after),
+            before: decode(&before)?,
+            after: decode(&after)?,
         },
         status: Status::parse(&r.get::<_, String>(6)?),
         message: r.get(7)?,
@@ -172,8 +203,8 @@ impl Db {
                 run,
                 blob(&p.library),
                 blob(&p.path),
-                join(&p.before),
-                join(&p.after)
+                encode(&p.before)?,
+                encode(&p.after)?
             ])?;
         }
         tx.commit()?;
@@ -293,5 +324,35 @@ impl Db {
         let mode = if on { "FULL" } else { "NORMAL" };
         self.conn.pragma_update(None, "synchronous", mode)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn genre_changes_of_v0_3_0_can_still_be_undone() {
+        let mut db = Db::in_memory().unwrap();
+        let plan = Plan {
+            library: "/music".into(),
+            path: "a.mp3".into(),
+            before: Fields::new(),
+            after: Fields::new(),
+        };
+        let run = db.add_run("x", 1, &[], &[plan]).unwrap();
+        db.conn
+            .execute(
+                "UPDATE change SET before = ?1, after = '', status = 'done'",
+                ["Rap\u{1f}Pop"],
+            )
+            .unwrap();
+        let tx = db.conn.transaction().unwrap();
+        migrate_genres(&tx).unwrap();
+        tx.commit().unwrap();
+        let change = &db.changes(run, 0, 9).unwrap()[0];
+        assert_eq!(change.plan.before[&Field::Genre], ["Rap", "Pop"]);
+        assert!(change.plan.after[&Field::Genre].is_empty());
+        assert_eq!(change.status, Status::Done);
     }
 }

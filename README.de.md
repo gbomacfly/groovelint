@@ -11,8 +11,8 @@ reparieren. Selbst gehostet, in Rust, auf Geschwindigkeit ausgelegt. Die Idee st
 keinen Code davon.
 
 > [!NOTE]
-> **Liest nur, bis du Änderungen erlaubst.** Bisher kann groovelint Genres zusammenführen,
-> mit Vorschau und Undo. Es folgen weiteres Bearbeiten, Sortieren (v0.4) und Abgleich im
+> **Liest nur, bis du Änderungen erlaubst.** Bisher kann groovelint Genres zusammenführen
+> und Tags aus Dateinamen ergänzen, mit Vorschau und Undo. Es folgen weiteres Bearbeiten, Sortieren (v0.4) und Abgleich im
 > Netz (v0.5). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 > [!WARNING]
@@ -88,10 +88,15 @@ bleibt es besser aus.
   dann in einem Schritt. Würde sich mehr als das gewünschte Feld ändern, bleibt das Original.
 - In MP3-Dateien bleibt alles andere Byte für Byte gleich, auch die Daten von Traktor und
   Serato.
-- Mit Begründung abgelehnt werden: Dateien mit Hardlinks, WAV und AIFF, MP3 ohne
-  ID3v2-Tag, ID3v2.2 und Dateien, die sich inzwischen geändert haben.
+- Mit Begründung abgelehnt werden: Dateien mit Hardlinks, MP3 nur mit APE-Tag oder mit
+  ID3v2.2 und Dateien, die sich inzwischen geändert haben. WAV und AIFF bleiben vorerst außen vor.
 
 Das Programm ist noch jung: Halte ein Backup bereit.
+
+**Genres** führt mehrere Genres zu einem zusammen und merkt es sich für neue Dateien.
+**File names** ergänzt fehlende Tags aus Namen wie `Avoure - Aura.mp3`; Muster können auch
+Ordner enthalten: `<genre>/<artist>/<album>/<track> - <title>`. `<skip>` steht für Text, der
+wegbleibt.
 
 ## Konfiguration
 

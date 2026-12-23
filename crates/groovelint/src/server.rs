@@ -18,7 +18,7 @@ use groovelint_core::db::{Db, Library};
 use groovelint_core::journal::Plan;
 use groovelint_core::scan::scan;
 use groovelint_core::text::visible;
-use groovelint_core::{apply, edit, embedded_cover, genre};
+use groovelint_core::{apply, edit, embedded_cover, filename, genre};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
@@ -357,6 +357,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/genres", get(genres).post(plan_genres))
         .route("/genres/forget", post(forget_genre))
         .route("/genres/again", post(plan_known_genres))
+        .route("/filenames", get(filenames).post(plan_filenames))
         .route("/changes", get(runs))
         .route("/changes/{run}", get(run).post(run_action))
         .route("/status", get(status))
@@ -701,13 +702,21 @@ fn plan(
     app: &App,
     map: &BTreeMap<String, String>,
     keep_others: bool,
+    folder: &str,
     title: &str,
     remember: &[String],
 ) -> Result<Option<i64>> {
     let mut plans: Vec<Plan> = Vec::new();
     let mut db = lock(&app.db);
     for lib in &app.libraries {
-        plans.extend(genre::plan(&lib.path, &db.files(lib.id)?, map, keep_others));
+        let files = db.files(lib.id)?;
+        plans.extend(genre::plan(
+            &lib.path,
+            &files,
+            Path::new(folder),
+            map,
+            keep_others,
+        ));
     }
     if plans.is_empty() {
         return Ok(None);
@@ -720,7 +729,7 @@ fn to_run(run: Option<i64>) -> Response {
         Some(id) => Redirect::to(&format!("/changes/{id}")).into_response(),
         None => html(ui::message(
             "Nothing to do",
-            "No file has one of these genres (any more).",
+            "No file needs this change (any more).",
         )),
     }
 }
@@ -731,6 +740,7 @@ async fn plan_genres(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let sources: BTreeSet<String> = form
         .iter()
         .filter(|(n, v)| n == "genre" && *v != target)
+        // stands for tracks without a genre
         .map(|(_, v)| v.clone())
         .collect();
     if target.is_empty() || target.chars().any(char::is_control) || sources.is_empty() {
@@ -742,17 +752,25 @@ async fn plan_genres(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     }
     let keep_others = field(&form, "others") != Some("replace");
     let remember = field(&form, "remember").is_some();
+    let folder = folder_field(&form);
     let run = blocking(move || {
         let sources: Vec<String> = sources.into_iter().collect();
         let map = sources.iter().map(|s| (s.clone(), target.clone()));
-        let title = format!("{} → {target}", sources.join(", "));
+        let names = sources.iter().map(|s| match s.as_str() {
+            "" => "no genre",
+            s => s,
+        });
+        let mut title = format!("{} → {target}", names.collect::<Vec<_>>().join(", "));
+        if !folder.is_empty() {
+            title += &format!(" in {folder}");
+        }
         let map = map.collect();
         let mut remembered = Vec::new();
         if remember {
             remembered = sources;
             remembered.push(target);
         }
-        plan(&app, &map, keep_others, &title, &remembered)
+        plan(&app, &map, keep_others, &folder, &title, &remembered)
     })
     .await?;
     Ok(to_run(run))
@@ -762,9 +780,84 @@ async fn plan_genres(State(app): State<Arc<App>>, body: Bytes) -> Reply {
 async fn plan_known_genres(State(app): State<Arc<App>>) -> Reply {
     let run = blocking(move || {
         let map = app.fresh_view()?.config.genre_map.clone();
-        plan(&app, &map, true, "Genres merged before", &[])
+        plan(&app, &map, true, "", "Genres merged before", &[])
     });
     Ok(to_run(run.await?))
+}
+
+/// Relative to the music folder, without slashes at the ends.
+fn folder_field(form: &[(String, String)]) -> String {
+    let folder = field(form, "folder").unwrap_or_default();
+    folder.trim().trim_matches('/').to_owned()
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct FilenamesQuery {
+    folder: String,
+}
+
+async fn filenames(State(app): State<Arc<App>>, Query(q): Query<FilenamesQuery>) -> Reply {
+    let page = blocking(move || {
+        let view = app.fresh_view()?;
+        Ok(ui::filenames(&app, &view, &q.folder))
+    });
+    Ok(html(page.await?))
+}
+
+async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    let form = fields(&body);
+    let folder = folder_field(&form);
+    let custom = field(&form, "custom")
+        .map(str::trim)
+        .filter(|c| !c.is_empty());
+    let text = custom.or(field(&form, "pattern")).unwrap_or_default();
+    let pattern = match text {
+        "" => None,
+        text => match filename::Pattern::parse(text) {
+            Ok(p) => Some(p),
+            Err(e) => {
+                let page = ui::message("This pattern does not work", &e);
+                return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
+            }
+        },
+    };
+    let options = filename::Options {
+        pattern,
+        overwrite: field(&form, "overwrite").is_some(),
+        drop_brackets: field(&form, "brackets").is_some(),
+    };
+    let mut title = match text {
+        "" => "Tags from file names".to_owned(),
+        text => format!("Tags from {text}"),
+    };
+    if !folder.is_empty() {
+        title += &format!(" in {folder}");
+    }
+    let (run, unmatched) = blocking(move || {
+        let mut db = lock(&app.db);
+        let mut all = filename::Outcome::default();
+        for lib in &app.libraries {
+            let files = db.files(lib.id)?;
+            let o = filename::plan(&lib.path, &files, Path::new(&folder), &options);
+            all.plans.extend(o.plans);
+            all.unmatched += o.unmatched;
+        }
+        if all.unmatched > 0 {
+            title += &format!(" ({} names do not fit)", all.unmatched);
+        }
+        let run = match all.plans.is_empty() {
+            true => None,
+            false => Some(db.add_run(&title, now(), &[], &all.plans)?),
+        };
+        Ok((run, all.unmatched))
+    })
+    .await?;
+    if run.is_none() && unmatched > 0 {
+        let text = format!("{unmatched} files need tags, but none of their names fits.");
+        return Ok(html(ui::message("No name fits", &text)));
+    }
+    Ok(to_run(run))
 }
 
 async fn forget_genre(State(app): State<Arc<App>>, body: Bytes) -> Reply {
