@@ -99,6 +99,8 @@ main .notice { margin: 1rem 0; }
 .genres li { break-inside: avoid; padding: .15rem .5rem; }
 .genres .similar { margin: .2rem 0; border-radius: 6px; background: var(--warn-bg); }
 .actions { margin-bottom: 1rem; }
+.progress { margin: 1rem 0; padding: .75rem 1rem; border: 1px solid var(--accent); border-radius: 8px; background: var(--card); }
+.progress strong, .progress span { display: block; font-variant-numeric: tabular-nums; }
 tr.off { opacity: .5; }
 td.change { overflow-wrap: anywhere; }
 td.change del { color: var(--muted); }

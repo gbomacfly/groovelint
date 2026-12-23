@@ -2,12 +2,19 @@
 const status = document.getElementById("scan");
 let edited = false;
 document.addEventListener("input", () => (edited = true));
+// a run of changes that is not finished yet
+const progress = document.getElementById("progress");
 let running = status?.dataset.running === "true";
 
 async function poll() {
   try {
     const s = await (await fetch("/status")).json();
     status.textContent = s.text;
+    if (progress) {
+      const run = Number(progress.dataset.run);
+      if (!s.pending.includes(run)) return location.reload();
+      if (s.run === run) progress.textContent = s.text;
+    }
     if (running && !s.running) {
       // never throw away something typed or ticked
       const typing = document.activeElement?.matches("input, textarea, select") || edited;

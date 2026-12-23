@@ -55,6 +55,8 @@ pub struct ScanState {
     pub activity: &'static str,
     pub done: usize,
     pub total: usize,
+    /// The run that is being applied or undone.
+    pub run: Option<i64>,
     pub finished: Option<Instant>,
     pub errors: Vec<String>,
 }
@@ -66,6 +68,8 @@ pub struct App {
     view: RwLock<Arc<View>>,
     scan: Mutex<ScanState>,
     tasks: Sender<Task>,
+    /// Runs that are being applied or undone, or wait for their turn.
+    pending: Mutex<Vec<i64>>,
     /// Several requests for a scan are one.
     scan_queued: AtomicBool,
     /// Only one change of the configuration or the view at a time.
@@ -99,12 +103,28 @@ impl App {
     }
 
     pub fn scan_state(&self) -> ScanState {
-        lock(&self.scan).clone()
+        let mut s = lock(&self.scan).clone();
+        // also in the moment between two tasks
+        if !s.running && !lock(&self.pending).is_empty() {
+            s = ScanState {
+                running: true,
+                activity: "Changing",
+                ..s
+            };
+        }
+        s
+    }
+
+    pub fn pending(&self, run: i64) -> bool {
+        lock(&self.pending).contains(&run)
     }
 
     fn request(&self, task: Task) {
         if matches!(task, Task::Scan) && self.scan_queued.swap(true, Ordering::SeqCst) {
             return;
+        }
+        if let Task::Apply(run) | Task::Undo(run, _) = task {
+            lock(&self.pending).push(run);
         }
         // fails only if the thread is gone, which ends the program anyway
         let _ = self.tasks.send(task);
@@ -175,6 +195,7 @@ pub fn serve(o: Options) -> Result<()> {
         view: RwLock::new(Arc::new(view)),
         scan: Mutex::default(),
         tasks,
+        pending: Mutex::default(),
         scan_queued: AtomicBool::new(false),
         changes: Mutex::new(()),
     });
@@ -232,6 +253,10 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration) {
                 Task::Apply(_) => "Changing",
                 Task::Undo(..) => "Undoing",
             },
+            run: match task {
+                Task::Scan => None,
+                Task::Apply(run) | Task::Undo(run, _) => Some(run),
+            },
             ..ScanState::default()
         };
         let mut errors = match task {
@@ -249,6 +274,12 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration) {
             eprintln!("groovelint: {}", visible(e));
         }
         let scanned = matches!(task, Task::Scan);
+        if let Task::Apply(run) | Task::Undo(run, _) = task {
+            let mut pending = lock(&app.pending);
+            if let Some(i) = pending.iter().position(|r| *r == run) {
+                pending.remove(i);
+            }
+        }
         if scanned {
             last_scan = Instant::now();
         }
@@ -325,7 +356,12 @@ fn change_files(app: &App, db: &mut Db, run: i64, undo: Option<Option<i64>>) -> 
                 .into_iter()
                 .collect()
         }
-        Err(e) => vec![e.to_string()],
+        Err(e) => {
+            // the file in progress must not be stuck until the next start
+            let mut errors = vec![e.to_string()];
+            errors.extend(apply::recover(db).err().map(|e| e.to_string()));
+            errors
+        }
     }
 }
 
@@ -734,7 +770,16 @@ fn to_run(run: Option<i64>) -> Response {
     }
 }
 
+/// A preview made while files are changing would list only those not done yet.
+fn still_changing(app: &App) -> Option<Response> {
+    let run = *lock(&app.pending).first()?;
+    Some((StatusCode::CONFLICT, html(ui::still_changing(run))).into_response())
+}
+
 async fn plan_genres(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    if let Some(r) = still_changing(&app) {
+        return Ok(r);
+    }
     let form = fields(&body);
     let target = field(&form, "target").unwrap_or_default().trim().to_owned();
     let sources: BTreeSet<String> = form
@@ -806,6 +851,9 @@ async fn filenames(State(app): State<Arc<App>>, Query(q): Query<FilenamesQuery>)
 }
 
 async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    if let Some(r) = still_changing(&app) {
+        return Ok(r);
+    }
     let form = fields(&body);
     let folder = folder_field(&form);
     let custom = field(&form, "custom")
@@ -906,7 +954,10 @@ async fn run_action(State(app): State<Arc<App>>, UrlPath(id): UrlPath<i64>, body
     let here = format!("/changes/{id}");
     let to = match (field(&form, "action"), change) {
         (Some("apply"), _) => {
-            app.request(Task::Apply(id));
+            // a double click is one request
+            if !app.pending(id) {
+                app.request(Task::Apply(id));
+            }
             here
         }
         (Some("undo"), change) => {
@@ -940,6 +991,8 @@ async fn status(State(app): State<Arc<App>>) -> Reply {
         "done": s.done,
         "total": s.total,
         "text": ui::scan_text(&s),
+        "run": s.run,
+        "pending": *lock(&app.pending),
         "errors": s.errors,
     }))
 }

@@ -3,6 +3,15 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-12-23
+
+### Fixed
+- While files are being changed, the page shows the progress, or that it waits for a scan.
+  Before, it looked as if nothing happened.
+- No new preview while files are still being changed: it listed only those not done yet.
+- After a database error, the file in progress can be changed or undone without a restart.
+- After an update, the browser no longer uses the old script and style for up to an hour.
+
 ## [0.3.2] - 2026-12-23
 
 ### Added

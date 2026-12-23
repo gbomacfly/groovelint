@@ -45,8 +45,8 @@ fn page(title: &str, content: Html) -> Html {
                 meta name="color-scheme" content="light dark";
                 title { (title) " · groovelint" }
                 link rel="icon" href="/static/icon.svg" type="image/svg+xml";
-                link rel="stylesheet" href="/static/style.css";
-                script src="/static/app.js" defer {}
+                link rel="stylesheet" href={ "/static/style.css?" (VERSION) };
+                script src={ "/static/app.js?" (VERSION) } defer {}
             }
             body { (content) }
         }
@@ -61,6 +61,19 @@ pub fn message(title: &str, text: &str) -> Html {
                 h1 { (title) }
                 p { (visible(text)) }
                 p { a href="/" { "Back to the overview" } }
+            }
+        },
+    )
+}
+
+pub fn still_changing(run: i64) -> Html {
+    page(
+        "Files are still being changed",
+        html! {
+            main .narrow {
+                h1 { "Files are still being changed" }
+                p { "A new preview is possible as soon as this is finished." }
+                p { a href={ "/changes/" (run) } { "Show the progress" } }
             }
         },
     )
@@ -710,7 +723,9 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
         .filter(|l| changes.iter().any(|c| c.plan.library == l.path))
         .map(|l| visible(&l.path.to_string_lossy()))
         .collect();
-    let busy = app.scan_state().running;
+    let state = app.scan_state();
+    let busy = state.running;
+    let pending = app.pending(run.id);
     let open = run.count(Status::Planned) + run.count(Status::Failed);
     let done = run.count(Status::Done);
     let pages = run.total().div_ceil(PER_PAGE).max(1);
@@ -721,14 +736,24 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
             main {
                 p { a href="/changes" { "All changes" } }
                 h1 { (visible(&run.title)) }
-                p { (run_state(run)) }
+                @if pending {
+                    div .progress role="status" {
+                        strong #progress data-run=(run.id) {
+                            @if state.run == Some(run.id) { (scan_text(&state)) }
+                            @else { "Waiting until the current scan or change is finished" }
+                        }
+                        span .muted { "This runs in the background and can take a while for large files. The page updates by itself." }
+                    }
+                } @else {
+                    p { (run_state(run)) }
+                }
                 @if !locked.is_empty() && (open > 0 || done > 0) {
                     div .notice {
                         strong { "groovelint may not change files here yet. " }
                         "Allow it for " (locked.join(", ")) " in the " a href="/settings" { "settings" } "."
                     }
                 }
-                div .actions {
+                @if !pending { div .actions {
                     @if open > 0 {
                         @let text = if run.started && run.count(Status::Failed) > 0 {
                             format!("Try {open} files again")
@@ -743,7 +768,7 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
                         (action("undo", None, "", &format!("Undo all {done}"), busy || !locked.is_empty()))
                     }
                     @if !run.started { (action("discard", None, "", "Discard", false)) }
-                }
+                } }
                 div .scroll {
                     table {
                         thead { tr { th { "File" } th { "Change" } th { "State" } th {} } }
@@ -758,9 +783,9 @@ pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize
                                     }
                                     td {
                                         @match c.status {
-                                            Status::Planned if !run.started =>
+                                            Status::Planned if !run.started && !pending =>
                                                 (action("toggle", Some(c.id), "", "Leave out", false)),
-                                            Status::Skipped if !run.started =>
+                                            Status::Skipped if !run.started && !pending =>
                                                 (action("toggle", Some(c.id), "", "Include", false)),
                                             Status::Done =>
                                                 (action("undo", Some(c.id), "", "Undo", busy || !locked.is_empty())),

@@ -568,3 +568,46 @@ fn all_formats_with_all_fields() {
         assert!(now[path] == before[path]);
     }
 }
+
+/// Large files take a while; until then, the page must say so.
+#[test]
+fn shows_that_files_are_being_changed() {
+    let s = Server::start(200);
+    s.allow_changes();
+    let folder = s.music().join("large");
+    fs::create_dir_all(&folder).unwrap();
+    let audio = contents(&s.music());
+    let is_mp3 =
+        |p: &Path, c: &[u8]| p.extension().is_some_and(|e| e == "mp3") && c.starts_with(b"ID3");
+    let mp3 = audio.iter().find(|(p, c)| is_mp3(p, c)).unwrap().1;
+    let size = mp3[6..10].iter().fold(0, |n, b| n << 7 | usize::from(*b));
+    let bare = &mp3[10 + size..];
+    let large = bare.repeat((60 << 20) / bare.len());
+    for i in 1..=6 {
+        fs::write(folder.join(format!("Artist {i} - Title {i}.mp3")), &large).unwrap();
+    }
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let form = encode(&[("folder", "large")]);
+    let a = s.post("/filenames", &form);
+    let url = a
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("location: "))
+        .unwrap()
+        .to_owned();
+
+    // behind a scan, and clicked twice
+    s.post("/scan", "");
+    s.post(&url, "action=apply");
+    s.post(&url, "action=apply");
+    let page = s.get(&url).body;
+    assert!(page.contains("id=\"progress\""), "{page}");
+    assert!(!page.contains("Change the other"));
+    assert_eq!(s.post("/filenames", &form).status, 409);
+    s.wait_until_idle();
+    let page = s.get(&url).body;
+    assert!(!page.contains("id=\"progress\""));
+    assert!(page.contains("6 files: 6 changed"), "{page}");
+    assert!(page.contains("Undo all 6"));
+}

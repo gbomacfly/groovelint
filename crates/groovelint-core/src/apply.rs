@@ -160,11 +160,7 @@ pub fn recover(db: &Db) -> Result<usize> {
             (Err(_), Status::Undoing) => Status::Done,
             _ => Status::Planned,
         };
-        db.set_status(
-            c.id,
-            status,
-            Some("interrupted, state checked after the restart"),
-        )?;
+        db.set_status(c.id, status, Some("interrupted, state checked afterwards"))?;
     }
     Ok(changes.len())
 }
