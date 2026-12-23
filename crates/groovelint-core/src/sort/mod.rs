@@ -157,6 +157,15 @@ fn number(text: Option<&str>) -> Option<u32> {
     text?.trim().parse().ok()
 }
 
+/// From the tag or, without one, from a folder such as "CD 2".
+fn disc_of(file: &File, track: &Track) -> Option<String> {
+    let folder = || {
+        let dir = file.path.parent()?.file_name()?;
+        disc_folder(&dir.to_string_lossy()).map(|n| n.to_string())
+    };
+    track.disc_number.clone().or_else(folder)
+}
+
 /// "3" becomes "03"; vinyl sides such as "A1" stay.
 fn padded(text: Option<&str>, width: usize) -> Option<String> {
     let text = text?;
@@ -293,7 +302,7 @@ fn places<'a>(files: &'a [File], sort: &Sort) -> Result<Places<'a>, String> {
         let single = a.kind == Kind::Loose || share(a) < usize::from(sort.album_from_percent);
         let discs: BTreeSet<Option<u32>> = a
             .tracks()
-            .map(|(_, t)| number(t.disc_number.as_deref()))
+            .map(|(f, t)| number(disc_of(f, t).as_deref()))
             .collect();
         let several = discs.len() > 1 || discs.iter().any(|d| *d > Some(1));
         let common = Common::of(a);
@@ -314,9 +323,10 @@ fn places<'a>(files: &'a [File], sort: &Sort) -> Result<Places<'a>, String> {
                     };
                     // one disc needs no number, even if the tag has one
                     let mut t = t.clone();
-                    if !several {
-                        t.disc_number = None;
-                    }
+                    t.disc_number = match several {
+                        true => disc_of(file, &t),
+                        false => None,
+                    };
                     common.fill(template, file, &t)
                 }
             };

@@ -789,6 +789,7 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         .filter(|g| !g.is_empty())
         .map(str::to_owned)
         .collect();
+    let check_case = has("check_case", "on");
     let always_album_artist = has("always_album_artist", "on");
     let writable = writable_from(&form);
     let sync = field(&form, "id3v1").unwrap_or("off").to_owned();
@@ -807,6 +808,7 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             c.required_tags = required_tags;
             c.genres = genres;
             c.always_album_artist = always_album_artist;
+            c.check_case = check_case;
             c.min_album_percent = percent as u8;
             c.min_cover_pixels = pixels;
         })?;

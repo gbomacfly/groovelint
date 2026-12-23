@@ -1871,3 +1871,98 @@ fn sorting_files() {
     let config = fs::read_to_string(s.dir.path().join("groovelint.toml")).unwrap();
     assert!(config.contains(&format!("folder = {folder:?}")), "{config}");
 }
+
+#[test]
+fn one_click_fixes() {
+    let s = Server::start(400);
+    s.allow_changes();
+    let music = s.music().canonicalize().unwrap();
+    // an album in which much is missing, but its names and the other tracks say it
+    let usable = |p: &PathBuf| {
+        edit::is_mp3(p)
+            && groovelint_core::read_track(&music.join(p)).is_ok_and(|t| t.title.is_some())
+    };
+    let source = contents(&music).into_keys().find(usable);
+    let source = music.join(source.unwrap());
+    let folder = music.join("New/Big");
+    fs::create_dir_all(&folder).unwrap();
+    for (n, artist) in [(1, "Ann"), (2, "Ann"), (3, "Ann feat. Bob"), (4, "Ann")] {
+        let path = folder.join(format!("0{n} - Song {n}.mp3"));
+        fs::copy(&source, &path).unwrap();
+        let one = |v: &str| vec![v.to_owned()];
+        let last = n == 4;
+        let tags = [
+            (Field::Artist, one(artist)),
+            (Field::AlbumArtist, vec![]),
+            (Field::Title, if last { vec![] } else { one("LOUD SONG") }),
+            (Field::Album, one(if n == 2 { "big!" } else { "Big" })),
+            (Field::Date, if last { vec![] } else { one("2020") }),
+            (Field::Genre, if last { vec![] } else { one("House") }),
+            (Field::TrackNumber, if last { vec![] } else { one("1") }),
+            (Field::DiscNumber, vec![]),
+            (Field::TrackTotal, vec![]),
+        ];
+        edit::write(&path, 1, &tags.into_iter().collect()).unwrap();
+    }
+    let other = music.join("New/Other");
+    fs::create_dir(&other).unwrap();
+    for e in fs::read_dir(&folder).unwrap() {
+        let e = e.unwrap();
+        fs::copy(e.path(), other.join(e.file_name())).unwrap();
+    }
+    let config = s.dir.path().join("groovelint.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("check_case = true\n{text}")).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let before = tree(&music);
+    let page = format!("/folder?{}", encode(&[("lib", "1"), ("folder", "New/Big")]));
+    let fix = |folder: &[(&str, &str)], rule: &str| {
+        let form = encode(&[folder, &[("rule", rule)]].concat());
+        let a = s.post("/fix", &form);
+        assert_eq!(a.status, 303, "{rule}: {}", a.body);
+        let to = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        let to = to.unwrap().to_owned();
+        s.post(&to, "action=apply");
+        s.wait_until_idle();
+        assert!(!s.get(&to).body.contains("because of a problem"));
+        to
+    };
+    let here = [("lib", "1"), ("folder", "New/Big")];
+    let mut runs = Vec::new();
+    let rules = [
+        "tag-missing",
+        "tag-inconsistent",
+        "tag-case",
+        "track-duplicate",
+    ];
+    for rule in rules {
+        let button = format!("name=\"rule\" value=\"{rule}\"><button>Fix");
+        assert!(s.get(&page).body.contains(&button), "{rule}");
+        runs.push(fix(&here, rule));
+        assert!(!s.get(&page).body.contains(&button), "{rule}");
+    }
+    let read = |n: u32| {
+        let path = folder.join(format!("0{n} - Song {n}.mp3"));
+        let t = groovelint_core::read_track(&path).unwrap();
+        let all = [t.title, t.album, t.album_artist, t.track_number, t.date];
+        all.map(Option::unwrap_or_default).join("|")
+    };
+    assert_eq!(read(2), "Loud Song|Big|Ann|2|2020");
+    assert_eq!(read(4), "Song 4|Big|Ann|4|2020");
+    // everywhere, as far as it is certain
+    let count = |rule: &str| {
+        let rules = &s.report()["summary"]["by_rule"];
+        rules[rule].as_u64().unwrap_or(0)
+    };
+    let old = count("tag-missing");
+    assert!(old > 0);
+    runs.push(fix(&[], "tag-missing"));
+    assert!(count("tag-missing") < old);
+    assert_eq!(s.post("/fix", "rule=cover-missing").status, 400);
+    for run in runs.iter().rev() {
+        s.post(run, "action=undo");
+        s.wait_until_idle();
+    }
+    assert!(tree(&music) == before);
+}

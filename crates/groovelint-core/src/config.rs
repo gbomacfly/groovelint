@@ -22,6 +22,8 @@ pub struct Config {
     pub min_album_percent: u8,
     /// `cover-small` below this size (shorter side).
     pub min_cover_pixels: u32,
+    /// Report titles in capitals or without any (rule `tag-case`).
+    pub check_case: bool,
     /// Allowed genres; empty allows all.
     pub genres: Vec<String>,
     /// Merged genres: old name = new name.
@@ -46,6 +48,7 @@ impl Default for Config {
             always_album_artist: false,
             min_album_percent: 50,
             min_cover_pixels: 300,
+            check_case: false,
             genres: Vec::new(),
             genre_map: BTreeMap::new(),
             writable: Vec::new(),

@@ -3,6 +3,23 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-23
+
+### Added
+- “Fix” for more problems, for one album or everywhere at once, with preview and undo. It takes only
+  what the album or the file names say for sure (#11):
+  - missing tags: album artist, album, date and genre from the other tracks; title, artist and track
+    number from the file name
+  - different spellings of album title and album artist: the most frequent one for all
+  - missing disc numbers and double track numbers
+  - genres you have merged before
+- New rule `tag-case` for albums with titles in CAPITALS or all in lower case. Off until you switch it
+  on in the settings. (#11)
+
+### Changed
+- Sorting takes the disc number from folders such as `CD 2` if the tag is missing. (#14)
+- “Fix” respects exceptions and rules that are switched off. (#11)
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

@@ -48,9 +48,25 @@ die Suche durchsucht Album, Künstler und Ordner. Ein Klick öffnet das Album mi
 
 Dort kannst du:
 
-- überflüssige Leerzeichen und HTML-Reste mit einem Klick und Vorschau beheben,
+- viele Probleme mit einem Klick und Vorschau beheben, siehe unten,
 - mit *Change cover* ein Cover wählen,
 - eine Regel für diesen Ordner oder Künstler ignorieren. Die Ausnahmen stehen unter *Settings*.
+
+Der Knopf *Fix* erscheint, wo das Album selbst oder die Dateinamen sagen, was richtig ist:
+
+| Problem | Was *Fix* macht |
+|---|---|
+| Fehlende Tags | Album-Künstler, Album, Datum und Genre kommen von den anderen Tracks, Titel, Künstler und Tracknummer aus dem Dateinamen |
+| Verschiedene Schreibweisen von Albumtitel oder Album-Künstler | die häufigste für alle |
+| Fehlende Disc-Nummer | wenn nur eine Disc infrage kommt |
+| Tracknummer doppelt | die Nummern aus den Dateinamen |
+| Titel in GROSSBUCHSTABEN oder klein geschrieben | Jedes Wort Groß; die Regel ist aus, bis du sie in den Einstellungen einschaltest |
+| Leerzeichen, HTML-Reste, früher zusammengeführte Genres | räumt auf |
+
+Nummern aus Dateinamen gelten nur, wenn alle Namen der Disc verschiedene haben und zu den übrigen Tags
+passen. Was übrig bleibt, musst du selbst ansehen: Bearbeite es im Dateibrowser.
+
+Filterst du die Liste nach so einer Regel, korrigiert ein Knopf alle Alben auf einmal.
 
 Alle sechs Stunden wird neu eingelesen, mit *Scan now* sofort. Gelesen werden nur neue und geänderte
 Dateien, das geht schnell.

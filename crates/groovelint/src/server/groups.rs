@@ -2,8 +2,10 @@
 
 use super::files::store_plans;
 use super::*;
+use groovelint_core::album::Album;
 use groovelint_core::db::File;
 use groovelint_core::edit::{id3v1::Sync, Field};
+use groovelint_core::fixes;
 use groovelint_core::steps::{plan, Case, Group, Step};
 
 /// Files of one preview.
@@ -215,7 +217,7 @@ pub(super) async fn run(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     })
 }
 
-/// One click for the problems that a machine can solve alone.
+/// One click for the problems that can be solved without a decision.
 pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     if let Some(r) = still_changing(&app) {
         return Ok(r);
@@ -225,21 +227,66 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         // as it is: names can begin or end with a space
         let folder = field(&form, "folder").unwrap_or_default();
         let library = field(&form, "lib").and_then(|l| l.parse::<i64>().ok());
-        let mut files = files_in(&app, folder)?;
-        if let Some(id) = library {
-            // only the albums on that page, not everything below
-            files.retain(|(l, _)| l.id == id);
-            let all: Vec<File> = files.iter().map(|(_, f)| f.clone()).collect();
-            let (own, _) = covers::own(&all, Path::new(folder));
-            let own: BTreeSet<&Path> = own.iter().map(|f| f.path.as_path()).collect();
-            files.retain(|(_, f)| own.contains(f.path.as_path()));
+        let rule = field(&form, "rule").unwrap_or("whitespace");
+        let Some(title) = fix_title(rule) else {
+            return Ok(Err("There is no fix for this rule.".to_owned()));
+        };
+        let view = app.fresh_view()?;
+        let config = &view.config;
+        let (mut plans, mut left_out) = (Vec::new(), Vec::new());
+        let mut allowed = false;
+        for lib in &app.libraries {
+            if library.is_some_and(|id| id != lib.id) || !config.may_write(&lib.path) {
+                continue;
+            }
+            allowed = true;
+            let files = lock(&app.db).files_below(lib.id, Path::new(folder))?;
+            let albums = group(&files);
+            // with a library, only the albums on that page, not everything below
+            let here = |a: &&Album<'_>| library.is_none() || a.folder == Path::new(folder);
+            let covers = Covers::new(&[]);
+            let albums: Vec<_> = albums
+                .iter()
+                .filter(here)
+                .map(|a| (a, check(a, &covers, config)))
+                .collect();
+            let found = fixes::plan(&lib.path, &albums, rule, config, library.is_none());
+            plans.extend(found.0);
+            left_out.extend(found.1);
         }
-        let steps = [Step::Clean { fields: Vec::new() }];
-        let title = "Clean up spaces and HTML codes";
-        preview(&app, &files, folder, title, &steps)
+        if !allowed {
+            let text = "There are no files here that groovelint may change.";
+            return Ok(Err(text.to_owned()));
+        }
+        if plans.is_empty() && left_out.is_empty() {
+            let text = "Nothing can be fixed for sure here. Open an album to edit its files.";
+            return Ok(Err(text.to_owned()));
+        }
+        // that WAV files are not supported is no news in a whole folder
+        if !plans.is_empty() {
+            left_out.retain(|m| !m.ends_with("cannot be changed yet"));
+        }
+        let mut title = title.to_owned();
+        if !folder.is_empty() {
+            title += &format!(" in {folder}");
+        }
+        store_plans(&app, title, &plans, &left_out)
     });
     Ok(match answer.await? {
         Ok(run) => to_run(Some(run)),
         Err(e) => refuse(&e),
+    })
+}
+
+fn fix_title(rule: &str) -> Option<&'static str> {
+    Some(match rule {
+        "tag-missing" => "Fill in missing tags",
+        "tag-inconsistent" => "Same album title and album artist",
+        "tag-case" => "Titles in Normal Case",
+        "whitespace" | "html-entity" => "Clean up spaces and HTML codes",
+        "genre-merged" => "Genres merged before",
+        "disc-missing" => "Fill in disc numbers",
+        "track-duplicate" => "Track numbers from the file names",
+        _ => return None,
     })
 }

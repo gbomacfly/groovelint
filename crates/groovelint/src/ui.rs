@@ -18,6 +18,7 @@ use groovelint_core::db::Library;
 use groovelint_core::edit::id3v1::{self, Sync};
 use groovelint_core::edit::Fields;
 use groovelint_core::filename::SUGGESTIONS;
+use groovelint_core::fixes;
 use groovelint_core::is_cover;
 use groovelint_core::journal::{Change, Hash, Run, Status, Values};
 use groovelint_core::text::visible;
@@ -220,8 +221,8 @@ pub fn index(app: &App, view: &View, filter: &Filter) -> Html {
                         aria-label="Search";
                     button { "Search" }
                 }
-                @if matches!(filter.rule.as_str(), "whitespace" | "html-entity") && !hits.is_empty() {
-                    div .notice .row { span { "groovelint can clean this up everywhere at once, with a preview." } (fix_button(None, "", &filter.rule)) }
+                @if view.config.has(Feature::Fixes) && fixes::RULES.contains(&filter.rule.as_str()) && !hits.is_empty() {
+                    div .notice .row { span { "groovelint can fix this everywhere at once, as far as the answer is certain. You see a preview first." } (fix_button(None, "", &filter.rule)) }
                 }
                 @if hits.is_empty() && totals.findings > 0 { p { "Nothing matches this filter." } }
                 ul .albums {
@@ -359,7 +360,7 @@ pub fn folder(
                                 @for f in findings {
                                     li {
                                         span { (finding(f)) }
-                                        @if c.has(Feature::Fixes) { (fix_button(Some(lib.id), folder, f.rule)) }
+                                        @if c.has(Feature::Fixes) && fixes::possible(album, f, c) { (fix_button(Some(lib.id), folder, f.rule)) }
                                         // the music folder itself would be everything
                                         @if can_ignore && f.rule == "path-wrong" { (sort_button(lib.id, folder)) }
                                         @if can_ignore {
@@ -532,6 +533,13 @@ pub fn settings(app: &App, view: &View) -> Html {
                             span {
                                 "Always require an album artist" br;
                                 span .muted { "Otherwise only if the tracks have different artists" }
+                            }
+                        }
+                        label .check {
+                            input type="checkbox" name="check_case" checked[c.check_case];
+                            span {
+                                "Report titles in CAPITALS or all in lower case" br;
+                                span .muted { "Only if most titles of an album are like that" }
                             }
                         }
                         label {
@@ -797,10 +805,11 @@ pub fn bytes(n: u64) -> String {
 /// For problems that need no decision. Without a library, for everything.
 fn fix_button(library: Option<i64>, folder: &str, rule: &str) -> Html {
     html! {
-        @if matches!(rule, "whitespace" | "html-entity") {
+        @if fixes::RULES.contains(&rule) {
             form method="post" action="/fix" {
                 @if let Some(l) = library { input type="hidden" name="lib" value=(l); }
                 input type="hidden" name="folder" value=(folder);
+                input type="hidden" name="rule" value=(rule);
                 button { "Fix" }
             }
         }

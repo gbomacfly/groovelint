@@ -8,6 +8,7 @@ pub mod cover;
 pub mod db;
 pub mod edit;
 pub mod filename;
+pub mod fixes;
 pub mod genre;
 pub mod journal;
 pub mod scan;

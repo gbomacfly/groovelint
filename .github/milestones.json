@@ -67,7 +67,8 @@
       },
       {
         "title": "One-click fixes",
-        "body": "Spaces, HTML entities, album artist, track and disc numbers, upper and lower case."
+        "body": "Spaces, HTML entities, album artist, track and disc numbers, upper and lower case.",
+        "done": true
       },
       {
         "title": "Write WAV, AIFF, AAC, APE, Musepack and WavPack",

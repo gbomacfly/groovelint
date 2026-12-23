@@ -46,9 +46,25 @@ search looks at album, artist and folder. A click opens the album with all track
 
 There you can:
 
-- fix needless spaces and HTML codes with one click and a preview,
+- fix many problems with one click and a preview, see below,
 - choose a cover with *Change cover*,
 - ignore a rule for this folder or artist. The exceptions are listed under *Settings*.
+
+The button *Fix* appears where the album itself or the file names say what is right:
+
+| Problem | What *Fix* does |
+|---|---|
+| Missing tags | Album artist, album, date and genre come from the other tracks, title, artist and track number from the file name |
+| Different spellings of album title or album artist | the most frequent one for all |
+| Missing disc number | if only one disc is possible |
+| The same track number twice | the numbers from the file names |
+| Titles in CAPITALS or lower case | Every Word In Capitals; the rule is off until you switch it on in the settings |
+| Spaces, HTML codes, genres merged before | cleans up |
+
+Numbers from file names are only used if all names of the disc have different ones and agree with the
+other tags. What remains needs your eyes: edit it in the file browser.
+
+If you filter the list by such a rule, one button fixes all albums at once.
 
 Files are read again every six hours, or at once with *Scan now*. Only new and changed files are
 read, so this is quick.

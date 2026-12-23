@@ -64,6 +64,7 @@ Exit-Codes: `0` keine Probleme, `1` Probleme gefunden, `2` Fehler. Die Datenbank
 | `unreadable` | beschädigte Dateien |
 | `tag-missing` | kein Titel, Künstler, Album, Datum oder Genre; kein Album-Künstler bei mehreren Künstlern; keine Tracknummer bei mehreren Tracks |
 | `tag-inconsistent` | verschiedene Albumtitel oder Album-Künstler innerhalb eines Albums |
+| `tag-case` | die meisten Titel eines Albums in GROSSBUCHSTABEN oder ganz klein geschrieben (aus, bis du es einschaltest) |
 | `whitespace` | Leerzeichen am Anfang oder Ende von Tags |
 | `html-entity` | HTML-Code wie `&amp;` in Tags |
 | `disc-missing` | nur ein Teil der Tracks hat eine Disc-Nummer |
@@ -159,6 +160,7 @@ required_tags = ["title", "artist", "album", "album artist", "date", "genre", "t
 always_album_artist = false       # true: auch wenn alle Tracks denselben Künstler haben
 min_album_percent = 50            # track-missing nur, wenn so viel vom Album da ist
 min_cover_pixels = 300
+check_case = false                # true: Regel tag-case
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf

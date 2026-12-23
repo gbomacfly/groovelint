@@ -65,6 +65,7 @@ Exit codes: `0` no problems, `1` problems found, `2` error. The database is
 | `unreadable` | damaged files |
 | `tag-missing` | no title, artist, album, date or genre; no album artist if there are several artists; no track number if there are several tracks |
 | `tag-inconsistent` | different album titles or album artists within an album |
+| `tag-case` | most titles of an album in CAPITALS or all in lower case (off until you switch it on) |
 | `whitespace` | spaces at the start or end of tags |
 | `html-entity` | HTML code such as `&amp;` in tags |
 | `disc-missing` | only some tracks of a set have a disc number |
@@ -157,6 +158,7 @@ required_tags = ["title", "artist", "album", "album artist", "date", "genre", "t
 always_album_artist = false       # true: even if all tracks have the same artist
 min_album_percent = 50            # track-missing only if this much of the album is there
 min_cover_pixels = 300
+check_case = false                # true: rule tag-case
 genres = []                       # allowed genres, empty = all
 
 writable = []                     # music folders in which files may be changed

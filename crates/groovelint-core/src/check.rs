@@ -22,6 +22,10 @@ pub const RULES: &[(&str, &str)] = &[
         "tag-inconsistent",
         "Different album titles or album artists within an album",
     ),
+    (
+        "tag-case",
+        "Titles in CAPITALS or all in lower case (switch it on in the settings)",
+    ),
     ("whitespace", "Spaces at the start or end of tags"),
     ("html-entity", "HTML code such as &amp; in tags"),
     (
@@ -105,6 +109,9 @@ pub fn check(album: &Album<'_>, covers: &Covers, config: &Config) -> Vec<Finding
         genres(album, config, &mut out);
         if album.kind != Kind::Loose {
             inconsistent(album, &mut out);
+            if config.check_case {
+                case(album, &mut out);
+            }
             track_numbers(album, config, &mut out);
             cover(album, covers, config, &mut out);
         }
@@ -201,30 +208,31 @@ fn unreadable(album: &Album<'_>, out: &mut Vec<Finding>) {
     }
 }
 
-/// Fields missing on the same files are reported together: a file without any
-/// tags is one problem, not seven.
-fn missing_tags(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
-    let total = album.tracks().count();
+/// The tags this album has to have.
+pub(crate) fn required(album: &Album<'_>, config: &Config) -> Vec<Field> {
     let loose = album.kind == Kind::Loose;
     let artists: BTreeSet<String> = album
         .tracks()
         .filter_map(|(_, t)| t.artist.as_deref().map(key))
         .collect();
+    let needed = |field: &str| match field {
+        // players fall back to the artist, which only works if there is just one
+        "album artist" => !loose && (config.always_album_artist || artists.len() > 1),
+        // the order of a single track is no question
+        "track number" => !loose && album.tracks().count() > 1,
+        _ => true,
+    };
+    let wanted = |field: &str| config.required_tags.iter().any(|t| t == field);
+    let all = REQUIRED.iter().filter(|(f, _)| wanted(f) && needed(f));
+    all.copied().collect()
+}
+
+/// Fields missing on the same files are reported together: a file without any
+/// tags is one problem, not seven.
+fn missing_tags(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
+    let total = album.tracks().count();
     let mut groups: Vec<(Vec<String>, Vec<&str>)> = Vec::new();
-    for (field, get) in REQUIRED {
-        if !config.required_tags.iter().any(|t| t == field) {
-            continue;
-        }
-        let needed = match *field {
-            // players fall back to the artist, which only works if there is just one
-            "album artist" => !loose && (config.always_album_artist || artists.len() > 1),
-            // the order of a single track is no question
-            "track number" => !loose && total > 1,
-            _ => true,
-        };
-        if !needed {
-            continue;
-        }
+    for (field, get) in required(album, config) {
         let files: Vec<String> = album
             .tracks()
             .filter(|(_, t)| get(t).is_none_or(|v| v.trim().is_empty()))
@@ -267,6 +275,42 @@ fn inconsistent(album: &Album<'_>, out: &mut Vec<Finding>) {
                 files: odd.iter().map(|(f, _)| name(f)).collect(),
             });
         }
+    }
+}
+
+/// Most titles are in capitals or have none at all: files and an example.
+pub(crate) fn shouting<'a>(album: &Album<'a>) -> Option<(&'static str, Vec<&'a File>, &'a str)> {
+    type Test = fn(char) -> bool;
+    let titles = || {
+        let all = album
+            .tracks()
+            .filter_map(|(f, t)| Some((f, t.title.as_deref()?)));
+        // "DNA" and "XTC" are names, only longer words count
+        all.filter(|(_, t)| {
+            t.split_whitespace()
+                .any(|w| w.chars().filter(|c| c.is_alphabetic()).count() > 3)
+        })
+    };
+    let count = titles().count();
+    let tests: [(&str, Test); 2] = [
+        ("in capitals", char::is_lowercase),
+        ("in lower case", char::is_uppercase),
+    ];
+    tests.into_iter().find_map(|(text, other)| {
+        let hits: Vec<_> = titles().filter(|(_, t)| !t.contains(other)).collect();
+        let (_, example) = *hits.first()?;
+        let most = hits.len() > 1 && hits.len() * 2 > count;
+        most.then(|| (text, hits.into_iter().map(|(f, _)| f).collect(), example))
+    })
+}
+
+fn case(album: &Album<'_>, out: &mut Vec<Finding>) {
+    if let Some((text, files, example)) = shouting(album) {
+        out.push(Finding {
+            rule: "tag-case",
+            message: format!("{} titles {text}, e.g. {example:?}", files.len()),
+            files: files.into_iter().map(name).collect(),
+        });
     }
 }
 
@@ -319,7 +363,7 @@ fn has_html_entity(text: &str) -> bool {
 }
 
 /// "7", "07" and "7/12" are 7; "A1" is not a number.
-fn number(text: Option<&str>) -> Option<u32> {
+pub(crate) fn number(text: Option<&str>) -> Option<u32> {
     text?.split('/').next()?.trim().parse().ok()
 }
 
