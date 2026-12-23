@@ -1,5 +1,7 @@
 // Live progress of a scan. The page reloads once it is finished.
 const status = document.getElementById("scan");
+let edited = false;
+document.addEventListener("input", () => (edited = true));
 let running = status?.dataset.running === "true";
 
 async function poll() {
@@ -7,8 +9,8 @@ async function poll() {
     const s = await (await fetch("/status")).json();
     status.textContent = s.text;
     if (running && !s.running) {
-      // never throw away something being typed
-      const typing = document.activeElement?.matches("input, textarea");
+      // never throw away something typed or ticked
+      const typing = document.activeElement?.matches("input, textarea, select") || edited;
       if (!typing) return location.reload();
     }
     running = s.running;

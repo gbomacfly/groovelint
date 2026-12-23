@@ -31,7 +31,7 @@ button { font: inherit; font-size: .9rem; padding: .35rem .8rem; border: 1px sol
 button:hover { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-size: 1rem; }
-input[type=search], input[type=number], textarea { font: inherit; padding: .4rem .6rem; border: 1px solid var(--line);
+input[type=search], input[type=number], input[type=text], select, textarea { font: inherit; padding: .4rem .6rem; border: 1px solid var(--line);
   border-radius: 6px; background: var(--card); color: inherit; }
 
 .notice { margin: 1rem 1.25rem 0; padding: .75rem 1rem; border-radius: 6px; background: var(--warn-bg); overflow-wrap: anywhere; }
@@ -85,6 +85,20 @@ label input[type=number], textarea { display: block; margin-top: .3rem; }
 textarea { width: 100%; }
 .columns { columns: 10rem; }
 .columns label { break-inside: avoid; }
+
+.top nav { display: flex; gap: 1rem; }
+.row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin: 0 0 1rem; }
+main .notice { margin: 1rem 0; }
+.merge { position: sticky; top: 0; display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1.25rem; margin-bottom: 1rem;
+  padding: .75rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.merge input[type=text], .merge select { display: block; margin-top: .2rem; }
+.merge .check { padding-bottom: .4rem; }
+.genres { columns: 15rem; }
+.genres li { break-inside: avoid; padding: .15rem .5rem; }
+.genres .similar { margin: .2rem 0; border-radius: 6px; background: var(--warn-bg); }
+.actions { margin-bottom: 1rem; }
+tr.off { opacity: .5; }
+td button { white-space: nowrap; }
 
 @media (max-width: 45rem) {
   .albums > li { grid-template-columns: minmax(0, 1fr); }

@@ -95,7 +95,7 @@ fn album_folder(file: &Path) -> &Path {
 
 /// Spelling variants of a title compare equal: case, spaces, punctuation.
 /// Titles made of nothing else (like "!!!") are kept as they are.
-pub(crate) fn key(title: &str) -> String {
+pub fn key(title: &str) -> String {
     let k: String = title
         .chars()
         .filter(|c| c.is_alphanumeric())

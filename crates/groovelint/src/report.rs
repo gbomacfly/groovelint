@@ -11,6 +11,8 @@ use std::collections::BTreeMap;
 #[derive(Serialize)]
 pub struct Report {
     pub summary: Totals,
+    /// Tracks per genre.
+    pub genres: BTreeMap<String, usize>,
     pub albums: Vec<AlbumReport>,
 }
 
@@ -40,10 +42,12 @@ pub struct AlbumReport {
 pub fn report(db: &Db, libraries: &[Library], config: &Config) -> Result<Report> {
     let mut summary = Totals::default();
     let mut albums = Vec::new();
+    let mut genres = BTreeMap::new();
     for lib in libraries {
         let files = db.files(lib.id)?;
         let covers = Covers::new(&db.covers(lib.id)?);
         summary.files += files.len();
+        groovelint_core::genre::count(&files, &mut genres);
         for album in group(&files) {
             summary.albums += 1;
             let findings = check(&album, &covers, config);
@@ -67,5 +71,9 @@ pub fn report(db: &Db, libraries: &[Library], config: &Config) -> Result<Report>
             });
         }
     }
-    Ok(Report { summary, albums })
+    Ok(Report {
+        summary,
+        genres,
+        albums,
+    })
 }

@@ -12,6 +12,7 @@ pub struct Track {
     pub artist: Option<String>,
     pub album: Option<String>,
     pub album_artist: Option<String>,
+    /// Several are separated by [`crate::genre::SEPARATOR`].
     pub genre: Option<String>,
     pub date: Option<String>,
     pub track_number: Option<String>,
@@ -48,7 +49,8 @@ fn read(path: &Path) -> Result<Track, Box<dyn std::error::Error + Send + Sync>> 
     track.artist = get(ItemKey::TrackArtist);
     track.album = get(ItemKey::AlbumTitle);
     track.album_artist = get(ItemKey::AlbumArtist);
-    track.genre = get(ItemKey::Genre);
+    let genres: Vec<&str> = tag.get_strings(ItemKey::Genre).collect();
+    track.genre = (!genres.is_empty()).then(|| genres.join("\0"));
     track.date = get(ItemKey::RecordingDate).or_else(|| get(ItemKey::Year));
     track.track_number = get(ItemKey::TrackNumber);
     track.track_total = get(ItemKey::TrackTotal);

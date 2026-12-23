@@ -11,8 +11,8 @@ preview. Self-hosted, written in Rust, built for speed. The idea comes from
 code with it.
 
 > [!NOTE]
-> **Strictly read-only.** groovelint finds problems, it does not change your music.
-> Editing comes with v0.3, sorting files with v0.4, matching with v0.5. Plan:
+> **Read-only until you allow changes.** So far groovelint can merge genres, with preview
+> and undo. More editing follows, then sorting files (v0.4) and matching (v0.5). Plan:
 > [Roadmap (German)](docs/ROADMAP.de.md).
 
 > [!WARNING]
@@ -33,6 +33,7 @@ docker compose up -d
 
 Then open `http://<host>:3230`. The user in `compose.yaml` (1000:1000) must be able to
 write to `config` and to read the music, which is mounted read-only.
+To let groovelint change files, see [Changing files](#changing-files).
 
 > [!IMPORTANT]
 > There is no login. Only use it in your own network or behind a reverse proxy with one.
@@ -66,12 +67,29 @@ Exit codes: `0` no problems, `1` problems found, `2` error. The database is
 | `track-missing` | gaps in the numbering, or fewer tracks than the tags say, if at least half of the album is there |
 | `track-duplicate` | the same track number twice |
 | `cover-small` | the best cover is smaller than 300 pixels |
+| `genre-merged` | genres you have merged before that are back |
 | `genre-unknown` | genres that are not in your list (off until you set one) |
 | `filename-hidden` | invisible characters in file or folder names |
 | `cover-missing` | neither a cover file (`cover`, `folder`, `front`, `album`) nor embedded art |
 
 An album is a folder; disc folders such as `CD 01` belong to the album above them.
 Single tracks without a common album count as loose tracks.
+
+## Changing files
+
+Off by default. To switch it on, remove `:ro` from the music folder in `compose.yaml`,
+make sure the user may write there, and tick the folder under *Settings → Changing files*.
+Leave it off for folders whose tags another program manages, such as Lidarr.
+
+- Nothing changes without a preview. *Changes* lists everything and can undo it.
+- The new file is built next to the original, compared with it, and only then takes its
+  place in one step. If anything but the wanted field would change, the original stays.
+- In MP3 files, everything else stays the same byte for byte, including the data of
+  Traktor and Serato.
+- Refused with a reason: files with hard links, WAV and AIFF, MP3 without an ID3v2 tag,
+  ID3v2.2, and files that were changed in the meantime.
+
+It is still a young program: have a backup.
 
 ## Configuration
 
@@ -86,6 +104,11 @@ always_album_artist = false       # true: even if all tracks have the same artis
 min_album_percent = 50            # track-missing only if this much of the album is there
 min_cover_pixels = 300
 genres = []                       # allowed genres, empty = all
+
+writable = []                     # music folders in which files may be changed
+
+[genre_map]                       # merged genres, filled by the web UI
+"Hip-Hop" = "Hip Hop"
 
 [[ignore]]                        # everything below this folder
 folder = "Techno/My Mixes"

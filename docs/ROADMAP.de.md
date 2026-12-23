@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 23.12.2026. v0.2 (M2) fertig. Offen aus M0: der Vergleich mit bliss
+Stand: 23.12.2026. v0.3.0: Schreib-Fundament und Genres fertig. Als Nächstes Cover, Tags von Hand und Tags aus dem Dateinamen (v0.3.x). Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -96,12 +96,15 @@ Cargo-Workspace: heute `groovelint-core`, `groovelint` (CLI) und `testlib`. Weit
 ### M3: Bearbeiten (v0.3)
 Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 
+**Fertig in v0.3.0:** Fundament und „Genres zusammenführen“. MP3 läuft über einen eigenen Editor, der nur das gewünschte Feld austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. Noch offen: WAV/AIFF, MP3 ohne ID3v2-Tag, Genre für Dateien ohne Genre.
+
 **Fundament**
 - Schreiben ist aus, bis es pro Bibliothek eingeschaltet wird; der Musikordner muss dafür ohne `:ro` eingebunden sein
 - Jede Änderung zuerst als Vorschau (vorher/nachher), dann Freigabe einzeln oder für alle
 - Journal mit Undo pro Änderung und pro Lauf
 - Sicheres Schreiben: temporäre Datei, fsync, rename; Rechte, Besitzer und xattrs bleiben erhalten
 - Hardlinks erkennen und standardmäßig nicht anfassen
+- **Fremde Tag-Felder bleiben unangetastet**, auch unbekannte. DJ-Software legt dort z. B. Beatgrids und Cue-Punkte ab; ein Test mit echten Traktor-Dateien sichert das ab
 - **Zuständigkeit pro Bibliothek:** Lidarr oder groovelint. In Lidarr-Ordnern bleibt das Schreiben gesperrt, solange Lidarr dort Tags schreibt; es würde die Änderungen sonst wieder überschreiben
 
 **Genres zusammenführen**
@@ -158,7 +161,14 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 - Eine Vorlage pro Bibliothek; eine neue Regel `path-wrong` zeigt, was falsch liegt
 - Nach einer Änderung (z. B. neues Genre) schlägt groovelint den neuen Platz gleich mit vor; auf Wunsch ohne Nachfrage
 
-**Fertig, wenn:** eine komplette Umsortierung samt Undo wieder exakt den Ausgangszustand ergibt
+**DJ-Platte** (Kopie für Traktor auf einer externen Festplatte)
+- `groovelint sync /Volumes/PLATTE` kopiert ausgewählte Genres, Ordner oder Playlists; läuft auch auf dem Mac, mit der Musik als Netzlaufwerk
+- groovelint merkt sich, welche Datei wo auf der Platte liegt. Wird die Sammlung umsortiert, **bleibt der Pfad auf der Platte gleich**, sonst verliert Traktor die Verknüpfung
+- Geänderte Tags und Cover werden auf der Platte nachgezogen, ohne die von Traktor geschriebenen Daten zu überschreiben
+- Nie automatisch löschen: Was in der Sammlung fehlt, wird nur aufgelistet
+- Vorschau mit Platzbedarf vor jedem Lauf
+
+**Fertig, wenn:** eine komplette Umsortierung samt Undo wieder exakt den Ausgangszustand ergibt und Traktor nach einem Sync alle Tracks samt Cue-Punkten findet
 
 ### M5: Cover und Daten aus dem Netz (v0.5)
 **Zuerst Cover:** Suche nach Künstler und Album bei Cover Art Archive, Deezer und iTunes. Vorschläge mit Größe nebeneinander, ein Klick übernimmt. Braucht noch kein automatisches Matching.
@@ -197,7 +207,9 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - Automatik pro Regel mit Ruhezeit, damit halbfertige Alben unberührt bleiben
 - **Lidarr:** Webhook beim Import, Rescan nach Änderungen. Pfade ändert in Lidarr-Bibliotheken nur Lidarr, sonst hält es Dateien für fehlend und lädt sie womöglich neu
 - **Jellyfin, Navidrome:** Scan nach Änderungen auslösen, gebündelt
-- **Tdarr:** groovelint meldet Kandidaten (WAV, falsches Format, verdächtige Dateien) und stößt Tdarr per API an. Danach prüft es, ob Tags und Cover die Umwandlung überstanden haben, und stellt sie wieder her
+- **Tdarr**, beides einzeln schaltbar:
+  - *Umwandeln:* Regeln wie „WAV → FLAC“; groovelint stößt Tdarr per API an und prüft danach, ob Tags und Cover noch da sind. Fehlendes wird aus dem Journal wiederhergestellt
+  - *Prüfen:* Dateien auf Defekte testen lassen; Fehler erscheinen als eigener Befund neben `unreadable`
 - Benachrichtigungen über Apprise, Prometheus-Endpoint `/metrics`
 - **Fertig, wenn:** eine neue Datei ohne Handgriff richtig getaggt und einsortiert in Jellyfin ankommt
 
@@ -213,7 +225,7 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - Doku und Regel-Vorlagen
 
 ### Danach
-- **DJ-Paket:** BPM und Tonart anzeigen, prüfen und in Tags schreiben; Pfade in rekordbox- und Traktor-Sammlungen nach dem Sortieren anpassen
+- **DJ-Paket:** BPM und Tonart anzeigen, prüfen und in Tags schreiben; Pfade direkt in Traktor- und rekordbox-Sammlungen anpassen
 - Statistikseite (Genres, Jahre, Formate, Wachstum), ReplayGain, Lyrics, Klassik-Regeln, Regeln als Plugin (WASM)
 
 ## Installation
@@ -263,7 +275,7 @@ Stimmen aus dem [bliss-Ideenforum](https://ideas.blisshq.com/forums/21939-bliss/
 |---|---|
 | Datenverlust beim Schreiben | Nur-Lesen als Standard, Journal, Abbruchtests in CI |
 | Lidarr und wir arbeiten gegeneinander | Zuständigkeit pro Bibliothek, ab M3 |
-| Umsortieren bricht Pfade in Playlists und DJ-Software | `.m3u` wird angepasst, Vorschau und Undo; rekordbox und Traktor erst später, bis dahin Hinweis vor dem Sortieren |
+| Umsortieren bricht Pfade in Playlists und DJ-Software | `.m3u` wird angepasst, Vorschau und Undo; auf der DJ-Platte bleiben die Pfade stabil (M4) |
 | Falsche Online-Treffer | Schwelle plus Abstand zum Zweitplatzierten, Testset in CI |
 | [AcoustID](https://acoustid.org/webservice) verlangt ab 1.1.2027 auch beim Nachschlagen einen Benutzer-Key; nur nicht-kommerziell, max. 3 Anfragen/s | Key in der Konfiguration, ohne Key läuft alles außer Fingerprints |
 | Große Dateien werden für kleine Tag-Änderungen komplett neu geschrieben | Padding nutzen, Schreibvorgänge pro Datei bündeln |
@@ -271,6 +283,4 @@ Stimmen aus dem [bliss-Ideenforum](https://ideas.blisshq.com/forums/21939-bliss/
 
 ## Offen
 
-- Was genau soll Tdarr übernehmen: umwandeln, prüfen oder beides?
-- Welche DJ-Software, falls überhaupt?
 - Größe und Formate der echten Bibliothek, für realistische Budgets

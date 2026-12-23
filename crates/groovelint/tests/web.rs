@@ -1,7 +1,9 @@
 use groovelint_testlib::generate::{generate, Options};
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -33,6 +35,10 @@ impl Server {
             defect_percent: 60,
         };
         generate(&dir.path().join("music"), &opts).unwrap();
+        Self::start_in(dir)
+    }
+
+    fn start_in(dir: tempfile::TempDir) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_groovelint"))
             .args(["serve", "--listen", "127.0.0.1:0", "--scan-hours", "0"])
             .arg(dir.path().join("music"))
@@ -91,6 +97,29 @@ impl Server {
         serde_json::from_str(&self.get("/api/report").body).unwrap()
     }
 
+    fn music(&self) -> PathBuf {
+        self.dir.path().join("music")
+    }
+
+    fn allow_changes(&self) {
+        let music = self.music().canonicalize().unwrap();
+        let text = format!("writable = [{:?}]\n", music.to_str().unwrap());
+        fs::write(self.dir.path().join("groovelint.toml"), text).unwrap();
+    }
+
+    /// Creates a preview and returns its address.
+    fn plan(&self, form: &[(&str, &str)]) -> String {
+        let a = self.post("/genres", &encode(form));
+        assert_eq!(a.status, 303, "{}", a.body);
+        let location = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        location.unwrap().to_owned()
+    }
+
+    fn wait_until_idle(&self) {
+        std::thread::sleep(Duration::from_millis(50));
+        self.wait_for_scan();
+    }
+
     fn wait_for_scan(&self) {
         let start = Instant::now();
         loop {
@@ -102,6 +131,53 @@ impl Server {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
+
+/// Content of all audio files, damaged ones included.
+fn contents(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let found = groovelint_core::walk(root).audio;
+    let read = |p: &Path| fs::read(root.join(p)).unwrap();
+    found
+        .iter()
+        .map(|e| (e.path.clone(), read(&e.path)))
+        .collect()
+}
+
+/// All tags, for formats that are not restored byte for byte.
+fn tags(root: &Path) -> BTreeMap<PathBuf, Result<groovelint_core::Track, String>> {
+    let found = groovelint_core::walk(root).audio;
+    let read = |p: &Path| groovelint_core::read_track(&root.join(p));
+    found
+        .iter()
+        .map(|e| (e.path.clone(), read(&e.path)))
+        .collect()
+}
+
+/// Nothing but the genre may differ.
+fn assert_only_genre_differs(old: &Path, new: &Path) {
+    let (old, new) = (tags(old), tags(new));
+    assert_eq!(old.len(), new.len());
+    for (path, before) in old {
+        let (Ok(mut before), Ok(mut after)) = (before, new[&path].clone()) else {
+            assert!(new[&path].is_err(), "{path:?}");
+            continue;
+        };
+        before.genre = None;
+        after.genre = None;
+        assert_eq!(before, after, "{path:?}");
+    }
+}
+
+fn leftovers(root: &Path) -> usize {
+    let mut n = 0;
+    for e in fs::read_dir(root).unwrap().map(Result::unwrap) {
+        if e.file_type().unwrap().is_dir() {
+            n += leftovers(&e.path());
+        } else if e.file_name().to_string_lossy().starts_with(".groovelint") {
+            n += 1;
+        }
+    }
+    n
 }
 
 fn encode(pairs: &[(&str, &str)]) -> String {
@@ -238,4 +314,131 @@ fn stops_on_sigterm() {
         .unwrap();
     assert!(s.child.wait().unwrap().success());
     assert!(start.elapsed() < Duration::from_secs(3));
+}
+
+#[test]
+fn merging_genres_and_undoing() {
+    let s = Server::start(800);
+    let copy = s.dir.path().join("copy");
+    let status = Command::new("cp")
+        .args(["-a"])
+        .arg(s.music())
+        .arg(&copy)
+        .status();
+    assert!(status.unwrap().success());
+    let count = |genre: &str| s.report()["genres"][genre].as_u64().unwrap_or(0);
+    let (jazz, metal, rock) = (count("Jazz"), count("Metal"), count("Rock"));
+    assert!(jazz > 0 && metal > 0);
+
+    let form = [("genre", "Jazz"), ("genre", "Metal"), ("target", "Rock")];
+    let url = s.plan(&[&form[..], &[("remember", "on")]].concat());
+    let preview = s.get(&url).body;
+    assert!(preview.contains(&format!("Preview for {} files", jazz + metal)));
+    // not allowed yet: neither offered nor carried out
+    assert!(preview.contains("may not change files here yet"));
+    let remembered = || s.get("/genres").body.contains("Remembered");
+    assert!(!remembered());
+    s.post(&url, "action=apply");
+    s.wait_until_idle();
+    assert_eq!(count("Jazz"), jazz);
+    assert!(contents(&s.music()) == contents(&copy));
+
+    s.allow_changes();
+    s.post(&url, "action=apply");
+    s.wait_until_idle();
+    assert_eq!((count("Jazz"), count("Metal")), (0, 0));
+    assert_eq!(count("Rock"), rock + jazz + metal);
+    assert!(remembered());
+    assert_only_genre_differs(&copy, &s.music());
+    assert_eq!(leftovers(&s.music()), 0);
+    let done = s.get(&url).body;
+    assert!(
+        done.contains(&format!("{} changed", jazz + metal)),
+        "{done}"
+    );
+
+    // somebody else changes a file: undoing must not touch it
+    let changed = tags(&copy)
+        .into_iter()
+        .find(|(_, t)| t.as_ref().is_ok_and(|t| t.genre.as_deref() == Some("Jazz")))
+        .unwrap()
+        .0;
+    let foreign = s.music().join(&changed);
+    groovelint_core::edit::set_genres(&foreign, 0, &["Mine".into()]).unwrap();
+    s.post(&url, "action=undo");
+    s.wait_until_idle();
+    assert_eq!(groovelint_core::edit::genres(&foreign).unwrap(), ["Mine"]);
+    assert!(!remembered());
+    assert!(s.get(&url).body.contains("nothing was changed"));
+    groovelint_core::edit::set_genres(&foreign, 0, &["Jazz".into()]).unwrap();
+    assert_eq!(tags(&copy), tags(&s.music()));
+}
+
+#[test]
+fn remembered_genres_come_back_as_findings() {
+    let s = Server::start(500);
+    s.allow_changes();
+    let url = s.plan(&[
+        ("genre", "Pop"),
+        ("target", "Dance Pop"),
+        ("remember", "on"),
+    ]);
+    s.post(&url, "action=apply");
+    s.wait_until_idle();
+    assert!(s.report()["summary"]["by_rule"]["genre-merged"].is_null());
+
+    let (path, _) = tags(&s.music())
+        .into_iter()
+        .find(|(_, t)| {
+            t.as_ref()
+                .is_ok_and(|t| t.genre.as_deref() == Some("Dance Pop"))
+        })
+        .unwrap();
+    groovelint_core::edit::set_genres(&s.music().join(path), 0, &["Pop".into()]).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    assert_eq!(s.report()["summary"]["by_rule"]["genre-merged"], 1);
+    assert!(s.get("/genres").body.contains("Merge them again"));
+    assert_eq!(s.post("/genres/again", "").status, 303);
+}
+
+/// Killed at several moments in the middle of the work: every file is either the
+/// old or the new one, and afterwards everything can be finished and undone.
+#[test]
+fn survives_being_killed() {
+    let mut s = Server::start(2500);
+    s.allow_changes();
+    let copy = s.dir.path().join("copy");
+    let status = Command::new("cp")
+        .args(["-a"])
+        .arg(s.music())
+        .arg(&copy)
+        .status();
+    assert!(status.unwrap().success());
+    let genres = ["Rock", "Electronic", "Hip Hop", "Jazz", "Pop"];
+    let mut form: Vec<_> = genres.iter().map(|g| ("genre", *g)).collect();
+    form.push(("target", "Größe & Co."));
+    let url = s.plan(&form);
+
+    for wait in [30, 90, 170] {
+        s.post(&url, "action=apply");
+        std::thread::sleep(Duration::from_millis(wait));
+        s.child.kill().unwrap(); // SIGKILL
+        s.child.wait().unwrap();
+        assert_only_genre_differs(&copy, &s.music());
+        let dir = std::mem::replace(&mut s.dir, tempfile::tempdir().unwrap());
+        s = Server::start_in(dir);
+        assert_eq!(leftovers(&s.music()), 0);
+    }
+    s.post(&url, "action=apply");
+    s.wait_until_idle();
+    assert_eq!(s.report()["genres"]["Jazz"].as_u64(), None);
+    s.post(&url, "action=undo");
+    s.wait_until_idle();
+    assert_eq!(tags(&copy), tags(&s.music()));
+    // MP3 files are even the same byte for byte
+    let (old, new) = (contents(&copy), contents(&s.music()));
+    let mp3 = |p: &Path| p.extension().is_some_and(|e| e == "mp3");
+    let different = old.iter().filter(|(p, c)| mp3(p) && new[*p] != **c);
+    assert_eq!(different.count(), 0);
 }

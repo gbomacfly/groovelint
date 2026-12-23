@@ -3,6 +3,7 @@
 use crate::album::{disc_folder, key, Album, Kind};
 use crate::config::Config;
 use crate::db::{Cover, File};
+use crate::genre;
 use crate::text::{hidden_char, visible};
 use crate::Track;
 use serde::Serialize;
@@ -23,6 +24,10 @@ pub const RULES: &[(&str, &str)] = &[
     ),
     ("whitespace", "Spaces at the start or end of tags"),
     ("html-entity", "HTML code such as &amp; in tags"),
+    (
+        "genre-merged",
+        "Genres you have merged before that have turned up again",
+    ),
     ("genre-unknown", "Genres that are not in your list"),
     (
         "disc-missing",
@@ -148,17 +153,24 @@ fn hidden_names(album: &Album<'_>, out: &mut Vec<Finding>) {
 }
 
 fn genres(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
-    if config.genres.is_empty() {
-        return;
-    }
     let mut unknown: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (f, t) in album.tracks() {
-        let genre = t.genre.as_deref().filter(|g| !g.trim().is_empty());
-        if let Some(g) = genre.filter(|g| !config.genres.iter().any(|k| k == g)) {
-            unknown.entry(g).or_default().push(name(f));
+        for g in genre::split(t.genre.as_deref()).filter(|g| !g.trim().is_empty()) {
+            let fine = config.genres.is_empty() || config.genres.iter().any(|k| k == g);
+            if !fine || config.genre_map.contains_key(g) {
+                unknown.entry(g).or_default().push(name(f));
+            }
         }
     }
     for (genre, files) in unknown {
+        if let Some(target) = config.genre_map.get(genre) {
+            out.push(Finding {
+                rule: "genre-merged",
+                message: format!("genre {genre:?} should be {target:?}"),
+                files,
+            });
+            continue;
+        }
         let similar = config.genres.iter().find(|k| key(k) == key(genre));
         let hint = similar.map_or(String::new(), |k| format!(", did you mean {k:?}?"));
         out.push(Finding {
@@ -266,7 +278,13 @@ fn dirty_text(album: &Album<'_>, out: &mut Vec<Finding>) {
         for (field, get) in TEXT {
             let hits: Vec<_> = album
                 .tracks()
-                .filter_map(|(f, t)| Some((f, get(t)?)))
+                // a track can have several genres
+                .flat_map(|(f, t)| {
+                    get(t)
+                        .into_iter()
+                        .flat_map(|v| v.split('\0'))
+                        .map(move |v| (f, v))
+                })
                 .filter(|(_, v)| test(v))
                 .collect();
             if let Some((_, example)) = hits.first() {

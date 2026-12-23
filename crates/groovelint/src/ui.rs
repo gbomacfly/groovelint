@@ -2,15 +2,17 @@
 
 use crate::report::AlbumReport;
 use crate::server::{App, Filter, ScanState, View};
-use groovelint_core::album::{Album, Kind};
+use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
 use groovelint_core::config::Ignore;
 use groovelint_core::db::Library;
+use groovelint_core::journal::{Change, Run, Status};
 use groovelint_core::text::visible;
 use maud::{html, Html, DOCTYPE};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::{SystemTime, UNIX_EPOCH};
 
-const PER_PAGE: usize = 100;
+pub const PER_PAGE: usize = 100;
 
 fn query(pairs: &[(&str, &str)]) -> String {
     let mut q = form_urlencoded::Serializer::new(String::new());
@@ -61,8 +63,11 @@ pub fn message(title: &str, text: &str) -> Html {
 
 pub fn scan_text(s: &ScanState) -> String {
     match (s.running, s.finished) {
-        (true, _) if s.total > 0 => format!("Reading {} of {} files", s.done, s.total),
-        (true, _) => "Looking for changes".to_owned(),
+        (true, _) if s.total > 0 => {
+            format!("{} {} of {} files", s.activity, s.done, s.total)
+        }
+        (true, _) if s.activity == "Reading" => "Looking for changes".to_owned(),
+        (true, _) => format!("{} files", s.activity),
         (false, Some(t)) => {
             let minutes = t.elapsed().as_secs() / 60;
             match minutes {
@@ -85,7 +90,12 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                 input type="hidden" name="back" value=(back);
                 button disabled[scan.running] { "Scan now" }
             }
-            a href="/settings" { "Settings" }
+            nav {
+                a href="/" { "Problems" }
+                a href="/genres" { "Genres" }
+                a href="/changes" { "Changes" }
+                a href="/settings" { "Settings" }
+            }
         }
         @if let Some(e) = &view.config_error {
             div .notice {
@@ -246,7 +256,8 @@ fn tag(value: Option<&str>) -> Html {
     let start = v.len() - v.trim_start().len();
     let spaces = |s: &str| "␣".repeat(s.chars().count());
     html! {
-        @if core.is_empty() { mark { (spaces(v)) } }
+        @if v.contains('\0') { (visible(&v.replace('\0', " / "))) }
+        @else if core.is_empty() { mark { (spaces(v)) } }
         @else {
             @if start > 0 { mark { (spaces(&v[..start])) } }
             (visible(core))
@@ -416,6 +427,20 @@ pub fn settings(app: &App, view: &View) -> Html {
                             textarea name="genres" rows="8" { (c.genres.join("\n")) }
                         }
                     }
+                    fieldset {
+                        legend { "Changing files" }
+                        p .muted {
+                            "Off by default. Leave it off for folders whose tags another program manages, "
+                            "such as Lidarr: it would overwrite the changes."
+                        }
+                        @for lib in &app.libraries {
+                            @let path = lib.path.to_string_lossy();
+                            label .check {
+                                input type="checkbox" name="writable" value=(path) checked[c.may_write(&lib.path)];
+                                span { "groovelint may change files in " (visible(&path)) }
+                            }
+                        }
+                    }
                     button .primary { "Save" }
                 }
                 h2 { "Exceptions" }
@@ -441,4 +466,246 @@ pub fn settings(app: &App, view: &View) -> Html {
             }
         },
     )
+}
+
+pub fn genres(app: &App, view: &View) -> Html {
+    let c = &view.config;
+    // different spellings end up next to each other
+    let mut groups: BTreeMap<String, Vec<(&str, usize)>> = BTreeMap::new();
+    for (genre, n) in &view.report.genres {
+        groups.entry(key(genre)).or_default().push((genre, *n));
+    }
+    let returned: usize = (c.genre_map.keys())
+        .filter_map(|g| view.report.genres.get(g))
+        .sum();
+    page(
+        "Genres",
+        html! {
+            (header(app, view, "/genres"))
+            main {
+                h1 { (view.report.genres.len()) " genres" }
+                p .muted {
+                    "Select the genres to merge and enter the one they should get. "
+                    "You see a preview before anything changes."
+                }
+                @if returned > 0 {
+                    form .notice .row method="post" action="/genres/again" {
+                        span { "Genres you have merged before are back on " (returned) " tracks." }
+                        button { "Merge them again" }
+                    }
+                }
+                form method="post" action="/genres" {
+                    div .merge {
+                        label { "New genre"
+                            input type="text" name="target" list="known" autocomplete="off" required;
+                        }
+                        datalist #known {
+                            @for g in view.report.genres.keys() { option value=(g) {} }
+                        }
+                        label { "If a track has other genres, too"
+                            select name="others" {
+                                option value="keep" { "keep them" }
+                                option value="replace" { "remove them" }
+                            }
+                        }
+                        label .check {
+                            input type="checkbox" name="remember" checked;
+                            span { "Remember for new files" }
+                        }
+                        button .primary { "Preview" }
+                    }
+                    ul .genres {
+                        @for group in groups.values() {
+                            li .similar[group.len() > 1] {
+                                @for (genre, n) in group {
+                                    label .check {
+                                        input type="checkbox" name="genre" value=(genre);
+                                        span { (tag(Some(genre))) " " span .muted { (n) } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                @if !c.genre_map.is_empty() {
+                    h2 { "Remembered" }
+                    ul .findings {
+                        @for (old, new) in &c.genre_map {
+                            li {
+                                span { (tag(Some(old))) " → " (visible(new)) }
+                                form method="post" action="/genres/forget" {
+                                    input type="hidden" name="genre" value=(old);
+                                    button { "Forget" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+fn ago(created: i64) -> String {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH);
+    let minutes = (now.map_or(0, |d| d.as_secs() as i64) - created).max(0) / 60;
+    match minutes {
+        0 => "just now".to_owned(),
+        1..=119 => format!("{minutes} min ago"),
+        120..=2879 => format!("{} h ago", minutes / 60),
+        _ => format!("{} days ago", minutes / 1440),
+    }
+}
+
+fn run_state(run: &Run) -> String {
+    if !run.started {
+        let skipped = run.count(Status::Skipped);
+        let planned = run.total() - skipped;
+        return match skipped {
+            0 => format!("Preview for {planned} files, nothing changed yet"),
+            _ => format!("Preview for {planned} files, {skipped} left out, nothing changed yet"),
+        };
+    }
+    let parts = [
+        (Status::Done, "changed"),
+        (Status::Undone, "restored"),
+        (Status::Failed, "not changed because of a problem"),
+        (Status::Planned, "still open"),
+        (Status::Skipped, "left out"),
+    ];
+    let parts: Vec<String> = parts
+        .into_iter()
+        .filter(|(s, _)| run.count(*s) > 0)
+        .map(|(s, text)| format!("{} {text}", run.count(s)))
+        .collect();
+    format!("{} files: {}", run.total(), parts.join(", "))
+}
+
+pub fn runs(app: &App, view: &View, runs: &[Run]) -> Html {
+    page(
+        "Changes",
+        html! {
+            (header(app, view, "/changes"))
+            main {
+                h1 { "Changes" }
+                @if runs.is_empty() { p .muted { "Nothing has been changed yet." } }
+                ul .albums {
+                    @for r in runs {
+                        li {
+                            a href={ "/changes/" (r.id) } {
+                                strong { (visible(&r.title)) }
+                                small { (ago(r.created)) }
+                            }
+                            span { (run_state(r)) }
+                        }
+                    }
+                }
+            }
+        },
+    )
+}
+
+pub fn run(app: &App, view: &View, run: &Run, changes: &[Change], current: usize) -> Html {
+    let url = format!("/changes/{}", run.id);
+    let here = match current {
+        0 => url.clone(),
+        n => format!("{url}?page={n}"),
+    };
+    let action = |name: &str, change: Option<i64>, class: &str, text: &str, off: bool| {
+        html! {
+            form method="post" action=(url) {
+                input type="hidden" name="action" value=(name);
+                input type="hidden" name="back" value=(here);
+                @if let Some(c) = change { input type="hidden" name="change" value=(c); }
+                button class=(class) disabled[off] { (text) }
+            }
+        }
+    };
+    let locked: Vec<String> = app
+        .libraries
+        .iter()
+        .filter(|l| !view.config.may_write(&l.path))
+        .filter(|l| changes.iter().any(|c| c.plan.library == l.path))
+        .map(|l| visible(&l.path.to_string_lossy()))
+        .collect();
+    let busy = app.scan_state().running;
+    let open = run.count(Status::Planned) + run.count(Status::Failed);
+    let done = run.count(Status::Done);
+    let pages = run.total().div_ceil(PER_PAGE).max(1);
+    page(
+        &run.title,
+        html! {
+            (header(app, view, &here))
+            main {
+                p { a href="/changes" { "All changes" } }
+                h1 { (visible(&run.title)) }
+                p { (run_state(run)) }
+                @if !locked.is_empty() && (open > 0 || done > 0) {
+                    div .notice {
+                        strong { "groovelint may not change files here yet. " }
+                        "Allow it for " (locked.join(", ")) " in the " a href="/settings" { "settings" } "."
+                    }
+                }
+                div .actions {
+                    @if open > 0 {
+                        @let text = if run.started && run.count(Status::Failed) > 0 {
+                            format!("Try {open} files again")
+                        } else if run.started {
+                            format!("Change the other {open} files")
+                        } else {
+                            format!("Change {open} files")
+                        };
+                        (action("apply", None, "primary", &text, busy || !locked.is_empty()))
+                    }
+                    @if done > 0 {
+                        (action("undo", None, "", &format!("Undo all {done}"), busy || !locked.is_empty()))
+                    }
+                    @if !run.started { (action("discard", None, "", "Discard", false)) }
+                }
+                div .scroll {
+                    table {
+                        thead { tr { th { "File" } th { "Before" } th { "After" } th { "State" } th {} } }
+                        tbody {
+                            @for c in changes {
+                                tr .affected[c.status == Status::Failed] .off[c.status == Status::Skipped] {
+                                    td .file { (visible(&c.plan.path.to_string_lossy())) }
+                                    td { (values(&c.plan.before)) }
+                                    td { (values(&c.plan.after)) }
+                                    td {
+                                        (c.status.name())
+                                        @if let Some(m) = &c.message { ": " (visible(m)) }
+                                    }
+                                    td {
+                                        @match c.status {
+                                            Status::Planned if !run.started =>
+                                                (action("toggle", Some(c.id), "", "Leave out", false)),
+                                            Status::Skipped if !run.started =>
+                                                (action("toggle", Some(c.id), "", "Include", false)),
+                                            Status::Done =>
+                                                (action("undo", Some(c.id), "", "Undo", busy || !locked.is_empty())),
+                                            _ => {}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                @if pages > 1 {
+                    nav .pages aria-label="Pages" {
+                        @if current > 0 { a href={ (url) "?page=" (current - 1) } { "Previous" } }
+                        span { "Page " (current + 1) " of " (pages) }
+                        @if current + 1 < pages { a href={ (url) "?page=" (current + 1) } { "Next" } }
+                    }
+                }
+            }
+        },
+    )
+}
+
+fn values(genres: &[String]) -> Html {
+    html! {
+        @for (i, g) in genres.iter().enumerate() { @if i > 0 { " / " } (tag(Some(g))) }
+        @if genres.is_empty() { (tag(None)) }
+    }
 }

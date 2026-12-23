@@ -15,17 +15,20 @@ use groovelint_core::album::group;
 use groovelint_core::check::{check, Covers, REQUIRED, RULES};
 use groovelint_core::config::{Config, Ignore};
 use groovelint_core::db::{Db, Library};
-use groovelint_core::embedded_cover;
+use groovelint_core::journal::Plan;
 use groovelint_core::scan::scan;
 use groovelint_core::text::visible;
+use groovelint_core::{apply, edit, embedded_cover, genre};
 use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub struct Options {
     pub db: Db,
@@ -48,6 +51,8 @@ pub struct View {
 #[derive(Default, Clone)]
 pub struct ScanState {
     pub running: bool,
+    /// What is counted, such as "Reading".
+    pub activity: &'static str,
     pub done: usize,
     pub total: usize,
     pub finished: Option<Instant>,
@@ -60,9 +65,19 @@ pub struct App {
     pub libraries: Vec<Library>,
     view: RwLock<Arc<View>>,
     scan: Mutex<ScanState>,
-    wake: SyncSender<()>,
+    tasks: Sender<Task>,
+    /// Several requests for a scan are one.
+    scan_queued: AtomicBool,
     /// Only one change of the configuration or the view at a time.
     changes: Mutex<()>,
+}
+
+/// Scans and changes run one after the other in a single thread, so a scan never
+/// sees half of a change.
+enum Task {
+    Scan,
+    Apply(i64),
+    Undo(i64, Option<i64>),
 }
 
 /// A panic in one request must not take down all others.
@@ -78,8 +93,21 @@ impl App {
             .clone()
     }
 
+    fn progress(&self, done: usize, total: usize) {
+        let mut s = lock(&self.scan);
+        (s.done, s.total) = (done, total);
+    }
+
     pub fn scan_state(&self) -> ScanState {
         lock(&self.scan).clone()
+    }
+
+    fn request(&self, task: Task) {
+        if matches!(task, Task::Scan) && self.scan_queued.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        // fails only if the thread is gone, which ends the program anyway
+        let _ = self.tasks.send(task);
     }
 
     fn rebuild(&self) -> Result<()> {
@@ -135,15 +163,19 @@ pub fn serve(o: Options) -> Result<()> {
     if let Some(e) = &view.config_error {
         bail!("{e}");
     }
-    // one place in the queue: further requests during a scan are the same request
-    let (wake, requests) = mpsc::sync_channel(1);
+    let interrupted = apply::recover(&o.db)?;
+    if interrupted > 0 {
+        eprintln!("groovelint: checked {interrupted} changes that were interrupted");
+    }
+    let (tasks, queue) = mpsc::channel();
     let app = Arc::new(App {
         db: Mutex::new(o.db),
         config_file: o.config_file,
         libraries: o.libraries,
         view: RwLock::new(Arc::new(view)),
         scan: Mutex::default(),
-        wake,
+        tasks,
+        scan_queued: AtomicBool::new(false),
         changes: Mutex::new(()),
     });
     // its own connection, so that pages stay available during a scan
@@ -152,7 +184,7 @@ pub fn serve(o: Options) -> Result<()> {
     let pause = Duration::from_secs(u64::from(o.scan_hours) * 3600);
     std::thread::Builder::new()
         .name("scan".into())
-        .spawn(move || scan_loop(&scanner, scan_db, &requests, pause))?;
+        .spawn(move || work(&scanner, scan_db, &queue, pause))?;
 
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
@@ -188,52 +220,129 @@ async fn stop_signal() {
     }
 }
 
-fn scan_loop(app: &App, mut db: Db, requests: &mpsc::Receiver<()>, pause: Duration) {
+fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration) {
+    let mut task = Task::Scan;
+    let mut last_scan = Instant::now();
     loop {
+        let old = app.scan_state();
         *lock(&app.scan) = ScanState {
             running: true,
+            activity: match task {
+                Task::Scan => "Reading",
+                Task::Apply(_) => "Changing",
+                Task::Undo(..) => "Undoing",
+            },
             ..ScanState::default()
         };
-        let mut errors = Vec::new();
-        for lib in &app.libraries {
-            let progress = |done, total| {
-                let mut s = lock(&app.scan);
-                (s.done, s.total) = (done, total);
-            };
-            match scan(&mut db, lib, false, progress) {
-                Ok(s) => {
-                    eprintln!(
-                        "groovelint: {}: {} files, {} read, {} removed",
-                        visible(&lib.path.to_string_lossy()),
-                        s.files,
-                        s.read,
-                        s.removed
-                    );
-                    errors.extend(s.errors);
-                }
-                Err(e) => errors.push(e.to_string()),
+        let mut errors = match task {
+            Task::Scan => {
+                app.scan_queued.store(false, Ordering::SeqCst);
+                scan_all(app, &mut db)
             }
-        }
+            Task::Apply(run) => change_files(app, &mut db, run, None),
+            Task::Undo(run, change) => change_files(app, &mut db, run, Some(change)),
+        };
         if let Err(e) = app.rebuild() {
             errors.push(format!("{e:#}"));
         }
         for e in &errors {
             eprintln!("groovelint: {}", visible(e));
         }
+        let scanned = matches!(task, Task::Scan);
+        if scanned {
+            last_scan = Instant::now();
+        }
         *lock(&app.scan) = ScanState {
-            finished: Some(Instant::now()),
-            errors,
+            finished: if scanned {
+                Some(last_scan)
+            } else {
+                old.finished
+            },
+            errors: if scanned || !errors.is_empty() {
+                errors
+            } else {
+                old.errors
+            },
             ..ScanState::default()
         };
         let next = if pause.is_zero() {
-            requests.recv().map_err(|_| RecvTimeoutError::Disconnected)
+            queue.recv().map_err(|_| RecvTimeoutError::Disconnected)
         } else {
-            requests.recv_timeout(pause)
+            queue.recv_timeout(pause.saturating_sub(last_scan.elapsed()))
         };
-        if next == Err(RecvTimeoutError::Disconnected) {
-            return;
+        task = match next {
+            Ok(t) => t,
+            Err(RecvTimeoutError::Timeout) => Task::Scan,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+    }
+}
+
+fn scan_all(app: &App, db: &mut Db) -> Vec<String> {
+    let mut errors = Vec::new();
+    for lib in &app.libraries {
+        match scan(db, lib, false, |done, total| app.progress(done, total)) {
+            Ok(s) => {
+                eprintln!(
+                    "groovelint: {}: {} files, {} read, {} removed",
+                    visible(&lib.path.to_string_lossy()),
+                    s.files,
+                    s.read,
+                    s.removed
+                );
+                errors.extend(s.errors);
+            }
+            Err(e) => errors.push(e.to_string()),
         }
     }
+    errors
+}
+
+/// `undo`: a single change or, with `Some(None)`, the whole run.
+fn change_files(app: &App, db: &mut Db, run: i64, undo: Option<Option<i64>>) -> Vec<String> {
+    // asked again right before: the permission may have been withdrawn since
+    let config = match Config::load(&app.config_file) {
+        Ok(c) => c,
+        Err(e) => return vec![e],
+    };
+    let writable = |library: &Path| config.may_write(library);
+    let progress = |done, total| app.progress(done, total);
+    let (name, result) = match undo {
+        None => ("changed", apply::apply(db, run, writable, progress)),
+        Some(only) => ("restored", apply::undo(db, run, only, writable, progress)),
+    };
+    match result {
+        Ok(o) => {
+            eprintln!("groovelint: {} files {name}, {} failed", o.done, o.failed);
+            let remembered = match undo {
+                Some(Some(_)) => Ok(()), // a single file says nothing about the rule
+                _ if o.done == 0 => Ok(()),
+                _ => remember_genres(app, db, run, undo.is_none()),
+            };
+            remembered
+                .err()
+                .map(|e| format!("{e:#}"))
+                .into_iter()
+                .collect()
+        }
+        Err(e) => vec![e.to_string()],
+    }
+}
+
+fn remember_genres(app: &App, db: &Db, run: i64, applied: bool) -> Result<()> {
+    let Some(run) = db.run(run)? else {
+        return Ok(());
+    };
+    let Some((target, sources)) = run.remember.split_last() else {
+        return Ok(());
+    };
+    app.change_config(|c| {
+        if applied {
+            genre::remember(&mut c.genre_map, sources, target);
+        } else {
+            genre::forget(&mut c.genre_map, sources, target);
+        }
+    })
 }
 
 fn router(app: Arc<App>) -> Router {
@@ -245,6 +354,11 @@ fn router(app: Arc<App>) -> Router {
         .route("/ignore", post(ignore))
         .route("/unignore", post(unignore))
         .route("/scan", post(start_scan))
+        .route("/genres", get(genres).post(plan_genres))
+        .route("/genres/forget", post(forget_genre))
+        .route("/genres/again", post(plan_known_genres))
+        .route("/changes", get(runs))
+        .route("/changes/{run}", get(run).post(run_action))
         .route("/status", get(status))
         .route("/api/report", get(api_report))
         .route("/health", get(|| async { "ok" }))
@@ -487,18 +601,42 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         .map(str::to_owned)
         .collect();
     let always_album_artist = has("always_album_artist", "on");
-    blocking(move || {
+    let writable: Vec<String> = form
+        .iter()
+        .filter(|(n, _)| n == "writable")
+        .map(|(_, v)| v.clone())
+        .collect();
+    let refused = blocking(move || {
+        let allowed = app.view().config.writable.clone();
+        for folder in writable.iter().filter(|w| !allowed.contains(w)) {
+            if let Err(e) = edit::folder_writable(Path::new(folder)) {
+                return Ok(Some(format!("{folder}: {e}")));
+            }
+        }
         app.change_config(|c| {
+            c.writable = writable;
             c.disabled = disabled;
             c.required_tags = required_tags;
             c.genres = genres;
             c.always_album_artist = always_album_artist;
             c.min_album_percent = percent as u8;
             c.min_cover_pixels = pixels;
-        })
+        })?;
+        Ok(None)
     })
     .await?;
-    Ok(Redirect::to("/settings?saved=1").into_response())
+    if let Some(e) = refused {
+        let text = format!(
+            "{e}. In Docker, the folder must be mounted without :ro and the user in \
+             compose.yaml needs write permission."
+        );
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            html(ui::message("Not saved", &text)),
+        )
+            .into_response());
+    }
+    Ok(Redirect::to("/settings").into_response())
 }
 
 fn exception(form: &[(String, String)]) -> Ignore {
@@ -539,11 +677,162 @@ async fn unignore(State(app): State<Arc<App>>, body: Bytes) -> Reply {
 }
 
 async fn start_scan(State(app): State<Arc<App>>, body: Bytes) -> Response {
-    // full queue: a scan is already requested
-    let _ = app.wake.try_send(());
+    app.request(Task::Scan);
     // the page that follows should already show it
     tokio::time::sleep(Duration::from_millis(100)).await;
     back(&fields(&body))
+}
+
+async fn genres(State(app): State<Arc<App>>) -> Reply {
+    let page = blocking(move || {
+        let view = app.fresh_view()?;
+        Ok(ui::genres(&app, &view))
+    });
+    Ok(html(page.await?))
+}
+
+fn now() -> i64 {
+    let elapsed = SystemTime::now().duration_since(UNIX_EPOCH);
+    elapsed.map_or(0, |d| d.as_secs() as i64)
+}
+
+/// Creates the preview. Nothing is changed yet.
+fn plan(
+    app: &App,
+    map: &BTreeMap<String, String>,
+    keep_others: bool,
+    title: &str,
+    remember: &[String],
+) -> Result<Option<i64>> {
+    let mut plans: Vec<Plan> = Vec::new();
+    let mut db = lock(&app.db);
+    for lib in &app.libraries {
+        plans.extend(genre::plan(&lib.path, &db.files(lib.id)?, map, keep_others));
+    }
+    if plans.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(db.add_run(title, now(), remember, &plans)?))
+}
+
+fn to_run(run: Option<i64>) -> Response {
+    match run {
+        Some(id) => Redirect::to(&format!("/changes/{id}")).into_response(),
+        None => html(ui::message(
+            "Nothing to do",
+            "No file has one of these genres (any more).",
+        )),
+    }
+}
+
+async fn plan_genres(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    let form = fields(&body);
+    let target = field(&form, "target").unwrap_or_default().trim().to_owned();
+    let sources: BTreeSet<String> = form
+        .iter()
+        .filter(|(n, v)| n == "genre" && *v != target)
+        .map(|(_, v)| v.clone())
+        .collect();
+    if target.is_empty() || target.chars().any(char::is_control) || sources.is_empty() {
+        let page = ui::message(
+            "Nothing selected",
+            "Please select at least one genre and enter the genre they should get.",
+        );
+        return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
+    }
+    let keep_others = field(&form, "others") != Some("replace");
+    let remember = field(&form, "remember").is_some();
+    let run = blocking(move || {
+        let sources: Vec<String> = sources.into_iter().collect();
+        let map = sources.iter().map(|s| (s.clone(), target.clone()));
+        let title = format!("{} → {target}", sources.join(", "));
+        let map = map.collect();
+        let mut remembered = Vec::new();
+        if remember {
+            remembered = sources;
+            remembered.push(target);
+        }
+        plan(&app, &map, keep_others, &title, &remembered)
+    })
+    .await?;
+    Ok(to_run(run))
+}
+
+/// Merged genres that have come back with new files.
+async fn plan_known_genres(State(app): State<Arc<App>>) -> Reply {
+    let run = blocking(move || {
+        let map = app.fresh_view()?.config.genre_map.clone();
+        plan(&app, &map, true, "Genres merged before", &[])
+    });
+    Ok(to_run(run.await?))
+}
+
+async fn forget_genre(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    let form = fields(&body);
+    let genre = field(&form, "genre").unwrap_or_default().to_owned();
+    blocking(move || app.change_config(|c| drop(c.genre_map.remove(&genre)))).await?;
+    Ok(Redirect::to("/genres").into_response())
+}
+
+async fn runs(State(app): State<Arc<App>>) -> Reply {
+    let page = blocking(move || {
+        let view = app.fresh_view()?;
+        let runs = lock(&app.db).runs()?;
+        Ok(ui::runs(&app, &view, &runs))
+    });
+    Ok(html(page.await?))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct PageQuery {
+    page: usize,
+}
+
+async fn run(
+    State(app): State<Arc<App>>,
+    UrlPath(id): UrlPath<i64>,
+    Query(q): Query<PageQuery>,
+) -> Reply {
+    blocking(move || {
+        let view = app.fresh_view()?;
+        let db = lock(&app.db);
+        let Some(run) = db.run(id)? else {
+            return Ok(not_found("This change does not exist (any more)."));
+        };
+        let changes = db.changes(id, q.page.saturating_mul(ui::PER_PAGE), ui::PER_PAGE)?;
+        drop(db);
+        Ok(html(ui::run(&app, &view, &run, &changes, q.page)))
+    })
+    .await
+}
+
+async fn run_action(State(app): State<Arc<App>>, UrlPath(id): UrlPath<i64>, body: Bytes) -> Reply {
+    let form = fields(&body);
+    let change = field(&form, "change").and_then(|c| c.parse().ok());
+    let here = format!("/changes/{id}");
+    let to = match (field(&form, "action"), change) {
+        (Some("apply"), _) => {
+            app.request(Task::Apply(id));
+            here
+        }
+        (Some("undo"), change) => {
+            app.request(Task::Undo(id, change));
+            here
+        }
+        (Some("toggle"), Some(change)) => {
+            blocking(move || Ok(lock(&app.db).toggle_change(change)?)).await?;
+            return Ok(back(&form));
+        }
+        (Some("discard"), _) => {
+            blocking(move || Ok(lock(&app.db).discard_run(id)?)).await?;
+            "/changes".to_owned()
+        }
+        _ => return Ok(StatusCode::BAD_REQUEST.into_response()),
+    };
+    // the page that follows should already show it
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    Ok(Redirect::to(&to).into_response())
 }
 
 fn json(value: &impl serde::Serialize) -> Reply {

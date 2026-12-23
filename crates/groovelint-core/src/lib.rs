@@ -1,13 +1,17 @@
-//! Library model, scanner and checks. Never writes to the music folders.
+//! Library model, scanner, checks and changes. Only `edit` writes to music files.
 
 pub mod album;
+pub mod apply;
 pub mod check;
 pub mod config;
 pub mod db;
+pub mod edit;
+pub mod genre;
+pub mod journal;
 pub mod scan;
 pub mod text;
 mod track;
 mod walk;
 
 pub use track::{cover_size, embedded_cover, read_track, Track};
-pub use walk::{is_audio, is_cover, walk, Entry, Walk, WalkError, AUDIO_EXTENSIONS};
+pub use walk::{is_audio, is_cover, walk, Entry, Stamp, Walk, WalkError, AUDIO_EXTENSIONS};

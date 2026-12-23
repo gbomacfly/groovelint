@@ -1,0 +1,283 @@
+//! A minimal ID3v2 editor that changes one text frame and keeps every other byte.
+//!
+//! Tag libraries read the whole tag and write a new one: other version, other
+//! encoding, other order. DJ software stores beat grids and cue points in there
+//! (`PRIV` TRAKTOR4, `GEOB` Serato), so nothing but the wanted frame may change.
+//! Whatever this parser does not fully understand is refused, never guessed.
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    pub id: [u8; 4],
+    pub flags: [u8; 2],
+    pub data: Vec<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Id3v2 {
+    /// Version, revision and flags as found.
+    header: [u8; 3],
+    /// Old iTunes versions wrote plain instead of syncsafe sizes into v2.4 tags.
+    syncsafe: bool,
+    pub frames: Vec<Frame>,
+    /// Size of the whole tag in the file, including header and padding.
+    pub area: usize,
+}
+
+pub const HEADER: usize = 10;
+/// Free space for the next change, so that it need not move the audio data.
+const PADDING: usize = 2048;
+
+fn from_syncsafe(b: &[u8]) -> Option<usize> {
+    b.iter()
+        .all(|x| x & 0x80 == 0)
+        .then(|| b.iter().fold(0, |n, x| n << 7 | usize::from(*x)))
+}
+
+fn to_syncsafe(n: usize) -> Option<[u8; 4]> {
+    (n < 1 << 28).then(|| [21, 14, 7, 0].map(|shift| (n >> shift & 0x7f) as u8))
+}
+
+/// Size of the tag at the start of a file, from its first ten bytes.
+pub fn area(start: &[u8]) -> Result<Option<usize>, String> {
+    if start.len() < HEADER || !start.starts_with(b"ID3") {
+        return Ok(None);
+    }
+    let size = from_syncsafe(&start[6..10]).ok_or("damaged ID3v2 header")?;
+    Ok(Some(HEADER + size))
+}
+
+impl Id3v2 {
+    /// `tag` is the whole area.
+    pub fn parse(tag: &[u8]) -> Result<Self, String> {
+        let header = [tag[3], tag[4], tag[5]];
+        let [version, _, flags] = header;
+        // unsynchronisation of single frames (v2.4) does not matter, they are copied
+        let refused = match version {
+            3 => flags & 0xc0,
+            4 => flags & 0x50,
+            v => return Err(format!("ID3v2.{v} tags cannot be changed yet")),
+        };
+        if refused != 0 {
+            return Err(
+                "this kind of ID3v2 tag (extended or unsynchronised) cannot be changed yet"
+                    .to_owned(),
+            );
+        }
+        let body = &tag[HEADER..];
+        let sizes = if version == 4 {
+            &[true, false][..]
+        } else {
+            &[false][..]
+        };
+        for &syncsafe in sizes {
+            if let Some(frames) = frames(body, syncsafe) {
+                return Ok(Self {
+                    header,
+                    syncsafe,
+                    frames,
+                    area: tag.len(),
+                });
+            }
+        }
+        Err("damaged ID3v2 tag".to_owned())
+    }
+
+    /// Replaces all frames `id` with one, at the place of the first. No values
+    /// remove the frame.
+    pub fn set_text(&mut self, id: [u8; 4], values: &[String]) {
+        let place = self.frames.iter().position(|f| f.id == id);
+        // the encoding stays, so that undoing restores the same bytes
+        let encoding = place.and_then(|i| self.frames[i].data.first().copied());
+        self.frames.retain(|f| f.id != id);
+        if values.is_empty() {
+            return;
+        }
+        let frame = Frame {
+            id,
+            flags: [0, 0],
+            data: encode(&values.join("\0"), self.header[0], encoding),
+        };
+        self.frames
+            .insert(place.unwrap_or(self.frames.len()), frame);
+    }
+
+    /// Keeps the old size if the frames fit.
+    pub fn to_bytes(&self) -> Result<Vec<u8>, String> {
+        let too_large = || "the ID3v2 tag would become too large".to_owned();
+        let mut body = Vec::with_capacity(self.area);
+        for f in &self.frames {
+            body.extend(f.id);
+            body.extend(if self.syncsafe {
+                to_syncsafe(f.data.len()).ok_or_else(too_large)?
+            } else {
+                u32::try_from(f.data.len())
+                    .map_err(|_| too_large())?
+                    .to_be_bytes()
+            });
+            body.extend(f.flags);
+            body.extend(&f.data);
+        }
+        let size = if HEADER + body.len() <= self.area {
+            self.area - HEADER
+        } else {
+            body.len() + PADDING
+        };
+        body.resize(size, 0);
+        let mut out = b"ID3".to_vec();
+        out.extend(self.header);
+        out.extend(to_syncsafe(size).ok_or_else(too_large)?);
+        out.extend(body);
+        Ok(out)
+    }
+
+    pub fn without(&self, id: [u8; 4]) -> Vec<&Frame> {
+        self.frames.iter().filter(|f| f.id != id).collect()
+    }
+}
+
+/// `None` if the bytes do not consist of frames followed by zeros only.
+fn frames(mut body: &[u8], syncsafe: bool) -> Option<Vec<Frame>> {
+    let mut out = Vec::new();
+    while body.first().is_some_and(|b| *b != 0) {
+        let head = body.get(..HEADER)?;
+        let id: [u8; 4] = head[..4].try_into().ok()?;
+        if !id
+            .iter()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+        {
+            return None;
+        }
+        let size = if syncsafe {
+            from_syncsafe(&head[4..8])?
+        } else {
+            u32::from_be_bytes(head[4..8].try_into().ok()?) as usize
+        };
+        let data = body.get(HEADER..HEADER.checked_add(size)?)?;
+        out.push(Frame {
+            id,
+            flags: [head[8], head[9]],
+            data: data.to_vec(),
+        });
+        body = &body[HEADER + size..];
+    }
+    body.iter().all(|b| *b == 0).then_some(out)
+}
+
+fn encode(text: &str, version: u8, wanted: Option<u8>) -> Vec<u8> {
+    match wanted {
+        Some(0) | None if text.is_ascii() => [&[0], text.as_bytes()].concat(),
+        Some(1) => utf16(text),
+        _ if version >= 4 => [&[3], text.as_bytes()].concat(),
+        // v2.3 knows no UTF-8
+        _ => utf16(text),
+    }
+}
+
+fn utf16(text: &str) -> Vec<u8> {
+    let mut out = vec![1, 0xff, 0xfe];
+    out.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+    out
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// Laid out like a file that Serato and Traktor have worked on: binary data,
+    /// several frames with the same name, even a doubled one.
+    pub(crate) fn dj_tag(version: u8, padding: usize) -> Vec<u8> {
+        let binary: Vec<u8> = (0..70_000u32).map(|i| (i * 31 % 251) as u8).collect();
+        let frames: [(&[u8; 4], Vec<u8>); 9] = [
+            (b"TIT2", b"\x01\xff\xfeT\0".to_vec()),
+            (
+                b"GEOB",
+                b"\0application/octet-stream\0\0Serato Autotags\0\x01\x01".to_vec(),
+            ),
+            (b"TCON", b"\x01\xff\xfeA\0c\0i\0d\0".to_vec()),
+            (
+                b"GEOB",
+                b"\0application/octet-stream\0\0Serato Markers_\0\x02\x05".to_vec(),
+            ),
+            (b"TXXX", b"\0TraktorPeakDB\x000.0".to_vec()),
+            (b"PRIV", [&b"TRAKTOR4\0DMRT"[..], &binary].concat()),
+            (b"TYER", b"\x002001".to_vec()),
+            (b"TYER", b"\x002001".to_vec()),
+            (b"APIC", b"\0image/jpeg\0\0\0\xff\xd8\xff".to_vec()),
+        ];
+        let tag = Id3v2 {
+            header: [version, 0, 0],
+            syncsafe: version == 4,
+            frames: frames
+                .into_iter()
+                .map(|(id, data)| Frame {
+                    id: *id,
+                    flags: [0, 0],
+                    data,
+                })
+                .collect(),
+            area: 0,
+        };
+        let mut bytes = tag.to_bytes().unwrap();
+        bytes.truncate(bytes.len() - PADDING);
+        bytes.resize(bytes.len() + padding, 0);
+        let size = to_syncsafe(bytes.len() - HEADER).unwrap();
+        bytes[6..10].copy_from_slice(&size);
+        bytes
+    }
+
+    #[test]
+    fn untouched_tags_survive_byte_for_byte() {
+        for version in [3, 4] {
+            let bytes = dj_tag(version, 500);
+            let tag = Id3v2::parse(&bytes).unwrap();
+            assert_eq!(tag.frames.len(), 9);
+            assert!(tag.to_bytes().unwrap() == bytes);
+        }
+    }
+
+    #[test]
+    fn only_the_wanted_frame_changes() {
+        for (version, padding) in [(3, 0), (3, 900), (4, 0), (4, 900)] {
+            let bytes = dj_tag(version, padding);
+            let old = Id3v2::parse(&bytes).unwrap();
+            let mut tag = old.clone();
+            tag.set_text(*b"TCON", &["Drum & Bass – Größe".into()]);
+            let written = tag.to_bytes().unwrap();
+            let new = Id3v2::parse(&written).unwrap();
+            assert_eq!(new.without(*b"TCON"), old.without(*b"TCON"));
+            assert_eq!(new.frames[2].id, *b"TCON");
+            assert_ne!(new.frames[2], old.frames[2]);
+            // with enough padding the audio data stays where it is
+            assert_eq!(written.len() == bytes.len(), padding > 0);
+            if padding > 0 {
+                tag.set_text(*b"TCON", &["Acid".into()]);
+                assert!(tag.to_bytes().unwrap() == bytes);
+            }
+        }
+    }
+
+    #[test]
+    fn plain_sizes_in_v24_are_recognised_and_kept() {
+        let mut tag = Id3v2::parse(&dj_tag(4, 100)).unwrap();
+        tag.syncsafe = false;
+        let bytes = tag.to_bytes().unwrap();
+        let again = Id3v2::parse(&bytes).unwrap();
+        assert!(!again.syncsafe);
+        assert!(again.to_bytes().unwrap() == bytes);
+    }
+
+    #[test]
+    fn doubtful_tags_are_refused() {
+        let good = dj_tag(3, 100);
+        for (at, value) in [(3, 2), (5, 0x80), (5, 0x40), (10, b'x'), (15, 0xff)] {
+            let mut bad = good.clone();
+            bad[at] = value;
+            assert!(Id3v2::parse(&bad).is_err(), "{at}");
+        }
+        let mut garbage = good.clone();
+        *garbage.last_mut().unwrap() = 1; // something after the padding
+        assert!(Id3v2::parse(&garbage).is_err());
+        assert!(area(b"ID3\x03\0\0\0\0\x80\0").is_err());
+        assert_eq!(area(b"\xff\xfb"), Ok(None));
+    }
+}

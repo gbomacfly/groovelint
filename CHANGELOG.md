@@ -3,6 +3,24 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-23
+
+The first version that can change files. This is off until you allow it in the settings.
+
+### Added
+- Merge genres: select several, enter the new one, look at the preview, apply. Works for
+  MP3, FLAC, M4A, Opus and Ogg Vorbis. Merged genres are remembered and offered again
+  when they come back with new files (`genre-merged`).
+- Changes page with everything that was changed; undo for single files or a whole run.
+- Every file is rewritten next to the original, compared with it, and only then replaces
+  it in one step. If anything but the genre would change, the original stays.
+- In MP3 files, all other data stays the same byte for byte, for example cue points and
+  beat grids of Traktor and Serato. Old APE and ID3v1 tags get the new genre as well.
+- Tracks with several genres are recognised.
+
+### Changed
+- The first scan after the update reads all files again, for tracks with several genres.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

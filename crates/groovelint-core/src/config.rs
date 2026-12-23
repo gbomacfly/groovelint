@@ -3,6 +3,7 @@
 use crate::album::{key, Album};
 use crate::check::{REQUIRED, RULES};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +21,10 @@ pub struct Config {
     pub min_cover_pixels: u32,
     /// Allowed genres; empty allows all.
     pub genres: Vec<String>,
+    /// Merged genres: old name = new name.
+    pub genre_map: BTreeMap<String, String>,
+    /// Music folders in which files may be changed.
+    pub writable: Vec<String>,
     pub ignore: Vec<Ignore>,
 }
 
@@ -32,6 +37,8 @@ impl Default for Config {
             min_album_percent: 50,
             min_cover_pixels: 300,
             genres: Vec::new(),
+            genre_map: BTreeMap::new(),
+            writable: Vec::new(),
             ignore: Vec::new(),
         }
     }
@@ -112,6 +119,16 @@ impl Config {
         if self.min_album_percent > 100 {
             return Err("min_album_percent must be between 0 and 100".to_owned());
         }
+        if let Some(g) = self
+            .genre_map
+            .values()
+            .find(|g| g.is_empty() || self.genre_map.contains_key(*g))
+        {
+            return Err(format!("genre_map: {g:?} cannot be a target"));
+        }
+        if self.writable.iter().any(|w| !w.starts_with('/')) {
+            return Err("writable needs the full paths of music folders".to_owned());
+        }
         for i in &self.ignore {
             if i.folder.is_none() && i.artist.is_none() {
                 return Err("an [[ignore]] entry needs a folder or an artist".to_owned());
@@ -138,6 +155,10 @@ impl Config {
             std::fs::rename(&temp, file)
         };
         write().map_err(|e| format!("{}: {e}", file.display()))
+    }
+
+    pub fn may_write(&self, library: &Path) -> bool {
+        self.writable.iter().any(|w| Path::new(w) == library)
     }
 
     pub fn wants(&self, rule: &str, album: &Album<'_>) -> bool {
@@ -184,6 +205,8 @@ mod tests {
             "min_cover_pixel = 3",
             "min_album_percent = 101",
             "[[ignore]]\nrule = 'whitespace'",
+            "[genre_map]\nA = 'B'\nB = 'C'",
+            "writable = ['music']",
             "[[ignore]]\nfolder = '/music/x'",
         ] {
             assert!(Config::parse(text).is_err(), "{text}");

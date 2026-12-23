@@ -11,9 +11,9 @@ reparieren. Selbst gehostet, in Rust, auf Geschwindigkeit ausgelegt. Die Idee st
 keinen Code davon.
 
 > [!NOTE]
-> **Liest nur.** groovelint findet Probleme, ändert aber nichts an deiner Musik. Das
-> Bearbeiten kommt mit v0.3, Sortieren mit v0.4, Abgleich im Netz mit v0.5. Plan:
-> [Roadmap](docs/ROADMAP.de.md).
+> **Liest nur, bis du Änderungen erlaubst.** Bisher kann groovelint Genres zusammenführen,
+> mit Vorschau und Undo. Es folgen weiteres Bearbeiten, Sortieren (v0.4) und Abgleich im
+> Netz (v0.5). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 > [!WARNING]
 > **Komplett „vibe-gecoded“.** Code, Tests und dieses README stammen von einer KI
@@ -33,6 +33,7 @@ docker compose up -d
 
 Danach `http://<host>:3230` öffnen. Der Benutzer in `compose.yaml` (1000:1000) muss
 `config` schreiben und die Musik lesen können. Die Musik ist nur lesend eingebunden.
+Wie groovelint Dateien ändern darf, steht unter [Dateien ändern](#dateien-ändern).
 
 > [!IMPORTANT]
 > Es gibt keinen Login. Nur im eigenen Netz oder hinter einem Reverse-Proxy mit Login
@@ -67,12 +68,30 @@ Exit-Codes: `0` keine Probleme, `1` Probleme gefunden, `2` Fehler. Die Datenbank
 | `track-missing` | Lücken in der Nummerierung oder weniger Tracks als in den Tags angegeben, wenn mindestens das halbe Album da ist |
 | `track-duplicate` | dieselbe Tracknummer doppelt |
 | `cover-small` | das beste Cover ist kleiner als 300 Pixel |
+| `genre-merged` | schon einmal zusammengeführte Genres, die wieder auftauchen |
 | `genre-unknown` | Genres, die nicht in deiner Liste stehen (aus, bis du eine anlegst) |
 | `filename-hidden` | unsichtbare Zeichen in Datei- oder Ordnernamen |
 | `cover-missing` | weder Cover-Datei (`cover`, `folder`, `front`, `album`) noch eingebettetes Bild |
 
 Ein Album ist ein Ordner; Disc-Ordner wie `CD 01` gehören zum Album darüber.
 Einzelne Tracks ohne gemeinsames Album zählen als lose Tracks.
+
+## Dateien ändern
+
+Standardmäßig aus. Zum Einschalten in `compose.yaml` das `:ro` beim Musikordner entfernen,
+sicherstellen, dass der Benutzer dort schreiben darf, und den Ordner unter *Settings →
+Changing files* anhaken. Für Ordner, deren Tags ein anderes Programm wie Lidarr verwaltet,
+bleibt es besser aus.
+
+- Nichts ändert sich ohne Vorschau. *Changes* listet alles auf und macht es rückgängig.
+- Die neue Datei entsteht neben dem Original, wird damit verglichen und ersetzt es erst
+  dann in einem Schritt. Würde sich mehr als das gewünschte Feld ändern, bleibt das Original.
+- In MP3-Dateien bleibt alles andere Byte für Byte gleich, auch die Daten von Traktor und
+  Serato.
+- Mit Begründung abgelehnt werden: Dateien mit Hardlinks, WAV und AIFF, MP3 ohne
+  ID3v2-Tag, ID3v2.2 und Dateien, die sich inzwischen geändert haben.
+
+Das Programm ist noch jung: Halte ein Backup bereit.
 
 ## Konfiguration
 
@@ -87,6 +106,11 @@ always_album_artist = false       # true: auch wenn alle Tracks denselben Künst
 min_album_percent = 50            # track-missing nur, wenn so viel vom Album da ist
 min_cover_pixels = 300
 genres = []                       # erlaubte Genres, leer = alle
+
+writable = []                     # Musikordner, in denen geändert werden darf
+
+[genre_map]                       # zusammengeführte Genres, füllt die Web-UI
+"Hip-Hop" = "Hip Hop"
 
 [[ignore]]                        # alles unterhalb dieses Ordners
 folder = "Techno/Meine Mixe"

@@ -12,6 +12,7 @@ services:
       - "3230:3230"
     volumes:
       - ./config:/config
+      # remove :ro to let groovelint change files, then allow it in the settings
       - /path/to/music:/music:ro
     environment:
       GROOVELINT_SCAN_HOURS: 6 # 0 = only on request

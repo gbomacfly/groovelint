@@ -1,4 +1,5 @@
-//! The SQLite cache. It only holds what a scan can restore at any time.
+//! The SQLite database: a cache of all tags, which a scan can restore at any time,
+//! and the journal of changes, which it cannot (see `journal`).
 
 use crate::walk::{Entry, Stamp};
 use crate::Track;
@@ -34,7 +35,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 // paths are blobs: file names on Unix need not be valid UTF-8
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS library (
@@ -89,7 +90,7 @@ pub struct Cover {
 }
 
 pub struct Db {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 fn blob(p: &Path) -> &[u8] {
@@ -122,12 +123,14 @@ impl Db {
         match version {
             0 => {
                 tx.execute_batch(SCHEMA)?;
+                tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
-            // only a cache: the next scan fills it again
-            1 => {
+            // files and covers are only a cache: the next scan fills it again
+            1 | 2 => {
                 tx.execute_batch("DROP TABLE file; DROP TABLE cover;")?;
                 tx.execute_batch(SCHEMA)?;
+                tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             SCHEMA_VERSION => {}
