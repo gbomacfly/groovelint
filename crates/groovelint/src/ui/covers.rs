@@ -72,7 +72,7 @@ pub fn edit(app: &App, view: &View, p: &EditPage) -> Html {
                 }
                 @if !p.q.is_empty() {
                     @if p.hits.is_empty() { p { "No album found." } }
-                    ul .albums {
+                    ul .tiles {
                         @for (lib, folder, name) in &p.hits {
                             @let from = query(&[("from_lib", &lib.to_string()), ("from", folder)]);
                             li {
@@ -162,17 +162,19 @@ pub fn overview(app: &App, view: &View, todo: &Todo) -> Html {
         "Covers",
         html! {
             (header(app, view, "/covers"))
-            main .narrow {
+            main {
                 h1 { "Covers" }
                 p .muted { "You see a preview before anything changes. For a single album, open it and choose “Change cover”." }
+                div .cards {
                 (action("embed", "Embed cover files", html! {
                     (todo.embed) " tracks have no picture, but there is a cover file in their folder."
                 }, todo.embed, size_input()))
                 (action("save", "Save embedded covers as files", html! {
                     (todo.save) " albums have embedded covers, but no cover file in the folder."
                 }, todo.save, html! {}))
+                }
                 h2 { "Without any cover: " (todo.without.len()) }
-                ul .albums {
+                ul .tiles {
                     @for (lib, folder, name) in todo.without.iter().take(SHOWN) {
                         li {
                             a href=(edit_url(*lib, folder)) {

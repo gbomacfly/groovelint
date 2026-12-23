@@ -3,6 +3,12 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.9] - 2026-12-23
+
+### Fixed
+- File names, covers, backup and login stayed narrow on wide monitors. Now all pages use the
+  space, and from about 2200 pixels on text and buttons are a little larger. (#38)
+
 ## [0.3.8] - 2026-12-23
 
 ### Added

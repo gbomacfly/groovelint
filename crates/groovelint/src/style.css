@@ -10,7 +10,7 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.5 system-ui, sans-serif; }
 a { color: var(--accent); }
 h1 { font-size: 1.5rem; line-height: 1.25; margin: 0 0 .25rem; }
 h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; }
@@ -252,15 +252,23 @@ main.browser { max-width: none; display: grid; grid-template-columns: 15rem minm
 }
 
 /* wide monitors: more side by side, text lines stay short */
-.cards > * { break-inside: avoid; }
-main > p, .cards p { max-width: 75ch; }
-@media (min-width: 80rem) {
-  main:has(> .cards) { max-width: 100rem; }
-  form.cards { columns: 2 34rem; column-gap: 1.25rem; }
-  form.cards fieldset { margin: 0 0 1.25rem; }
-  div.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(32rem, 1fr)); gap: 1.25rem; align-items: start; margin-top: 1.25rem; }
-  .cards .group, .cards form > fieldset { margin: 0; }
-}
+main > p, .cards p, .flow p { max-width: 75ch; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 30rem), 1fr)); gap: 1.25rem; align-items: start; margin: 1.25rem 0; }
+.cards > *, .cards > * > :first-child, .cards .group { margin-top: 0; min-width: 0; }
+.cards form > fieldset { margin: 0; }
+.cards fieldset input[type=text] { width: 100%; }
+.flow { columns: 30rem; column-gap: 1.25rem; margin-top: 1.25rem; }
+.flow > * { break-inside: avoid; }
+.flow > button { display: block; column-span: all; }
+.flow fieldset { margin: 0 0 1.25rem; }
+.forms > form { max-width: 44rem; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: .6rem; }
+.tiles a { display: block; height: 100%; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+  color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+.tiles a:hover { border-color: var(--accent); }
+.tiles small { display: block; }
+ul.files { columns: 28rem; column-gap: 2.5rem; }
+ul.files li { break-inside: avoid; padding: .15rem 0; }
 @media (min-width: 95rem) {
   main { max-width: 120rem; }
   .albums { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1px; overflow: hidden; background: var(--line); }
@@ -273,4 +281,8 @@ main > p, .cards p { max-width: 75ch; }
   main.browser { grid-template-columns: 20rem minmax(0, 1fr) 32rem; }
   #files td { max-width: 28rem; }
   #files .c-file { max-width: 40rem; }
+}
+/* large monitors: everything a little bigger */
+@media (min-width: 140rem) {
+  html { font-size: 112.5%; }
 }

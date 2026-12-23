@@ -48,7 +48,7 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
         "Backup",
         html! {
             (header(app, view, "/backup"))
-            main .narrow {
+            main {
                 (settings_links("/backup"))
                 h1 { "Backup" }
                 p .muted {
@@ -69,6 +69,8 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
                     @if let Some(n) = &s.next { p .muted { "Next: " (n) " (" (s.zone) ")" } }
                 }
 
+                div .cards {
+                div {
                 h2 { "Targets" }
                 ul .findings {
                     @if let Some(f) = &s.folder {
@@ -83,6 +85,20 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
                     }
                 }
 
+                @if !s.files.is_empty() {
+                    h2 { "Backups in the folder" }
+                    ul .findings {
+                        @for (name, time, bytes) in &s.files {
+                            li { a href={ "/backup/file/" (name) } { (name) } span .muted { (ago(*time)) ", " (super::bytes(*bytes)) } }
+                        }
+                    }
+                    p .muted {
+                        "To restore one, stop groovelint and run: "
+                        code { "docker compose run --rm groovelint restore /backup/NAME" }
+                    }
+                }
+                }
+                div {
                 form method="post" action="/backup" {
                     fieldset {
                         legend { "Schedule" }
@@ -105,17 +121,7 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
                     }
                 }
                 (add(s))
-                @if !s.files.is_empty() {
-                    h2 { "Backups in the folder" }
-                    ul .findings {
-                        @for (name, time, bytes) in &s.files {
-                            li { a href={ "/backup/file/" (name) } { (name) } span .muted { (ago(*time)) ", " (super::bytes(*bytes)) } }
-                        }
-                    }
-                    p .muted {
-                        "To restore one, stop groovelint and run: "
-                        code { "docker compose run --rm groovelint restore /backup/NAME" }
-                    }
+                }
                 }
             }
         },

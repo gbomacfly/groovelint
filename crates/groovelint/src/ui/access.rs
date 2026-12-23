@@ -32,7 +32,7 @@ pub fn settings(app: &App, view: &View) -> Html {
         "Login",
         html! {
             (header(app, view, "/access"))
-            main .narrow {
+            main .forms {
                 (settings_links("/access"))
                 h1 { "Login" }
                 @if on {

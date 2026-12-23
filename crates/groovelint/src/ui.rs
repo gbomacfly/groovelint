@@ -434,10 +434,10 @@ pub fn settings(app: &App, view: &View) -> Html {
         "Settings",
         html! {
             (header(app, view, "/settings"))
-            main .narrow {
+            main {
                 (settings_links("/settings"))
                 h1 { "Settings" }
-                form .cards method="post" action="/settings" {
+                form .flow method="post" action="/settings" {
                     fieldset {
                         legend { "Rules" }
                         @for (rule, about) in RULES {
@@ -661,7 +661,7 @@ pub fn no_name_fits(files: &[(i64, PathBuf)]) -> Html {
     page(
         "No name fits",
         html! {
-            main .narrow {
+            main {
                 h1 { "No name fits" }
                 p { "These files need tags, but their names do not fit the pattern:" }
                 (unmatched_files(files))
@@ -676,13 +676,13 @@ pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBu
         "File names",
         html! {
             (header(app, view, "/filenames"))
-            main .narrow {
+            main {
                 h1 { "Tags from file names" }
                 p .muted {
                     "Fills in what is missing, for example artist and title from “Avoure - Aura.mp3”. "
                     "You see a preview before anything changes."
                 }
-                form method="post" action="/filenames" {
+                form .cards method="post" action="/filenames" {
                     fieldset {
                         legend { "Pattern" }
                         label .check {
@@ -706,6 +706,7 @@ pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBu
                             ", and " code { "<skip>" } " for text to leave out. Folders are separated by /."
                         }
                     }
+                    div {
                     fieldset {
                         legend { "Options" }
                         (folder_input(folder))
@@ -719,6 +720,7 @@ pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBu
                         }
                     }
                     button .primary { "Preview" }
+                    }
                 }
                 @if !unmatched.is_empty() {
                     h2 { "Not recognised by “Automatic”: " (unmatched.len()) }

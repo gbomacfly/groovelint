@@ -20,7 +20,7 @@ pub fn page(app: &App, view: &View) -> Html {
         "Action groups",
         html! {
             (header(app, view, "/groups"))
-            main .narrow {
+            main {
                 h1 { "Action groups" }
                 p .muted {
                     "Several steps under one name, run one after the other as a single change with one preview and one undo. "
