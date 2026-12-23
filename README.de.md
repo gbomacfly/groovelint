@@ -157,6 +157,7 @@ min_cover_pixels = 300
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
+features_off = []                 # "files", "genres", "file_names", "covers", "fixes", "actions", "backup"
 id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
 
 [backup]

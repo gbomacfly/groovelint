@@ -3,6 +3,15 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.10] - 2026-12-23
+
+### Added
+- Setup wizard on the first start: music, changing files, features, rules, backup and login.
+  It can be opened again under *Settings → Setup*, at any step. (#13)
+- Features can be switched off one by one: file browser, genres, file names, covers, one-click
+  fixes, actions and backup. What is off disappears from the menu and does not work by its
+  address either. (#13)
+
 ## [0.3.9] - 2026-12-23
 
 ### Fixed

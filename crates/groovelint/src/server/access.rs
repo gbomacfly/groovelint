@@ -148,14 +148,24 @@ pub(super) async fn login(State(app): State<Arc<App>>, headers: HeaderMap, body:
         let page = html(ui::access::login(&next, true));
         return Ok((StatusCode::UNAUTHORIZED, page).into_response());
     };
+    let cookie = cookie_for(&token, &headers);
+    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&next)).into_response())
+}
+
+fn cookie_for(token: &str, headers: &HeaderMap) -> String {
     // a cookie marked as secure would be lost without HTTPS
     let https = headers
         .get(header::ORIGIN)
         .is_some_and(|o| o.as_bytes().starts_with(b"https://"));
     let secure = if https { "; Secure" } else { "" };
     let age = DAYS * 86_400;
-    let cookie = format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}");
-    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&next)).into_response())
+    format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}")
+}
+
+/// Whoever has just set the password need not enter it again.
+pub(super) fn cookie(app: &App, headers: &HeaderMap) -> Result<HeaderValue> {
+    let token = app.login.open_session()?;
+    Ok(HeaderValue::from_str(&cookie_for(&token, headers))?)
 }
 
 pub(super) async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply {
@@ -171,26 +181,27 @@ pub(super) async fn page(State(app): State<Arc<App>>) -> Reply {
     Ok(html(page.await?))
 }
 
+/// What is wrong with the form, if anything.
+pub(super) fn change_password(app: &App, form: &[(String, String)]) -> Result<Option<String>> {
+    let get = |name: &str| field(form, name).unwrap_or_default();
+    if app.login.needed() && !app.login.is_right(get("old")) {
+        return Ok(Some("The present password is wrong.".to_owned()));
+    }
+    if !get("remove").is_empty() {
+        return Ok(app.login.set("").err().map(|e| e.to_string()));
+    }
+    if get("new").is_empty() {
+        return Ok(Some("Enter a new password.".to_owned()));
+    }
+    if get("new") != get("again") {
+        return Ok(Some("The two new passwords are different.".to_owned()));
+    }
+    Ok(app.login.set(get("new")).err().map(|e| e.to_string()))
+}
+
 pub(super) async fn set_password(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let form = fields(&body);
-    let get = |name: &str| field(&form, name).unwrap_or_default().to_owned();
-    let (old, new, again) = (get("old"), get("new"), get("again"));
-    let remove = field(&form, "remove").is_some();
-    let error = blocking(move || {
-        if app.login.needed() && !app.login.is_right(&old) {
-            return Ok(Some("The present password is wrong.".to_owned()));
-        }
-        if remove {
-            return Ok(app.login.set("").err().map(|e| e.to_string()));
-        }
-        if new.is_empty() {
-            return Ok(Some("Enter a new password.".to_owned()));
-        }
-        if new != again {
-            return Ok(Some("The two new passwords are different.".to_owned()));
-        }
-        Ok(app.login.set(&new).err().map(|e| e.to_string()))
-    });
+    let error = blocking(move || change_password(&app, &form));
     if let Some(e) = error.await? {
         let page = html(ui::message("Not changed", &e));
         return Ok((StatusCode::BAD_REQUEST, page).into_response());

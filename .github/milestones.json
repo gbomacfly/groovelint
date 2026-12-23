@@ -75,7 +75,8 @@
       },
       {
         "title": "Features can be switched off, setup wizard",
-        "body": "Everything is optional. A wizard on the first start, which can be opened again at any time."
+        "body": "Everything is optional. A wizard on the first start, which can be opened again at any time.",
+        "done": true
       },
       {
         "title": "User guide",

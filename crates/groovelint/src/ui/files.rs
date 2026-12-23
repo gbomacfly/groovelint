@@ -348,7 +348,7 @@ pub fn panel(p: &Panel) -> Html {
                     button name="action" value="group" disabled[p.locked] { "Preview" }
                 }
             }
-            @for (kind, title, inputs) in tools::all(!one).into_iter().filter(|(k, ..)| *k != "id3v1" || p.mp3) {
+            @for (kind, title, inputs) in tools::all(!one).into_iter().filter(|(k, ..)| (*k != "id3v1" || p.mp3) && (*k != "names" || p.file_names)) {
                 details {
                     summary { (title) }
                     (inputs)

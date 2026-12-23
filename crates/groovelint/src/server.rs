@@ -6,6 +6,7 @@ pub mod backups;
 pub mod covers;
 pub mod files;
 pub mod groups;
+pub mod setup;
 
 use crate::backup::Paths;
 use crate::login::Login;
@@ -14,14 +15,14 @@ use crate::ui;
 use anyhow::{bail, Context, Result};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::Router;
 use groovelint_core::album::group;
 use groovelint_core::check::{check, Covers, REQUIRED, RULES};
-use groovelint_core::config::{Config, Ignore};
+use groovelint_core::config::{Config, Feature, Ignore};
 use groovelint_core::cover::image_type;
 use groovelint_core::db::{Db, Library};
 use groovelint_core::journal::Plan;
@@ -87,6 +88,8 @@ pub struct App {
     paths: Paths,
     backups: Mutex<backups::Backups>,
     backup_now: Sender<()>,
+    /// The wizard was skipped, even if that could not be written down.
+    welcomed: AtomicBool,
 }
 
 /// Scans and changes run one after the other in a single thread, so a scan never
@@ -233,6 +236,7 @@ pub fn serve(o: Options) -> Result<()> {
         pending: Mutex::default(),
         scan_queued: AtomicBool::new(false),
         changes: Mutex::new(()),
+        welcomed: AtomicBool::new(false),
     });
     // its own connection, so that pages stay available during a scan
     let scan_db = Db::open(&o.db_file)?;
@@ -314,6 +318,7 @@ fn introduce(o: &Options, config: &Config, login: &Login, paths: &Paths) -> Resu
     let folder = crate::backup::folder(backup).map(|f| f.display().to_string());
     let targets: Vec<String> = folder.into_iter().chain(backup.remotes.clone()).collect();
     say(match crate::backup::next(backup, &now) {
+        _ if !config.has(Feature::Backup) => "backup is switched off".to_owned(),
         Some(next) => format!(
             "backup to {}, next {}, time zone {}",
             targets.join(", "),
@@ -324,7 +329,7 @@ fn introduce(o: &Options, config: &Config, login: &Login, paths: &Paths) -> Resu
         None => "backup only by hand".to_owned(),
     });
     let last = crate::backup::State::load(paths);
-    if last.failed() {
+    if last.failed() && config.has(Feature::Backup) {
         say("the last backup failed, see the page for backups".to_owned());
     }
     if !backup.remotes.is_empty() && !crate::backup::has_rclone() {
@@ -544,6 +549,14 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/report", get(api_report))
         .route("/health", get(|| async { "ok" }))
         .route("/static/{file}", get(static_file))
+        .route("/setup", get(setup::start))
+        .route("/setup/{step}", get(setup::page).post(setup::save))
+        .route("/setup-skip", post(setup::skip))
+        .layer(middleware::from_fn_with_state(
+            app.clone(),
+            setup::only_wanted,
+        ))
+        // outermost, so that it comes first
         .layer(middleware::from_fn_with_state(app.clone(), access::protect))
         .with_state(app)
 }
@@ -591,12 +604,15 @@ pub struct Filter {
     pub page: usize,
 }
 
-async fn index(State(app): State<Arc<App>>, Query(filter): Query<Filter>) -> Reply {
-    let page = blocking(move || {
+async fn index(State(app): State<Arc<App>>, uri: Uri, Query(filter): Query<Filter>) -> Reply {
+    blocking(move || {
         let view = app.fresh_view()?;
-        Ok(ui::index(&app, &view, &filter))
-    });
-    Ok(html(page.await?))
+        if setup::is_new(&app, &view, &uri) {
+            return Ok(Redirect::to("/setup/music").into_response());
+        }
+        Ok(html(ui::index(&app, &view, &filter)))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -691,6 +707,53 @@ fn field<'a>(form: &'a [(String, String)], name: &str) -> Option<&'a str> {
         .filter(|v| !v.is_empty())
 }
 
+fn unticked<'a>(
+    form: &[(String, String)],
+    name: &str,
+    all: impl Iterator<Item = &'a str>,
+) -> Vec<&'a str> {
+    let ticked = |value: &str| form.iter().any(|(n, v)| n == name && v == value);
+    all.filter(|v| !ticked(v)).collect()
+}
+
+fn rules_from(form: &[(String, String)]) -> Vec<String> {
+    let off = unticked(form, "rule", RULES.iter().map(|(rule, _)| *rule));
+    off.into_iter().map(str::to_owned).collect()
+}
+
+fn tags_from(form: &[(String, String)]) -> Vec<String> {
+    let off = unticked(form, "tag", REQUIRED.iter().map(|(tag, _)| *tag));
+    let tags = REQUIRED.iter().map(|(tag, _)| *tag);
+    tags.filter(|t| !off.contains(t))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn features_from(form: &[(String, String)]) -> Vec<Feature> {
+    let off = unticked(form, "feature", Feature::ALL.iter().map(|f| f.name()));
+    let mut all = Feature::ALL.to_vec();
+    all.retain(|f| off.contains(&f.name()));
+    all
+}
+
+fn writable_from(form: &[(String, String)]) -> Vec<String> {
+    let chosen = form.iter().filter(|(n, _)| n == "writable");
+    chosen.map(|(_, v)| v.clone()).collect()
+}
+
+/// Why one of the newly allowed folders cannot be changed.
+fn refused_folder(app: &App, writable: &[String]) -> Option<String> {
+    let allowed = &app.view().config.writable;
+    let mut new = writable.iter().filter(|w| !allowed.contains(w));
+    new.find_map(|folder| {
+        let e = edit::folder_writable(Path::new(folder)).err()?;
+        Some(format!(
+            "{folder}: {e}. In Docker, the folder must be mounted without :ro and the user in \
+             docker-compose.yaml needs write permission."
+        ))
+    })
+}
+
 async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let form = fields(&body);
     let has = |name: &str, value: &str| form.iter().any(|(n, v)| n == name && v == value);
@@ -705,18 +768,10 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         );
         return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
     };
-    let disabled = RULES
-        .iter()
-        .map(|(rule, _)| *rule)
-        .filter(|rule| !has("rule", rule))
-        .map(str::to_owned)
-        .collect();
-    let required_tags = REQUIRED
-        .iter()
-        .map(|(tag, _)| *tag)
-        .filter(|tag| has("tag", tag))
-        .map(str::to_owned)
-        .collect();
+    let disabled = rules_from(&form);
+    let required_tags = tags_from(&form);
+    // forms of scripts from before there were features
+    let features = field(&form, "features").map(|_| features_from(&form));
     let genres = field(&form, "genres")
         .unwrap_or_default()
         .lines()
@@ -725,23 +780,19 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         .map(str::to_owned)
         .collect();
     let always_album_artist = has("always_album_artist", "on");
-    let writable: Vec<String> = form
-        .iter()
-        .filter(|(n, _)| n == "writable")
-        .map(|(_, v)| v.clone())
-        .collect();
+    let writable = writable_from(&form);
     let sync = field(&form, "id3v1").unwrap_or("off").to_owned();
     let sync = serde_json::from_value(sync.into()).unwrap_or_default();
     let refused = blocking(move || {
-        let allowed = app.view().config.writable.clone();
-        for folder in writable.iter().filter(|w| !allowed.contains(w)) {
-            if let Err(e) = edit::folder_writable(Path::new(folder)) {
-                return Ok(Some(format!("{folder}: {e}")));
-            }
+        if let Some(e) = refused_folder(&app, &writable) {
+            return Ok(Some(e));
         }
         app.change_config(|c| {
             c.writable = writable;
             c.id3v1 = sync;
+            if let Some(off) = features {
+                c.features_off = off;
+            }
             c.disabled = disabled;
             c.required_tags = required_tags;
             c.genres = genres;
@@ -753,15 +804,7 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     })
     .await?;
     if let Some(e) = refused {
-        let text = format!(
-            "{e}. In Docker, the folder must be mounted without :ro and the user in \
-             docker-compose.yaml needs write permission."
-        );
-        return Ok((
-            StatusCode::BAD_REQUEST,
-            html(ui::message("Not saved", &text)),
-        )
-            .into_response());
+        return Ok((StatusCode::BAD_REQUEST, html(ui::message("Not saved", &e))).into_response());
     }
     Ok(Redirect::to("/settings").into_response())
 }
@@ -980,6 +1023,7 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     if !folder.is_empty() {
         title += &format!(" in {folder}");
     }
+    let config = app.view().config.clone();
     let (run, unmatched) = blocking(move || {
         let mut db = lock(&app.db);
         let mut plans = Vec::new();
@@ -1001,7 +1045,7 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     })
     .await?;
     if run.is_none() && !unmatched.is_empty() {
-        return Ok(html(ui::no_name_fits(&unmatched)));
+        return Ok(html(ui::no_name_fits(&config, &unmatched)));
     }
     Ok(to_run(run))
 }

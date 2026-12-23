@@ -15,13 +15,16 @@ deren Tag.
 - [ID3v1 und ID3v2](#id3v1-und-id3v2)
 - [Vorschau und Undo](#vorschau-und-undo)
 - [Backup und Umzug](#backup-und-umzug)
+- [Funktionen abschalten](#funktionen-abschalten)
 - [Fragen und Probleme](#fragen-und-probleme)
 
 ## Erste Schritte
 
 1. Installiere groovelint wie im [README](../README.de.md#installation) beschrieben und öffne
    `http://<host>:3230`. Es liest deine Musik sofort ein, oben steht der Fortschritt.
-2. Setz unter *Settings → Login* ein Passwort.
+2. Der Assistent fragt, welche Ordner geändert werden dürfen, welche Funktionen und Regeln du willst,
+   und nach Backup und Passwort. Du kannst ihn überspringen und unter *Settings → Setup* jederzeit
+   wieder öffnen.
 3. Sieh dir *Problems* an. Am Anfang sind es oft viele. Regeln, die dir egal sind, schaltest du unter
    *Settings* ab.
 4. Damit groovelint Dateien ändern darf:
@@ -175,6 +178,15 @@ denselben Pfad hat; lass also die rechte Seite des Volumes gleich, z. B. `:/musi
 Ändert ein Update die Datenbank, kann eine ältere Version sie nicht mehr öffnen; das steht dann im
 [Changelog](../CHANGELOG.md). Willst du zurückkönnen, mach vorher ein Backup:
 `docker exec groovelint /groovelint backup`.
+
+## Funktionen abschalten
+
+Unter *Settings → Features* wählst du, was du brauchst. Abgeschaltetes verschwindet aus dem Menü.
+Verloren geht nichts: Zusammengeführte Genres, Aktionsgruppen und Backup-Ziele sind wieder da, sobald
+du die Funktion einschaltest. Prüfen und Zurücknehmen gehen immer.
+
+Ist *Backup* aus, gibt es keine Backups nach Zeitplan mehr. Der Befehl `groovelint backup` geht
+weiterhin.
 
 ## Fragen und Probleme
 

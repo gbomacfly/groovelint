@@ -33,7 +33,7 @@ pub fn settings(app: &App, view: &View) -> Html {
         html! {
             (header(app, view, "/access"))
             main .forms {
-                (settings_links("/access"))
+                (settings_links(&view.config, "/access"))
                 h1 { "Login" }
                 @if on {
                     p { "A password is needed. A login lasts 30 days." }

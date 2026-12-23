@@ -24,8 +24,9 @@ pub fn page(app: &App, view: &View) -> Html {
                 h1 { "Action groups" }
                 p .muted {
                     "Several steps under one name, run one after the other as a single change with one preview and one undo. "
-                    "Run them here on a folder, or on chosen files in the "
-                    a href="/files" { "file browser" } "."
+                    "Run them here on a folder"
+                    @if view.config.has(Feature::Files) { ", or on chosen files in the " a href="/files" { "file browser" } }
+                    "."
                 }
                 div .cards {
                 @for g in groups {

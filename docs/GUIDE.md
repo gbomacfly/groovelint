@@ -15,13 +15,15 @@ GitHub.
 - [ID3v1 and ID3v2](#id3v1-and-id3v2)
 - [Preview and undo](#preview-and-undo)
 - [Backup and moving to another server](#backup-and-moving-to-another-server)
+- [Switching features off](#switching-features-off)
 - [Questions and problems](#questions-and-problems)
 
 ## First steps
 
 1. Install groovelint as described in the [README](../README.md#installation) and open
    `http://<host>:3230`. It reads your music right away; the top bar shows the progress.
-2. Set a password under *Settings → Login*.
+2. The setup asks which folders may be changed, which features and rules you want, and about backups
+   and a password. You can skip it, and open it again under *Settings → Setup*.
 3. Look at *Problems*. At first there are often many; under *Settings* you can switch off rules
    that do not matter to you.
 4. To let groovelint change files:
@@ -173,6 +175,15 @@ keep the right side of the volume, such as `:/music`.
 After an update that changes the database, an older version can no longer open it; the
 [changelog](../CHANGELOG.md) says when. Make a backup before the update if you may want to go back:
 `docker exec groovelint /groovelint backup`.
+
+## Switching features off
+
+Under *Settings → Features* you choose what you need. What is switched off disappears from the menu.
+Nothing is lost: genres you have merged, action groups and backup targets are back when you switch
+the feature on again. Checking your music and undoing changes always work.
+
+With *Backup* switched off, there are no backups by schedule. The command `groovelint backup` still
+works.
 
 ## Questions and problems
 

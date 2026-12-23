@@ -28,7 +28,8 @@ healthy() {
 
 compose up -d
 healthy
-grep -q "No music found yet" <<<"$(curl -fsS http://127.0.0.1:3230/)"
+grep -q "Welcome to groovelint" <<<"$(curl -fsSL http://127.0.0.1:3230/)"
+grep -q "No music found yet" <<<"$(curl -fsS "http://127.0.0.1:3230/?q=")"
 docker exec groovelint /groovelint backup
 backup=$(find "$work/backup" -name 'groovelint-*.tar.gz' | sort | tail -1)
 test -n "$backup"

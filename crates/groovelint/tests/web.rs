@@ -204,6 +204,7 @@ fn pages_and_exceptions() {
     let count = r["albums"].as_array().unwrap().len();
     assert!(count > 100);
 
+    s.post("/setup-skip", "");
     let index = s.get("/");
     assert_eq!(index.status, 200);
     assert!(index.body.contains(&format!("{count} of ")));
@@ -1500,4 +1501,119 @@ fn comments_of_other_programs() {
     )
     .unwrap();
     assert!(fs::read(&path).unwrap() == data);
+}
+
+#[test]
+fn setup_on_the_first_start() {
+    let s = Server::start(100);
+    let file = s.dir.path().join("groovelint.toml");
+    let to = |a: &Answer| {
+        let line = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        line.unwrap_or_default().to_owned()
+    };
+    assert_eq!(to(&s.get("/")), "/setup/music");
+    let page = s.get("/setup/music").body;
+    assert!(page.contains("Welcome") && page.contains("Skip the setup"));
+    assert!(!page.contains(">0 files"), "the scan is finished");
+    assert_eq!(s.get("/setup/nonsense").status, 404);
+    assert!(!file.exists(), "looking changes nothing");
+
+    let a = s.post("/setup/music", "");
+    assert_eq!((a.status, to(&a).as_str()), (303, "/setup/changes"));
+    assert_eq!(s.get("/").status, 200, "asks only once");
+    assert!(!s.get("/setup/music").body.contains("Skip the setup"));
+
+    // a folder that cannot be changed is refused, and nothing is saved
+    let form = encode(&[("writable", "/does/not/exist")]);
+    let a = s.post("/setup/changes", &form);
+    assert_eq!(a.status, 400);
+    assert!(a.body.contains("Not saved") && a.body.contains(":ro"));
+    let music = s.music().canonicalize().unwrap();
+    let music = music.to_str().unwrap();
+    let a = s.post("/setup/changes", &encode(&[("writable", music)]));
+    assert_eq!(to(&a), "/setup/features");
+
+    // without the backup, its page is left out
+    let some = [("feature", "files"), ("feature", "genres")];
+    assert_eq!(
+        to(&s.post("/setup/features", &encode(&some))),
+        "/setup/rules"
+    );
+    let rules = [("rule", "whitespace"), ("tag", "title")];
+    let a = s.post("/setup/rules", &encode(&rules));
+    assert_eq!(to(&a), "/setup/login");
+    let text = fs::read_to_string(&file).unwrap();
+    for part in [music, "file_names", "\"backup\"", "cover-missing"] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+
+    // no password is fine, two different ones are not
+    assert_eq!(to(&s.post("/setup/login", "")), "/setup/done");
+    let two = [("new", "long enough"), ("again", "different")];
+    assert_eq!(s.post("/setup/login", &encode(&two)).status, 400);
+    assert_eq!(s.get("/files").status, 200, "still open");
+    let done = s.get("/setup/done").body;
+    assert!(done.contains("may be changed") && done.contains("Covers"));
+    assert_eq!(to(&s.post("/setup/done", "")), "/");
+
+    // who sets a password stays logged in
+    let two = [("new", "long enough"), ("again", "long enough")];
+    let a = s.post("/setup/login", &encode(&two));
+    let cookie = a.head.lines().find_map(|l| l.strip_prefix("set-cookie: "));
+    let cookie = cookie.unwrap().split(';').next().unwrap();
+    assert_eq!(s.get("/setup/done").status, 303);
+    let own = format!("Cookie: {cookie}\r\n");
+    assert_eq!(s.request("GET", "/setup/done", &own, "").status, 200);
+}
+
+#[test]
+fn features_can_be_switched_off() {
+    let s = Server::start(300);
+    s.allow_changes();
+    let features = [
+        ("files", "/files"),
+        ("genres", "/genres"),
+        ("file_names", "/filenames"),
+        ("covers", "/covers"),
+        ("actions", "/groups"),
+        ("backup", "/backup"),
+    ];
+    let file = s.dir.path().join("groovelint.toml");
+    let before = fs::read_to_string(&file).unwrap();
+    let r = s.report();
+    let folder = r["albums"][0]["folder"].as_str().unwrap();
+    let album = format!("/folder?{}", encode(&[("lib", "1"), ("folder", folder)]));
+    let places = ["/?q=", "/settings", "/access", "/changes", &album];
+    for (_, url) in features {
+        assert_eq!(s.get(url).status, 200, "{url}");
+    }
+    for (name, url) in features {
+        fs::write(&file, format!("{before}features_off = [{name:?}]\n")).unwrap();
+        let a = s.get(url);
+        assert_eq!(a.status, 404, "{url}");
+        assert!(a.body.contains("switched off"));
+        assert_eq!(s.post(url, "").status, 404, "{url}");
+        let others = features.iter().filter(|(n, _)| *n != name);
+        let pages = places.iter().copied().chain(others.map(|(_, u)| *u));
+        for page in pages {
+            let a = s.get(page);
+            assert_eq!(a.status, 200, "{page} without {name}");
+            let link = |end: &str| a.body.contains(&format!("href=\"{url}{end}"));
+            assert!(!link("\"") && !link("?"), "{page} leads to {url}");
+        }
+    }
+    let off = format!("{before}features_off = [\"covers\", \"fixes\"]\n");
+    fs::write(&file, off).unwrap();
+    assert_eq!(s.get("/cover/edit?lib=1&folder=x").status, 404);
+    assert!(!s.get(&album).body.contains("/cover/edit"));
+    assert_eq!(s.post("/fix", "rule=whitespace").status, 404);
+
+    // the settings: only forms that know features change them
+    let old = encode(&[("min_album_percent", "50"), ("min_cover_pixels", "300")]);
+    assert_eq!(s.post("/settings", &old).status, 303);
+    assert!(fs::read_to_string(&file).unwrap().contains("fixes"));
+    let new = format!("{old}&features=1&feature=covers");
+    assert_eq!(s.post("/settings", &new).status, 303);
+    assert_eq!(s.get("/covers").status, 200);
+    assert_eq!(s.get("/genres").status, 404);
 }

@@ -5,13 +5,14 @@ pub mod backups;
 pub mod covers;
 pub mod files;
 pub mod groups;
+pub mod setup;
 pub mod tools;
 
 use crate::report::AlbumReport;
 use crate::server::{App, Filter, ScanState, View};
 use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
-use groovelint_core::config::Ignore;
+use groovelint_core::config::{Config, Feature, Ignore};
 use groovelint_core::db::Library;
 use groovelint_core::edit::id3v1::{self, Sync};
 use groovelint_core::edit::Fields;
@@ -121,11 +122,15 @@ fn header(app: &App, view: &View, back: &str) -> Html {
             }
             nav {
                 a href="/" { "Problems" }
-                a href="/files" { "Files" }
-                a href="/genres" { "Genres" }
-                a href="/filenames" { "File names" }
-                a href="/covers" { "Covers" }
-                a href="/groups" { "Actions" }
+                @for (feature, url, title) in [
+                    (Feature::Files, "/files", "Files"),
+                    (Feature::Genres, "/genres", "Genres"),
+                    (Feature::FileNames, "/filenames", "File names"),
+                    (Feature::Covers, "/covers", "Covers"),
+                    (Feature::Actions, "/groups", "Actions"),
+                ] {
+                    @if view.config.has(feature) { a href=(url) { (title) } }
+                }
                 a href="/changes" { "Changes" }
                 a href="/settings" { "Settings" }
                 a href={ (GUIDE) "v" (VERSION) "/docs/GUIDE.md" } rel="noreferrer" { "Help" }
@@ -138,7 +143,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                 pre { (visible(e)) }
             }
         }
-        @if back != "/backup" && app.backups().state.failed() {
+        @if back != "/backup" && view.config.has(Feature::Backup) && app.backups().state.failed() {
             div .notice { strong { "The last backup failed. " } a href="/backup" { "Details" } }
         }
         @if !scan.errors.is_empty() {
@@ -318,6 +323,7 @@ pub fn folder(
     folder: &str,
     albums: &[(Album<'_>, Vec<Finding>)],
 ) -> Html {
+    let c = &view.config;
     let here = folder_url(lib.id, folder);
     let name = album_name(albums[0].0.kind, albums[0].0.title.as_deref());
     // an exception for the whole music folder would switch everything off
@@ -339,7 +345,7 @@ pub fn folder(
                                     img .cover src={ "/cover?" (query(&[("lib", &lib.id.to_string()), ("folder", folder)])) }
                                         alt="Cover" width="160" height="160";
                                 }
-                                a href=(covers::edit_url(lib.id, folder)) { "Change cover" }
+                                @if c.has(Feature::Covers) { a href=(covers::edit_url(lib.id, folder)) { "Change cover" } }
                             }
                         }
                         div {
@@ -350,7 +356,7 @@ pub fn folder(
                                 @for f in findings {
                                     li {
                                         span { (finding(f)) }
-                                        (fix_button(folder, f.rule))
+                                        @if c.has(Feature::Fixes) { (fix_button(folder, f.rule)) }
                                         @if can_ignore {
                                             (ignore_button(&Ignore {
                                                 rule: Some(f.rule.to_owned()),
@@ -361,7 +367,7 @@ pub fn folder(
                                     }
                                 }
                             }
-                            @if can_ignore && findings.iter().any(|f| f.rule == "tag-missing") {
+                            @if can_ignore && c.has(Feature::FileNames) && findings.iter().any(|f| f.rule == "tag-missing") {
                                 p { a href={ "/filenames?" (query(&[("folder", folder)])) } { "Fill in tags from the file names" } }
                             }
                             @if can_ignore && !findings.is_empty() {
@@ -405,7 +411,7 @@ pub fn folder(
                                             }
                                             Err(e) => { td colspan="9" { "Unreadable: " (visible(e)) } }
                                         }
-                                        td .file { a href=(files::file_url(lib.id, &path)) { (visible(&short.to_string_lossy())) } }
+                                        td .file { (file_link(c, lib.id, &path, &short.to_string_lossy())) }
                                     }
                                 }
                             }
@@ -417,12 +423,86 @@ pub fn folder(
     )
 }
 
+/// Leads to the file browser, if there is one.
+fn file_link(c: &Config, library: i64, path: &str, text: &str) -> Html {
+    html! {
+        @if c.has(Feature::Files) {
+            a href=(files::file_url(library, path)) { (visible(text)) }
+        } @else { (visible(text)) }
+    }
+}
+
 /// The pages that belong to the settings.
-fn settings_links(here: &str) -> Html {
+fn settings_links(c: &Config, here: &str) -> Html {
     html! {
         nav .chips aria-label="Settings" {
-            @for (url, text) in [("/settings", "Rules and files"), ("/backup", "Backup"), ("/access", "Login")] {
-                a .on[url == here] href=(url) { (text) }
+            @for (url, text) in [("/settings", "Rules and files"), ("/backup", "Backup"), ("/access", "Login"), ("/setup", "Setup")] {
+                @if url != "/backup" || c.has(Feature::Backup) { a .on[url == here] href=(url) { (text) } }
+            }
+        }
+    }
+}
+
+fn rule_fields(c: &Config) -> Html {
+    html! {
+        fieldset {
+            legend { "Rules" }
+            @for (rule, about) in RULES {
+                label .check {
+                    input type="checkbox" name="rule" value=(rule)
+                        checked[!c.disabled.iter().any(|d| d == rule)];
+                    span { code { (rule) } br; span .muted { (about) } }
+                }
+            }
+        }
+    }
+}
+
+fn tag_fields(c: &Config) -> Html {
+    html! {
+        fieldset {
+            legend { "Required tags" }
+            div .columns {
+                @for (tag, _) in REQUIRED {
+                    label .check {
+                        input type="checkbox" name="tag" value=(tag)
+                            checked[c.required_tags.iter().any(|t| t == tag)];
+                        span { (tag) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn writable_fields(app: &App, c: &Config) -> Html {
+    html! {
+        fieldset {
+            legend { "Changing files" }
+            p .muted {
+                "Off by default. Leave it off for folders whose tags another program manages, "
+                "such as Lidarr: it would overwrite the changes."
+            }
+            @for lib in &app.libraries {
+                @let path = lib.path.to_string_lossy();
+                label .check {
+                    input type="checkbox" name="writable" value=(path) checked[c.may_write(&lib.path)];
+                    span { "groovelint may change files in " (visible(&path)) }
+                }
+            }
+        }
+    }
+}
+
+fn feature_fields(c: &Config) -> Html {
+    html! {
+        fieldset {
+            legend { "Features" }
+            @for f in Feature::ALL {
+                label .check {
+                    input type="checkbox" name="feature" value=(f.name()) checked[c.has(f)];
+                    span { (f.title()) br; span .muted { (f.describe()) } }
+                }
             }
         }
     }
@@ -435,30 +515,13 @@ pub fn settings(app: &App, view: &View) -> Html {
         html! {
             (header(app, view, "/settings"))
             main {
-                (settings_links("/settings"))
+                (settings_links(c, "/settings"))
                 h1 { "Settings" }
                 form .flow method="post" action="/settings" {
+                    (rule_fields(c))
+                    (tag_fields(c))
                     fieldset {
-                        legend { "Rules" }
-                        @for (rule, about) in RULES {
-                            label .check {
-                                input type="checkbox" name="rule" value=(rule)
-                                    checked[!c.disabled.iter().any(|d| d == rule)];
-                                span { code { (rule) } br; span .muted { (about) } }
-                            }
-                        }
-                    }
-                    fieldset {
-                        legend { "Required tags" }
-                        div .columns {
-                            @for (tag, _) in REQUIRED {
-                                label .check {
-                                    input type="checkbox" name="tag" value=(tag)
-                                        checked[c.required_tags.iter().any(|t| t == tag)];
-                                    span { (tag) }
-                                }
-                            }
-                        }
+                        legend { "Limits" }
                         label .check {
                             input type="checkbox" name="always_album_artist" checked[c.always_album_artist];
                             span {
@@ -466,9 +529,6 @@ pub fn settings(app: &App, view: &View) -> Html {
                                 span .muted { "Otherwise only if the tracks have different artists" }
                             }
                         }
-                    }
-                    fieldset {
-                        legend { "Limits" }
                         label {
                             "Report missing tracks if at least this much of the album is there (percent)"
                             input type="number" name="min_album_percent" min="0" max="100" required
@@ -487,20 +547,9 @@ pub fn settings(app: &App, view: &View) -> Html {
                             textarea name="genres" rows="8" { (c.genres.join("\n")) }
                         }
                     }
-                    fieldset {
-                        legend { "Changing files" }
-                        p .muted {
-                            "Off by default. Leave it off for folders whose tags another program manages, "
-                            "such as Lidarr: it would overwrite the changes."
-                        }
-                        @for lib in &app.libraries {
-                            @let path = lib.path.to_string_lossy();
-                            label .check {
-                                input type="checkbox" name="writable" value=(path) checked[c.may_write(&lib.path)];
-                                span { "groovelint may change files in " (visible(&path)) }
-                            }
-                        }
-                    }
+                    (writable_fields(app, c))
+                    input type="hidden" name="features" value="1";
+                    (feature_fields(c))
                     fieldset {
                         legend { "ID3v1 in MP3 files" }
                         p .muted {
@@ -640,31 +689,32 @@ fn folder_input(value: &str) -> Html {
 }
 
 /// The files, and what to do about them.
-fn unmatched_files(files: &[(i64, PathBuf)]) -> Html {
+fn unmatched_files(c: &Config, files: &[(i64, PathBuf)]) -> Html {
     const SHOWN: usize = 100;
     html! {
         ul .files {
             @for (lib, f) in files.iter().take(SHOWN) {
                 @let path = f.to_string_lossy();
-                li { a href=(files::file_url(*lib, &path)) { (visible(&path)) } }
+                li { (file_link(c, *lib, &path, &path)) }
             }
         }
         @if files.len() > SHOWN { p { "… and " (files.len() - SHOWN) " more" } }
         p .muted {
-            "Click a file to edit its tags. If the folder is named after the artist, use the pattern " code { "<artist>/<title>" }
+            @if c.has(Feature::Files) { "Click a file to edit its tags. " }
+            "If the folder is named after the artist, use the pattern " code { "<artist>/<title>" }
             " and enter the folder under “Only in this folder”."
         }
     }
 }
 
-pub fn no_name_fits(files: &[(i64, PathBuf)]) -> Html {
+pub fn no_name_fits(c: &Config, files: &[(i64, PathBuf)]) -> Html {
     page(
         "No name fits",
         html! {
             main {
                 h1 { "No name fits" }
                 p { "These files need tags, but their names do not fit the pattern:" }
-                (unmatched_files(files))
+                (unmatched_files(c, files))
                 p { a href="/filenames" { "Choose another pattern" } }
             }
         },
@@ -724,7 +774,7 @@ pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBu
                 }
                 @if !unmatched.is_empty() {
                     h2 { "Not recognised by “Automatic”: " (unmatched.len()) }
-                    (unmatched_files(unmatched))
+                    (unmatched_files(&view.config, unmatched))
                 }
             }
         },

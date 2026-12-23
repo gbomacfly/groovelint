@@ -72,6 +72,8 @@ pub struct Panel {
     pub problem: Option<String>,
     pub mp3: bool,
     pub groups: Vec<String>,
+    /// The tool that reads file names.
+    pub file_names: bool,
 }
 
 pub enum Shown {
@@ -216,8 +218,10 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
             .config
             .action_group
             .iter()
+            .filter(|_| config.config.has(Feature::Actions))
             .map(|g| g.name.clone())
             .collect(),
+        file_names: config.config.has(Feature::FileNames),
         ..Panel::default()
     };
     let fields: Vec<Field> = match files.len() > READ_ALL {

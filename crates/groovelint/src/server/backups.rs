@@ -18,11 +18,11 @@ pub(super) fn work(app: &App, db: &Db, queue: &mpsc::Receiver<()>) {
             Err(RecvTimeoutError::Disconnected) => return,
         };
         // a broken configuration must not end all backups
-        let config = Config::load(&app.config_file)
-            .unwrap_or_else(|_| app.view().config.clone())
-            .backup;
+        let config = Config::load(&app.config_file).unwrap_or_else(|_| app.view().config.clone());
+        let on = config.has(Feature::Backup);
+        let config = config.backup;
         let state = lock(&app.backups).state.clone();
-        if !asked && !backup::is_due(&config, &state, &backup::now()) {
+        if !asked && !(on && backup::is_due(&config, &state, &backup::now())) {
             continue;
         }
         lock(&app.backups).running = true;
@@ -92,28 +92,24 @@ fn refuse(text: &str) -> Response {
     (StatusCode::BAD_REQUEST, page).into_response()
 }
 
+/// The schedule from a form; targets stay.
+pub(super) fn set(config: &mut Config, form: &[(String, String)]) {
+    let number = |name: &str| field(form, name).and_then(|v| v.parse::<u32>().ok());
+    let b = &mut config.backup;
+    b.every = match field(form, "every") {
+        Some("day") => Every::Day,
+        Some("week") => Every::Week,
+        _ => Every::Never,
+    };
+    b.time = field(form, "time").unwrap_or("03:30").to_owned();
+    b.keep_days = number("keep_days").unwrap_or(0);
+    b.keep_weeks = number("keep_weeks").unwrap_or(0);
+    b.keep_months = number("keep_months").unwrap_or(0);
+}
+
 pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let form = fields(&body);
-    let number = |name: &str| field(&form, name).and_then(|v| v.parse::<u32>().ok());
-    let mut new = groovelint_core::config::Backup {
-        every: match field(&form, "every") {
-            Some("day") => Every::Day,
-            Some("week") => Every::Week,
-            _ => Every::Never,
-        },
-        time: field(&form, "time").unwrap_or("03:30").to_owned(),
-        keep_days: number("keep_days").unwrap_or(0),
-        keep_weeks: number("keep_weeks").unwrap_or(0),
-        keep_months: number("keep_months").unwrap_or(0),
-        ..Default::default()
-    };
-    let error = blocking(move || {
-        app.change_config(|c| {
-            new.folder = c.backup.folder.take();
-            new.remotes = std::mem::take(&mut c.backup.remotes);
-            c.backup = new;
-        })
-    });
+    let error = blocking(move || app.change_config(|c| set(c, &form)));
     match error.await {
         Ok(()) => Ok(Redirect::to("/backup").into_response()),
         Err(e) => Ok(refuse(&format!("{:#}", e.0))),

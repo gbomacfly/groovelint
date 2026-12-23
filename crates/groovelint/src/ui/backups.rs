@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::server::backups::Shown;
-use groovelint_core::config::Every;
+use groovelint_core::config::{Backup, Every};
 
 pub fn tested() -> Html {
     super::page(
@@ -49,7 +49,7 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
         html! {
             (header(app, view, "/backup"))
             main {
-                (settings_links("/backup"))
+                (settings_links(&view.config, "/backup"))
                 h1 { "Backup" }
                 p .muted {
                     "The database with the whole undo history and old covers, the exceptions and the settings. "
@@ -102,21 +102,7 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
                 form method="post" action="/backup" {
                     fieldset {
                         legend { "Schedule" }
-                        label { "Make a backup "
-                            select name="every" {
-                                option value="day" selected[c.every == Every::Day] { "every day" }
-                                option value="week" selected[c.every == Every::Week] { "every Sunday" }
-                                option value="never" selected[c.every == Every::Never] { "only by hand" }
-                            }
-                            " at " input type="time" name="time" value=(c.time) required;
-                        }
-                        p .muted { "Time zone: " (s.zone) ". Set it with the environment variable " code { "TZ" } ", for example Europe/Berlin." }
-                        div .keep {
-                            label { "Days" input type="number" name="keep_days" min="0" max="999" value=(c.keep_days) required; }
-                            label { "Weeks" input type="number" name="keep_weeks" min="0" max="999" value=(c.keep_weeks) required; }
-                            label { "Months" input type="number" name="keep_months" min="0" max="999" value=(c.keep_months) required; }
-                        }
-                        p .muted { "The last backup of each of so many days, weeks and months is kept, older ones are removed." }
+                        (schedule(c, &s.zone))
                         div .actions { button .primary { "Save" } }
                     }
                 }
@@ -126,6 +112,26 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
             }
         },
     )
+}
+
+pub fn schedule(c: &Backup, zone: &str) -> Html {
+    html! {
+        label { "Make a backup "
+            select name="every" {
+                option value="day" selected[c.every == Every::Day] { "every day" }
+                option value="week" selected[c.every == Every::Week] { "every Sunday" }
+                option value="never" selected[c.every == Every::Never] { "only by hand" }
+            }
+            " at " input type="time" name="time" value=(c.time) required;
+        }
+        p .muted { "Time zone: " (zone) ". Set it with the environment variable " code { "TZ" } ", for example Europe/Berlin." }
+        div .keep {
+            label { "Days" input type="number" name="keep_days" min="0" max="999" value=(c.keep_days) required; }
+            label { "Weeks" input type="number" name="keep_weeks" min="0" max="999" value=(c.keep_weeks) required; }
+            label { "Months" input type="number" name="keep_months" min="0" max="999" value=(c.keep_months) required; }
+        }
+        p .muted { "The last backup of each of so many days, weeks and months is kept, older ones are removed." }
+    }
 }
 
 fn add(s: &Shown) -> Html {

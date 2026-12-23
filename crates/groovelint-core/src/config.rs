@@ -27,6 +27,8 @@ pub struct Config {
     pub genre_map: BTreeMap<String, String>,
     /// Music folders in which files may be changed.
     pub writable: Vec<String>,
+    /// Parts of the web UI that are switched off.
+    pub features_off: Vec<Feature>,
     /// What happens to ID3v1 with every change of an MP3 file.
     pub id3v1: Sync,
     pub backup: Backup,
@@ -45,10 +47,73 @@ impl Default for Config {
             genres: Vec::new(),
             genre_map: BTreeMap::new(),
             writable: Vec::new(),
+            features_off: Vec::new(),
             id3v1: Sync::Off,
             action_group: Vec::new(),
             backup: Backup::default(),
             ignore: Vec::new(),
+        }
+    }
+}
+
+/// What can be switched off. Checking files and undoing changes always work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Feature {
+    Files,
+    Genres,
+    FileNames,
+    Covers,
+    Fixes,
+    Actions,
+    Backup,
+}
+
+impl Feature {
+    pub const ALL: [Self; 7] = [
+        Self::Files,
+        Self::Genres,
+        Self::FileNames,
+        Self::Covers,
+        Self::Fixes,
+        Self::Actions,
+        Self::Backup,
+    ];
+
+    /// As in the configuration.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Files => "files",
+            Self::Genres => "genres",
+            Self::FileNames => "file_names",
+            Self::Covers => "covers",
+            Self::Fixes => "fixes",
+            Self::Actions => "actions",
+            Self::Backup => "backup",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Files => "File browser",
+            Self::Genres => "Genres",
+            Self::FileNames => "File names",
+            Self::Covers => "Covers",
+            Self::Fixes => "One-click fixes",
+            Self::Actions => "Actions",
+            Self::Backup => "Backup",
+        }
+    }
+
+    pub fn describe(self) -> &'static str {
+        match self {
+            Self::Files => "Browse files and edit their tags",
+            Self::Genres => "Merge genres and keep them that way",
+            Self::FileNames => "Fill in tags from the names of files and folders",
+            Self::Covers => "Choose, embed and save covers",
+            Self::Fixes => "Buttons next to problems that need no decision",
+            Self::Actions => "Several steps under one name, for many files",
+            Self::Backup => "Copies of the database by schedule",
         }
     }
 }
@@ -256,8 +321,14 @@ impl Config {
         self.writable.iter().any(|w| Path::new(w) == library)
     }
 
+    pub fn has(&self, feature: Feature) -> bool {
+        !self.features_off.contains(&feature)
+    }
+
     pub fn wants(&self, rule: &str, album: &Album<'_>) -> bool {
-        !self.disabled.iter().any(|r| r == rule)
+        // nobody could do anything about it
+        (rule != "genre-merged" || self.has(Feature::Genres))
+            && !self.disabled.iter().any(|r| r == rule)
             && !self.ignore.iter().any(|i| i.matches(rule, album))
     }
 }
@@ -296,6 +367,7 @@ mod tests {
     fn mistakes_are_reported() {
         for text in [
             "disabled = ['cover-mising']",
+            "features_off = ['cover']",
             "required_tags = ['composer']",
             "min_cover_pixel = 3",
             "min_album_percent = 101",
@@ -306,6 +378,16 @@ mod tests {
         ] {
             assert!(Config::parse(text).is_err(), "{text}");
         }
+    }
+
+    #[test]
+    fn features_have_the_names_of_the_file() {
+        for f in Feature::ALL {
+            let c = Config::parse(&format!("features_off = ['{}']", f.name())).unwrap();
+            assert!(!c.has(f));
+            assert_eq!(c.features_off, [f]);
+        }
+        assert!(Feature::ALL.iter().all(|f| Config::default().has(*f)));
     }
 
     #[test]
