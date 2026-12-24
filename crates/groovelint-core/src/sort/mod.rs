@@ -3,7 +3,7 @@
 pub(crate) mod lists;
 mod template;
 
-pub use template::{Template, Token};
+pub use template::{name, Template, Token};
 
 use crate::album::{self, disc_folder, key, Album, Kind};
 use crate::db::File;
@@ -147,7 +147,7 @@ struct Templates {
 }
 
 /// Where a file belongs, or why it has to stay.
-type Place = Result<PathBuf, String>;
+pub type Place = Result<PathBuf, String>;
 
 fn lower(path: &Path) -> String {
     path.to_string_lossy().to_lowercase()
@@ -522,6 +522,13 @@ impl Places<'_> {
         }
         out
     }
+}
+
+/// Where each file belongs, or why there is no place. For copies, which can get other
+/// names if two would be the same.
+pub fn wanted(files: &[File], sort: &Sort) -> Result<HashMap<PathBuf, Place>, String> {
+    let places = places(files, sort)?.files.into_iter();
+    Ok(places.map(|(f, place)| (f.path.clone(), place)).collect())
 }
 
 /// Files that are not where they belong, with their right place. Reads no files.

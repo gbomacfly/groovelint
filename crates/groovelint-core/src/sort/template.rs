@@ -210,6 +210,11 @@ fn clean(value: &str) -> Option<String> {
     }
 }
 
+/// One name for a file, without folders.
+pub fn name(text: &str) -> Option<String> {
+    clean(text).and_then(|t| component(&t))
+}
+
 /// The longest name most file systems allow is 255 bytes; this leaves room for the
 /// extension and for endings such as ".de.lrc".
 const LONGEST: usize = 200;

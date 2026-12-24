@@ -47,6 +47,13 @@ pub fn move_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Creates the folder for a new file, like the one above it.
+pub(super) fn folder_for(path: &Path) -> Result<()> {
+    let there = path.ancestors().skip(1).find(|d| d.is_dir());
+    let there = there.ok_or("there is no folder for it")?;
+    create_folders(there, &there.join("x"), path).map(drop)
+}
+
 /// New folders get the owner and permissions of the one the file comes from.
 fn create_folders(root: &Path, source: &Path, target: &Path) -> Result<Vec<PathBuf>> {
     let model = context(

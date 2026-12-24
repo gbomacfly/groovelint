@@ -1769,6 +1769,9 @@ fn features_can_be_switched_off() {
         ("genres", "/genres"),
         ("file_names", "/filenames"),
         ("covers", "/covers"),
+        ("sort", "/sort"),
+        ("playlists", "/playlists"),
+        ("export", "/export"),
         ("actions", "/groups"),
         ("backup", "/backup"),
     ];
@@ -2594,4 +2597,349 @@ fn library_pages() {
         text.contains("language = \"fr\"") && text.contains("enabled = false"),
         "{text}"
     );
+}
+
+const SILENCE: &[u8] = include_bytes!("../../testlib/fixtures/silence.mp3");
+
+/// A few files with these paths, artists, titles and genres.
+fn small_library(files: &[(&str, &str, &str, &str)]) -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, artist, title, genre) in files {
+        let full = dir.path().join("music").join(path);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        fs::write(&full, SILENCE).unwrap();
+        let one = |v: &str| vec![v.to_owned()];
+        let tags: Fields = [
+            (Field::Artist, one(artist)),
+            (Field::Title, one(title)),
+            (Field::Genre, one(genre)),
+        ]
+        .into();
+        edit::write(&full, 1, &tags).unwrap();
+    }
+    fs::create_dir_all(dir.path().join("music")).unwrap();
+    let s = Server::start_in(dir);
+    s.allow_changes();
+    s
+}
+
+const FILES: [(&str, &str, &str, &str); 3] = [
+    ("A/eins & zwei.mp3", "Größe", "Eins", "Techno"),
+    ("A/drei.mp3", "Wer", "Drei", "House"),
+    ("B/vier.mp3", "Wer", "Vier", "Techno"),
+];
+
+#[test]
+fn listening() {
+    let s = small_library(&FILES);
+    let url = |path: &str| format!("/listen?{}", encode(&[("lib", "1"), ("path", path)]));
+    let file = url("A/eins & zwei.mp3");
+    let size = fs::metadata(s.music().join("A/eins & zwei.mp3"))
+        .unwrap()
+        .len();
+    let all = s.get(&file);
+    assert_eq!(all.status, 200);
+    assert!(
+        all.head.contains(&format!("content-length: {size}")),
+        "{}",
+        all.head
+    );
+    assert!(all.head.contains("content-type: audio/mpeg") && all.head.contains("accept-ranges"));
+
+    let part = s.request("GET", &file, "Range: bytes=0-2\r\n", "");
+    assert_eq!((part.status, part.body.as_str()), (206, "ID3"));
+    assert!(part
+        .head
+        .contains(&format!("content-range: bytes 0-2/{size}")));
+    let behind = format!("Range: bytes={size}-\r\n");
+    assert_eq!(s.request("GET", &file, &behind, "").status, 416);
+    // the file is another one by now
+    let old = "Range: bytes=0-2\r\nIf-Range: \"old\"\r\n";
+    assert_eq!(s.request("GET", &file, old, "").status, 200);
+    let tag = all
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("etag: "))
+        .unwrap();
+    let same = format!("Range: bytes=0-2\r\nIf-Range: {tag}\r\n");
+    assert_eq!(s.request("GET", &file, &same, "").status, 206);
+
+    for bad in [
+        "../g.db",
+        "/etc/passwd",
+        "A",
+        "nothing.mp3",
+        "A/../A/drei.mp3",
+    ] {
+        assert_eq!(s.get(&url(bad)).status, 404, "{bad}");
+    }
+    let page = s.get("/files?lib=1&folder=A").body;
+    assert!(page.contains("data-play=\"1:A/eins &amp; zwei.mp3\"") && page.contains("player.js"));
+    s.append_config("features_off = [\"listen\"]\n");
+    assert_eq!(s.get(&file).status, 404);
+    assert!(!s.get("/files?lib=1&folder=A").body.contains("data-play"));
+}
+
+impl Server {
+    fn config(&self) -> String {
+        fs::read_to_string(self.dir.path().join("groovelint.toml")).unwrap()
+    }
+
+    fn append_config(&self, text: &str) {
+        let all = self.config() + text;
+        fs::write(self.dir.path().join("groovelint.toml"), all).unwrap();
+    }
+
+    fn location(&self, a: &Answer) -> String {
+        assert_eq!(a.status, 303, "{}", a.body);
+        let raw = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        raw.unwrap().to_owned()
+    }
+}
+
+fn hidden(page: &str, name: &str) -> String {
+    let start = format!("name=\"{name}\" value=\"");
+    let at = page
+        .find(&start)
+        .unwrap_or_else(|| panic!("{name}: {page}"))
+        + start.len();
+    page[at..].split('"').next().unwrap().to_owned()
+}
+
+#[test]
+fn playlists() {
+    let s = small_library(&FILES);
+    let read = |p: &str| fs::read_to_string(s.music().join(p)).ok();
+    let add = |files: &[&str], more: &[(&str, &str)]| {
+        let ids: Vec<String> = files.iter().map(|f| format!("1:{f}")).collect();
+        let mut form: Vec<(&str, &str)> = ids.iter().map(|f| ("file", f.as_str())).collect();
+        form.push(("action", "playlist"));
+        form.extend(more);
+        let a = s.request(
+            "POST",
+            "/files/change",
+            "Accept: application/json\r\n",
+            &encode(&form),
+        );
+        s.wait_until_idle();
+        serde_json::from_str::<serde_json::Value>(&a.body).unwrap()
+    };
+    let name = "Playlists/Meine Nacht.m3u8";
+    let made = add(&["A/eins & zwei.mp3"], &[("pl.name", "Meine: Nacht")]);
+    assert_eq!(made["applied"], true, "{made}");
+    let name = match read(name) {
+        Some(_) => name,
+        None => "Playlists/Meine - Nacht.m3u8",
+    };
+    let text = read(name).unwrap();
+    assert!(
+        text.ends_with(",Größe - Eins\n../A/eins & zwei.mp3\n"),
+        "{text}"
+    );
+    assert!(add(&["B/vier.mp3"], &[("pl.name", "Meine: Nacht")])["error"].is_string());
+    let id = format!("1:{name}");
+    // what is in it already is not added again
+    add(&["A/eins & zwei.mp3", "B/vier.mp3"], &[("pl.list", &id)]);
+    let two = read(name).unwrap();
+    assert_eq!(two.matches(".mp3").count(), 2, "{two}");
+    assert!(add(&["B/vier.mp3"], &[("pl.list", &id)])["error"].is_string());
+    for bad in ["1:../x.m3u8", "1:A/drei.mp3", "9:x.m3u8", ""] {
+        assert!(add(&["B/vier.mp3"], &[("pl.list", bad)])["error"].is_string());
+    }
+
+    // order, removing, and undoing it
+    let url = format!(
+        "/playlists/show?{}",
+        encode(&[("lib", "1"), ("path", name)])
+    );
+    let change = |more: &[(&str, &str)]| {
+        let page = s.get(&url).body;
+        let hash = hidden(&page, "hash");
+        let mut form = vec![("lib", "1"), ("path", name), ("hash", hash.as_str())];
+        form.extend(more);
+        let a = s.post("/playlists/change", &encode(&form));
+        s.wait_until_idle();
+        a
+    };
+    let to = s.location(&change(&[("action", "save"), ("at.0", "2"), ("at.1", "1")]));
+    let now = read(name).unwrap();
+    assert!(now.find("vier") < now.find("eins"), "{now}");
+    let run = to.split("run=").nth(1).unwrap();
+    s.post(&format!("/changes/{run}"), "action=undo");
+    s.wait_until_idle();
+    assert_eq!(read(name).unwrap(), two);
+    s.location(&change(&[("action", "save"), ("x.0", "1")]));
+    assert!(!read(name).unwrap().contains("eins"));
+    let stale = [
+        ("lib", "1"),
+        ("path", name),
+        ("hash", "0"),
+        ("action", "delete"),
+    ];
+    assert_eq!(s.post("/playlists/change", &encode(&stale)).status, 400);
+
+    // files that are somewhere else by now
+    let lost = "#EXTM3U\n/Volumes/Mac/EINS & zwei.mp3\n#EXTINF:3,Wer - Drei\nweg.mp3\nnie.mp3\nhttp://radio/x\n";
+    fs::write(s.music().join("lost.m3u"), lost).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let page = s.get("/playlists").body;
+    assert!(page.contains("3 entries lead nowhere"), "{page}");
+    let run = s.location(&s.post("/playlists/repair", ""));
+    assert_eq!(read("lost.m3u").unwrap(), lost, "only a preview");
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    let fixed = lost
+        .replace("/Volumes/Mac/EINS", "A/eins")
+        .replace("weg.mp3", "A/drei.mp3");
+    assert_eq!(read("lost.m3u").unwrap(), fixed);
+
+    let q = encode(&[("lib", "1"), ("path", "lost.m3u"), ("format", "xspf")]);
+    let xspf = s.get(&format!("/playlists/download?{q}"));
+    assert!(xspf.head.contains("attachment"));
+    assert!(
+        xspf.body
+            .contains("<location>A/eins%20%26%20zwei.mp3</location>"),
+        "{}",
+        xspf.body
+    );
+
+    s.location(&change(&[("action", "delete")]));
+    assert_eq!(read(name), None);
+    assert!(!s.get("/playlists").body.contains("Meine"));
+}
+
+#[test]
+fn automatic_playlists() {
+    let s = small_library(&FILES);
+    let form = |name: &str, old: &str, action: &str| {
+        let form = [
+            ("name", name),
+            ("old", old),
+            ("action", action),
+            ("any", "all"),
+            ("sort", "title"),
+            ("field", "genre"),
+            ("is", "equal"),
+            ("value", "techno"),
+            ("field", "genre"),
+            ("is", "equal"),
+            ("value", ""),
+        ];
+        let a = s.post("/playlists/automatic", &encode(&form));
+        s.wait_until_idle();
+        a
+    };
+    let read = |p: &str| fs::read_to_string(s.music().join("Playlists").join(p)).ok();
+    s.location(&form("Techno", "", "save"));
+    let text = read("Techno.m3u8").unwrap();
+    assert!(
+        text.find("eins") < text.find("vier") && !text.contains("drei"),
+        "{text}"
+    );
+    assert!(s.get("/playlists").body.contains("automatic"));
+    // follows every change
+    let edit = [
+        ("file", "1:A/drei.mp3"),
+        ("action", "save"),
+        ("o.genre", "House"),
+        ("f.genre", "Techno"),
+    ];
+    change(&s, &edit);
+    s.wait_until_idle();
+    assert!(read("Techno.m3u8").unwrap().contains("drei"));
+    // no other list is ever replaced
+    fs::write(s.music().join("Playlists/Mine.m3u8"), "mine.mp3\n").unwrap();
+    s.location(&form("Mine", "", "save"));
+    assert_eq!(read("Mine.m3u8").unwrap(), "mine.mp3\n");
+    assert!(s
+        .get("/playlists")
+        .body
+        .contains("another playlist with this name"));
+    assert_eq!(form("", "", "save").status, 400);
+    // and what is no longer automatic stays as it is
+    s.location(&form("Techno", "Techno", "remove"));
+    let text = read("Techno.m3u8").unwrap();
+    assert!(
+        text.contains("drei") && !text.contains("GROOVELINT"),
+        "{text}"
+    );
+    assert!(!s.config().contains("\"Techno\""));
+}
+
+#[test]
+fn exports() {
+    let s = small_library(&FILES);
+    let list = |form: &[(&str, &str)]| s.get(&format!("/export/list?{}", encode(form)));
+    let csv = list(&[("kind", "genre"), ("values", "Techno"), ("format", "csv")]);
+    assert_eq!(csv.status, 200);
+    assert!(
+        csv.head.contains("filename*=utf-8''music%20-%20techno.csv"),
+        "{}",
+        csv.head
+    );
+    assert_eq!(csv.body.lines().count(), 3, "{}", csv.body);
+    assert!(csv.body.contains("Größe,Eins,"));
+    let html = list(&[("kind", "all"), ("format", "html")]).body;
+    assert!(html.contains("A/eins &amp; zwei.mp3") && !html.contains("<script"));
+    let json = list(&[("kind", "search"), ("values", "drei"), ("format", "json")]).body;
+    let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(json[0]["file"], "A/drei.mp3");
+    let m3u = [
+        ("kind", "folder"),
+        ("values", "B"),
+        ("format", "m3u8"),
+        ("prefix", "D:\\Musik\\"),
+    ];
+    assert!(list(&m3u).body.contains("D:\\Musik\\B\\vier.mp3"));
+    assert_eq!(
+        list(&[("kind", "genre"), ("values", "x"), ("format", "csv")]).status,
+        400
+    );
+
+    let target = s.dir.path().join("stick");
+    let copy = |folder: &str| {
+        let form = [
+            ("name", "auto"),
+            ("folder", folder),
+            ("kind", "all"),
+            ("template", "<genre>/<artist> - <title>"),
+            ("ascii", "on"),
+        ];
+        s.post("/export/copy", &encode(&form))
+    };
+    // a drive that is not there must not become a folder of the server
+    let nowhere = s.dir.path().join("not/mounted");
+    s.location(&copy(nowhere.to_str().unwrap()));
+    assert!(s
+        .get("/export/preview?name=auto")
+        .body
+        .contains("is not there"));
+    let remove = encode(&[("old", "auto"), ("action", "remove")]);
+    s.location(&s.post("/export/copy", &remove));
+    fs::create_dir(&target).unwrap();
+    assert_eq!(copy("relative").status, 400);
+    let preview = s.location(&copy(target.to_str().unwrap()));
+    let page = s.get(&preview).body;
+    assert!(
+        page.contains("3 files to copy") && page.contains("Techno/Groesse - Eins.mp3"),
+        "{page}"
+    );
+    s.location(&s.post("/export/start", "name=auto"));
+    let start = Instant::now();
+    while !s.get("/status").body.contains("\"export\":null") {
+        assert!(start.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let page = s.get("/export").body;
+    assert!(page.contains("3 copied"), "{page}");
+    assert_eq!(
+        fs::read(target.join("Techno/Groesse - Eins.mp3")).unwrap(),
+        fs::read(s.music().join("A/eins & zwei.mp3")).unwrap()
+    );
+    assert!(s.get(&preview).body.contains("0 files to copy"));
+    // nothing for work is left behind
+    let left = fs::read_dir(s.dir.path()).unwrap().flatten();
+    let left = left.filter(|e| e.file_name().to_string_lossy().starts_with("export-"));
+    assert_eq!(left.count(), 0);
 }

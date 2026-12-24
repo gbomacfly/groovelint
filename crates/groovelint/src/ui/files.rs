@@ -132,6 +132,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
                         }
                         span .muted #count { (l.total) " files" }
                         @if let Some(to) = about(view, p) { a href=(to) { "About it" } }
+                        @if let (true, Some(to)) = (view.config.has(Feature::Export) && l.total > 0, export(p)) { a href=(to) { "Export" } }
                         details .columns-menu {
                             summary { "Columns" }
                             div {
@@ -147,7 +148,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
                         }
                     }
                     div #list .list tabindex="0" role="grid" aria-multiselectable="true" aria-label="Files" {
-                        (table(l, &start))
+                        (table(&view.config, l, &start))
                     }
                     @if l.total > ROWS {
                         nav .pages aria-label="Pages" {
@@ -161,6 +162,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
                 div #toast .toast role="status" hidden {}
             }
             script src={ "/static/files.js?" (VERSION) } defer {}
+            (player(&view.config))
         },
     )
 }
@@ -179,6 +181,23 @@ fn about(view: &View, p: &Place) -> Option<String> {
     on.then(|| library::url(kind, value, ""))
 }
 
+/// The same files on the page for exports.
+fn export(p: &Place) -> Option<String> {
+    let q = p.q.trim();
+    let (kind, value) = match (p.view.as_str(), &p.value) {
+        // two conditions at once are not possible there
+        ("", _) if !q.is_empty() && p.folder.is_empty() => ("search", q),
+        (_, _) if !q.is_empty() => return None,
+        ("", _) => ("folder", p.folder.as_str()),
+        (view, Some(value)) if !value.is_empty() => (view, value.as_str()),
+        _ => return None,
+    };
+    Some(format!(
+        "/export?{}",
+        query(&[("kind", kind), ("values", value)])
+    ))
+}
+
 fn keys() -> Html {
     let keys = [
         ("↑ ↓", "move; with Shift extend"),
@@ -192,6 +211,8 @@ fn keys() -> Html {
         ("Ctrl/⌘ S", "save"),
         ("Ctrl/⌘ Enter", "save and next file"),
         ("← →", "groups, files"),
+        ("P", "listen, pause"),
+        (". ,", "10 seconds ahead, back; Shift . is 30"),
         ("/", "search"),
     ];
     html! { dl { @for (k, text) in keys { dt { (k) } dd { (text) } } } }
@@ -252,7 +273,7 @@ fn picture(q: &str) -> Html {
     html! { img .thumb src={ "/thumb?" (q) } alt="" width="36" height="36" loading="lazy" decoding="async"; }
 }
 
-fn table(l: &Listing, start: &Place) -> Html {
+fn table(c: &Config, l: &Listing, start: &Place) -> Html {
     let p = &l.place;
     if l.files.is_empty() {
         let text = match (p.group(), &p.value) {
@@ -290,7 +311,7 @@ fn table(l: &Listing, start: &Place) -> Html {
                     };
                     tr data-file=(id) aria-selected=(if p.file == id { "true" } else { "false" }) {
                         td .c-check { input type="checkbox" tabindex="-1" checked[p.file == id] aria-label="Select"; }
-                        td .c-picture { (picture(&query(&[("lib", &lib.to_string()), ("path", &path)]))) }
+                        td .c-picture { (picture(&query(&[("lib", &lib.to_string()), ("path", &path)]))) (play_button(c, *lib, f)) }
                         td .c-file title=(visible(&path)) {
                             a tabindex="-1" href=(url(&Place { file: id.clone(), ..p.clone() })) { (visible(&short)) }
                         }
@@ -373,6 +394,7 @@ pub fn panel(p: &Panel) -> Html {
                     } @else {
                         span .muted { "No cover" }
                     }
+                    @if let Some((lib, f, c)) = &p.listen { (play_button(c, *lib, f)) }
                     @if let (true, Ok(lib)) = (p.covers, lib.parse()) {
                         a href=(covers::edit_url(lib, path.rsplit_once('/').map_or("", |(f, _)| f))) { "Change cover" }
                     }
@@ -406,6 +428,16 @@ pub fn panel(p: &Panel) -> Html {
             div .save {
                 button .primary name="action" value="save" disabled[p.locked] { "Save" }
                 button name="action" value="preview" disabled[p.locked] { "Preview" }
+            }
+            @if let Some(lists) = &p.playlists {
+                details {
+                    summary { "Add to a playlist" }
+                    @if !lists.is_empty() {
+                        select name="pl.list" aria-label="Playlist" { @for (id, name) in lists { option value=(id) { (visible(name)) } } }
+                    }
+                    input type="text" name="pl.name" aria-label="Name of a new playlist" placeholder=(if lists.is_empty() { "Name of a new playlist" } else { "or a new one: its name" }) spellcheck="false";
+                    button name="action" value="playlist" disabled[p.locked] { "Add" }
+                }
             }
             @if !p.groups.is_empty() {
                 details {

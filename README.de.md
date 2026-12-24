@@ -111,6 +111,7 @@ Auf Wunsch zeigt sie auch, was MusicBrainz und Wikipedia wissen. Mehr in der
 **Files** ist ein Dateibrowser mit Tag-Editor: Dateien mit Maus oder Tastatur wählen, rechts
 die Tags ändern, mit einem Klick zurücknehmen. Werkzeuge für viele Dateien: Suchen und Ersetzen,
 Groß- und Kleinschreibung, Aufräumen, Felder kopieren und zusammensetzen, Tracks nummerieren.
+Mit dem Player kannst du sie anhören.
 
 **Actions** sind mehrere dieser Schritte unter einem Namen, mit einer Vorschau und einem Undo.
 
@@ -119,6 +120,10 @@ Groß- und Kleinschreibung, Aufräumen, Felder kopieren und zusammensetzen, Trac
 **Sort** verschiebt Dateien in Ordner, die aus ihren Tags entstehen, mit Vorlagen für Alben, mehrere
 Discs, Compilations und Einzeltracks. Cover, Songtexte und Booklets kommen mit, Playlists und
 Cue-Sheets bekommen die neuen Pfade. Mehr in der [Anleitung](docs/GUIDE.de.md#dateien-sortieren).
+
+**Playlists** zeigt, ändert und repariert M3U-, M3U8-, PLS- und XSPF-Dateien und schreibt Playlists, die
+sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
+für DJ-Software, USB-Sticks und Autoradios aktuell. Mehr in der [Anleitung](docs/GUIDE.de.md#playlists).
 
 **Covers** übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
 Bild, für die Bilddatei im Ordner und für die Tags. Alte Cover bleiben fürs Undo in der
@@ -158,7 +163,7 @@ löschen und neu starten.
 
 `groovelint.toml` neben der Datenbank (im Container: `/config`). Alles lässt sich auch in
 der Web-UI einstellen. Alle Einträge sind optional; das sind die Standardwerte, dazu
-Beispiele für Ausnahmen:
+Beispiele für Ausnahmen. Auch die Export-Profile stehen dort, als `[[export]]`:
 
 ```toml
 disabled = []                     # abgeschaltete Regeln, z. B. ["cover-small"]
@@ -170,7 +175,7 @@ check_case = false                # true: Regel tag-case
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
-features_off = []                 # "library", "files", "genres", "file_names", "covers", "sort", "fixes", "actions", "backup"
+features_off = []                 # "library", "files", "genres", "file_names", "covers", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
 id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
 
 [online]                          # Infos aus dem Netz
@@ -185,6 +190,17 @@ compilation = "<genre>/Various Artists/<album>[ (<year>)]/[<disc>-]<track> - <ar
 single = "<genre>/<artist>/<artist> - <title>"
 album_from_percent = 50           # weniger vom Album vorhanden: Einzeltracks
 check = false                     # true: Regel path-wrong
+
+[playlists]
+folder = "Playlists"              # für neue, im Musikordner
+format = "m3u8"                   # "m3u8", "m3u", "pls", "xspf"
+
+[[playlists.automatic]]           # Beispiel; bequemer unter Playlists
+name = "New Techno"
+sort = "date"
+descending = true
+limit = 100                       # 0: alle
+rules = [{ field = "genre", is = "equal", value = "Techno" }, { field = "year", is = "at_least", value = "2020" }]
 
 [backup]
 every = "day"                     # oder "week" (sonntags), "never"

@@ -3,6 +3,9 @@
 use crate::album::{key, Album};
 use crate::check::{REQUIRED, RULES};
 use crate::edit::id3v1::Sync;
+use crate::export::Profile;
+use crate::playlist::auto::Automatic;
+use crate::playlist::{file_name, Format};
 use crate::sort::Sort;
 use crate::steps::Group;
 use serde::{Deserialize, Serialize};
@@ -37,6 +40,8 @@ pub struct Config {
     pub backup: Backup,
     pub sort: Sort,
     pub online: Online,
+    pub playlists: Playlists,
+    pub export: Vec<Profile>,
     pub action_group: Vec<Group>,
     pub ignore: Vec<Ignore>,
 }
@@ -57,6 +62,8 @@ impl Default for Config {
             id3v1: Sync::Off,
             sort: Sort::default(),
             online: Online::default(),
+            playlists: Playlists::default(),
+            export: Vec::new(),
             action_group: Vec::new(),
             backup: Backup::default(),
             ignore: Vec::new(),
@@ -70,23 +77,29 @@ impl Default for Config {
 pub enum Feature {
     Library,
     Files,
+    Listen,
     Genres,
     FileNames,
     Covers,
     Sort,
+    Playlists,
+    Export,
     Fixes,
     Actions,
     Backup,
 }
 
 impl Feature {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 12] = [
         Self::Library,
         Self::Files,
+        Self::Listen,
         Self::Genres,
         Self::FileNames,
         Self::Covers,
         Self::Sort,
+        Self::Playlists,
+        Self::Export,
         Self::Fixes,
         Self::Actions,
         Self::Backup,
@@ -97,10 +110,13 @@ impl Feature {
         match self {
             Self::Library => "library",
             Self::Files => "files",
+            Self::Listen => "listen",
             Self::Genres => "genres",
             Self::FileNames => "file_names",
             Self::Covers => "covers",
             Self::Sort => "sort",
+            Self::Playlists => "playlists",
+            Self::Export => "export",
             Self::Fixes => "fixes",
             Self::Actions => "actions",
             Self::Backup => "backup",
@@ -111,10 +127,13 @@ impl Feature {
         match self {
             Self::Library => "Library",
             Self::Files => "File browser",
+            Self::Listen => "Listen",
             Self::Genres => "Genres",
             Self::FileNames => "File names",
             Self::Covers => "Covers",
             Self::Sort => "Sort",
+            Self::Playlists => "Playlists",
+            Self::Export => "Export",
             Self::Fixes => "One-click fixes",
             Self::Actions => "Actions",
             Self::Backup => "Backup",
@@ -125,10 +144,13 @@ impl Feature {
         match self {
             Self::Library => "Pages for artists, albums and genres",
             Self::Files => "Browse files and edit their tags",
+            Self::Listen => "Play files in the browser",
             Self::Genres => "Merge genres and keep them that way",
             Self::FileNames => "Fill in tags from the names of files and folders",
             Self::Covers => "Choose, embed and save covers",
             Self::Sort => "Move files to folders built from their tags",
+            Self::Playlists => "Create and repair playlists, also by rules",
+            Self::Export => "Lists of your music, and copies for DJ software, cars and USB sticks",
             Self::Fixes => "Buttons next to problems that need no decision",
             Self::Actions => "Several steps under one name, for many files",
             Self::Backup => "Copies of the database by schedule",
@@ -196,6 +218,55 @@ impl Backup {
         self.remotes
             .iter()
             .try_for_each(|r| remote_name(r).map(drop))
+    }
+}
+
+/// Playlists that groovelint writes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Playlists {
+    /// For new ones, relative to the music folder.
+    pub folder: String,
+    pub format: Format,
+    pub automatic: Vec<Automatic>,
+}
+
+impl Default for Playlists {
+    fn default() -> Self {
+        Self {
+            folder: "Playlists".to_owned(),
+            format: Format::M3u8,
+            automatic: Vec::new(),
+        }
+    }
+}
+
+impl Playlists {
+    /// Where a playlist with this name goes.
+    pub fn place(&self, name: &str) -> Option<PathBuf> {
+        let name = format!("{}.{}", file_name(name)?, self.format.ending());
+        Some(Path::new(&self.folder).join(name))
+    }
+
+    fn validate(&self) -> Result<(), String> {
+        let inside = |c: std::path::Component<'_>| matches!(c, std::path::Component::Normal(_));
+        if !Path::new(&self.folder).components().all(inside) {
+            return Err("the folder for playlists is relative to the music folder".to_owned());
+        }
+        let mut names: Vec<String> = Vec::new();
+        for a in &self.automatic {
+            a.check()?;
+            // there is no place in PLS and XSPF to mark them as automatic
+            if !matches!(self.format, Format::M3u8 | Format::M3u) {
+                return Err("automatic playlists need the format M3U8 or M3U".to_owned());
+            }
+            let name = file_name(&a.name).unwrap_or_default().to_lowercase();
+            if names.contains(&name) {
+                return Err(format!("there are two automatic playlists {:?}", a.name));
+            }
+            names.push(name);
+        }
+        Ok(())
     }
 }
 
@@ -343,6 +414,13 @@ impl Config {
             return Err("writable needs the full paths of music folders".to_owned());
         }
         self.online.validate()?;
+        self.playlists.validate()?;
+        for (i, p) in self.export.iter().enumerate() {
+            p.check()?;
+            if self.export[..i].iter().any(|o| o.name == p.name) {
+                return Err("every export needs its own name".to_owned());
+            }
+        }
         self.backup.validate()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {

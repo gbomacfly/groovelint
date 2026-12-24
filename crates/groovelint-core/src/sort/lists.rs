@@ -1,18 +1,17 @@
 //! Playlists and cue sheets name files by their path. When files move, they follow.
 
+use crate::playlist::{Format, Playlist, LARGEST};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
-
-/// Larger files are no playlists.
-const LARGEST: u64 = 8 << 20;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
     M3u,
     Pls,
     Cue,
+    Xspf,
 }
 
 fn kind(path: &Path) -> Option<Kind> {
@@ -21,6 +20,7 @@ fn kind(path: &Path) -> Option<Kind> {
         "m3u" | "m3u8" => Kind::M3u,
         "pls" => Kind::Pls,
         "cue" => Kind::Cue,
+        "xspf" => Kind::Xspf,
         _ => return None,
     })
 }
@@ -75,7 +75,27 @@ struct Place<'a> {
     moves: &'a HashMap<PathBuf, PathBuf>,
 }
 
+/// XSPF has its paths encoded and not one per line.
+fn rewrite_xspf(data: &[u8], place: &Place<'_>) -> Vec<u8> {
+    let mut list = Playlist::parse(data, Format::Xspf);
+    let mut any = false;
+    for e in &mut list.entries {
+        let new = place.adapted(e.location.as_bytes(), true);
+        if let Some(new) = new.and_then(|n| String::from_utf8(n).ok()) {
+            e.location = new;
+            any = true;
+        }
+    }
+    match any {
+        true => list.build(Format::Xspf),
+        false => data.to_vec(),
+    }
+}
+
 fn rewrite(data: &[u8], kind: Kind, place: &Place<'_>) -> Vec<u8> {
+    if kind == Kind::Xspf {
+        return rewrite_xspf(data, place);
+    }
     let mut out = Vec::with_capacity(data.len());
     // old playlists are in Latin-1, where every byte is a character
     let utf8 = std::str::from_utf8(data).is_ok();
@@ -118,6 +138,7 @@ fn entry(line: &[u8], kind: Kind) -> Option<(usize, usize)> {
             let fits = starts("file") && digits.iter().all(u8::is_ascii_digit);
             fits.then_some((at + 1, line.len()))
         }
+        Kind::Xspf => None,
         Kind::Cue => {
             let text = line.iter().position(|b| !b.is_ascii_whitespace())?;
             if !line[text..]
@@ -177,7 +198,7 @@ impl Place<'_> {
 }
 
 /// Without "." and ".."; `None` if it leads out of the library.
-fn plain(path: &Path) -> Option<PathBuf> {
+pub fn plain(path: &Path) -> Option<PathBuf> {
     let mut out = PathBuf::new();
     for c in path.components() {
         match c {
@@ -190,7 +211,7 @@ fn plain(path: &Path) -> Option<PathBuf> {
     Some(out)
 }
 
-fn relative(from: &Path, to: &Path) -> PathBuf {
+pub fn relative(from: &Path, to: &Path) -> PathBuf {
     let same = from
         .iter()
         .zip(to.iter())
@@ -235,6 +256,27 @@ mod tests {
         assert_eq!(new, b"\xdcb.mp3\nNew/\xc4/b.mp3");
         let old = b"S\xfc/../Old/x.mp3";
         assert_eq!(run(old, Kind::M3u, "", ""), b"Old/y.mp3");
+    }
+
+    #[test]
+    fn xspf() {
+        let track = |path: &str| {
+            format!("<playlist><trackList>\n    <track><location>{path}</location><x/></track>\n  </trackList></playlist>")
+        };
+        let new = run(track("Old/a.mp3").as_bytes(), Kind::Xspf, "", "");
+        assert_eq!(String::from_utf8(new).unwrap(), track("New/%C3%84/b.mp3"));
+        let new = run(
+            track("file:///music/Old/a.mp3").as_bytes(),
+            Kind::Xspf,
+            "",
+            "",
+        );
+        assert_eq!(
+            String::from_utf8(new).unwrap(),
+            track("file:///music/New/%C3%84/b.mp3")
+        );
+        let same = b"<trackList> <track><location>z.mp3</location></track></trackList>";
+        assert_eq!(run(same, Kind::Xspf, "", ""), same);
     }
 
     #[test]

@@ -455,6 +455,18 @@ browser.addEventListener("submit", async (e) => {
   data.set("action", action);
   const answer = await post("/files/change", data);
   if (answer.error) return toast(answer.error);
+  if (answer.applied) {
+    // added to a playlist: nothing here changes
+    const o = await finished(answer.run);
+    if (o.failed) return toast(o.messages.join(" "), [], true);
+    await load(ids());
+    const undo = async () => {
+      await post("/changes/" + answer.run, { action: "undo" }).catch(() => {});
+      await finished(answer.run);
+      toast("Undone.");
+    };
+    return toast("Added to the playlist.", [["Undo", undo], ["Show playlists", () => (location.href = "/playlists")]]);
+  }
   dirty = false;
   location.href = "/changes/" + answer.run;
 });

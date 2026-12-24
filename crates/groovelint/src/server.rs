@@ -4,10 +4,13 @@
 pub mod access;
 pub mod backups;
 pub mod covers;
+pub mod export;
 pub mod files;
 pub mod groups;
 pub mod library;
+mod listen;
 mod mapping;
+pub mod playlists;
 pub mod setup;
 pub mod sort;
 mod thumbs;
@@ -85,6 +88,9 @@ pub struct App {
     /// Runs that are being applied or undone, or wait for their turn.
     pending: Mutex<Vec<i64>>,
     thumbs: Mutex<thumbs::Thumbs>,
+    /// Found by the last scan or created since; some may be gone.
+    playlists: Mutex<Vec<playlists::Name>>,
+    exports: Mutex<export::Exports>,
     online: crate::online::Service,
     /// Several requests for a scan are one.
     scan_queued: AtomicBool,
@@ -104,6 +110,8 @@ enum Task {
     Scan,
     Apply(i64),
     Undo(i64, Option<i64>),
+    /// Writes the automatic playlists.
+    Lists,
 }
 
 /// A panic in one request must not take down all others.
@@ -139,6 +147,10 @@ impl App {
 
     pub fn backups(&self) -> backups::Backups {
         lock(&self.backups).clone()
+    }
+
+    pub fn exporting(&self) -> bool {
+        lock(&self.exports).running.is_some()
     }
 
     pub fn pending(&self, run: i64) -> bool {
@@ -243,6 +255,8 @@ pub fn serve(o: Options) -> Result<()> {
         tasks,
         pending: Mutex::default(),
         thumbs: Mutex::default(),
+        playlists: Mutex::default(),
+        exports: Mutex::default(),
         online: crate::online::Service::new(&o.db_file),
         scan_queued: AtomicBool::new(false),
         changes: Mutex::new(()),
@@ -381,9 +395,10 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration) {
                 Task::Scan => "Reading",
                 Task::Apply(_) => "Changing",
                 Task::Undo(..) => "Undoing",
+                Task::Lists => "Changing",
             },
             run: match task {
-                Task::Scan => None,
+                Task::Scan | Task::Lists => None,
                 Task::Apply(run) | Task::Undo(run, _) => Some(run),
             },
             ..ScanState::default()
@@ -395,7 +410,13 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration) {
             }
             Task::Apply(run) => change_files(app, &mut db, run, None),
             Task::Undo(run, change) => change_files(app, &mut db, run, Some(change)),
+            Task::Lists => Vec::new(),
         };
+        if let Task::Apply(run) | Task::Undo(run, _) = task {
+            let followed = playlists::follow(app, &db, run);
+            errors.extend(followed.err().map(|e| format!("{e:#}")));
+        }
+        errors.extend(playlists::write_automatic(app, &db));
         if let Err(e) = app.rebuild() {
             errors.push(format!("{e:#}"));
         }
@@ -451,6 +472,9 @@ fn scan_all(app: &App, db: &mut Db) -> Vec<String> {
                     s.removed
                 );
                 errors.extend(s.errors);
+                let mut all = lock(&app.playlists);
+                all.retain(|(l, _)| *l != lib.id);
+                all.extend(s.playlists.into_iter().map(|p| (lib.id, p)));
             }
             Err(e) => errors.push(e.to_string()),
         }
@@ -525,6 +549,7 @@ fn router(app: Arc<App>) -> Router {
         )
         .route("/image", get(covers::image))
         .route("/thumb", get(thumbs::show))
+        .route("/listen", get(listen::listen))
         .route("/library", get(library::index))
         .route("/library/show", get(library::show))
         .route(
@@ -556,6 +581,19 @@ fn router(app: Arc<App>) -> Router {
         .route("/fix", post(groups::fix))
         .route("/sort", get(sort::page).post(sort::save))
         .route("/sort/album", post(sort::album))
+        .route("/playlists", get(playlists::index))
+        .route("/playlists/show", get(playlists::show))
+        .route("/playlists/download", get(playlists::download))
+        .route("/playlists/change", post(playlists::change))
+        .route("/playlists/repair", post(playlists::repair_all))
+        .route("/playlists/automatic", post(playlists::save_automatic))
+        .route("/playlists/settings", post(playlists::save_settings))
+        .route("/export", get(export::page))
+        .route("/export/list", get(export::list))
+        .route("/export/copy", get(export::edit).post(export::save))
+        .route("/export/preview", get(export::preview))
+        .route("/export/start", post(export::start))
+        .route("/export/stop", post(export::stop))
         .route("/changes", get(runs))
         .route("/changes/{run}", get(run).post(run_action))
         .route("/status", get(status))
@@ -704,6 +742,34 @@ async fn cover(State(app): State<Arc<App>>, Query(q): Query<FolderQuery>) -> Rep
         Ok(send_image(data, "no-cache"))
     })
     .await
+}
+
+/// A file for the visitor to keep.
+fn attachment(name: &str, kind: &'static str, data: Vec<u8>) -> Response {
+    // old browsers get a plain name, all others the real one
+    let plain = |c: char| {
+        if c.is_ascii_alphanumeric() || " .-_()".contains(c) {
+            c
+        } else {
+            '_'
+        }
+    };
+    let simple: String = name.chars().map(plain).collect();
+    let encoded: String = name
+        .bytes()
+        .map(|b| match b {
+            b if b.is_ascii_alphanumeric() || b".-_".contains(&b) => char::from(b).to_string(),
+            b => format!("%{b:02X}"),
+        })
+        .collect();
+    let headers = [
+        (header::CONTENT_TYPE, kind.to_owned()),
+        (
+            header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{simple}\"; filename*=UTF-8''{encoded}"),
+        ),
+    ];
+    (headers, data).into_response()
 }
 
 /// Only what is a picture is sent as one.
@@ -1178,6 +1244,7 @@ async fn status(State(app): State<Arc<App>>) -> Reply {
         "run": s.run,
         "pending": *lock(&app.pending),
         "backup": app.backups().running,
+        "export": lock(&app.exports).text(),
         "errors": s.errors,
     }))
 }
@@ -1192,6 +1259,8 @@ async fn static_file(UrlPath(file): UrlPath<String>) -> Response {
         "style.css" => ("text/css", include_str!("style.css")),
         "app.js" => ("text/javascript", include_str!("app.js")),
         "files.js" => ("text/javascript", include_str!("files.js")),
+        "playlist.js" => ("text/javascript", include_str!("playlist.js")),
+        "player.js" => ("text/javascript", include_str!("player.js")),
         "icon.svg" => ("image/svg+xml", include_str!("icon.svg")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };

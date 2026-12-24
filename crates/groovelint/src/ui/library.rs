@@ -3,7 +3,6 @@
 use super::*;
 use crate::online::{self, countries, Candidate, Found, Progress, Text};
 use crate::server::library::{Countries, LibraryQuery, Stock, Subject, CARDS};
-use groovelint_core::db::File;
 use groovelint_core::overview::{Item, Kind as Of, Owned};
 
 pub const ARTIST: Of = Of::Artist;
@@ -113,6 +112,7 @@ fn track_list(app: &App, files: &[&(i64, File)], with_artist: bool) -> Html {
                 @let name = t.and_then(|t| t.title.clone());
                 @let name = name.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path).to_owned());
                 li {
+                    (play_button(&app.view().config, *lib, f))
                     span .number { (t.and_then(|t| t.track_number.as_deref()).map(visible).unwrap_or_default()) }
                     span .name {
                         @if open { a href=(files::file_url(*lib, &path)) { (visible(&name)) } } @else { (visible(&name)) }
@@ -231,6 +231,7 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
                     }
                 }
             }
+            (player(&view.config))
         },
     )
 }
@@ -252,7 +253,7 @@ fn own_albums(s: &Subject, albums: &[Owned]) -> Html {
     }
 }
 
-fn long(ms: i64) -> String {
+pub(super) fn long(ms: i64) -> String {
     let minutes = ms / 60_000;
     match minutes {
         0..=119 => format!("{} min", minutes.max(1)),

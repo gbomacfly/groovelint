@@ -6,7 +6,7 @@ services:
     image: ghcr.io/gbomacfly/groovelint:latest
     container_name: groovelint
     restart: unless-stopped
-    # must be able to write ./config and ./backup and read the music
+    # must be able to write ./config, ./backup and the drive for exports, and read the music
     user: "1000:1000"
     ports:
       # set a password in the settings, or use it only in your own network
@@ -17,6 +17,8 @@ services:
       - ./backup:/backup
       # remove :ro to let groovelint change files, then allow it in the settings
       - /path/to/music:/music:ro
+      # another drive for copies of your music, see "Export"
+      # - /path/to/drive:/export
     environment:
       TZ: Europe/Berlin # for the time of the backups
       GROOVELINT_SCAN_HOURS: 6 # 0 = only on request

@@ -13,6 +13,8 @@ deren Tag.
 - [Tags aus Dateinamen](#tags-aus-dateinamen)
 - [Cover](#cover)
 - [Dateien sortieren](#dateien-sortieren)
+- [Playlists](#playlists)
+- [Export](#export)
 - [Aktionsgruppen](#aktionsgruppen)
 - [ID3v1 und ID3v2](#id3v1-und-id3v2)
 - [Vorschau und Undo](#vorschau-und-undo)
@@ -130,7 +132,14 @@ Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Save* schreibt sofo
 | Strg/⌘ S | speichern |
 | Strg/⌘ Enter | speichern und nächste Datei |
 | ← → | zwischen Gruppen und Dateien wechseln |
+| P | aktuelle Datei anhören, Pause |
+| . und , | 10 Sekunden vor, zurück; Umschalt . springt 30 vor |
 | / | suchen |
+
+**Anhören:** Der Knopf auf dem Bild einer Datei oder `P` startet den Player am unteren Rand. Er läuft
+weiter, während du andere Dateien wählst oder Tags änderst. Mit *Play on* folgt danach die nächste
+Datei der Liste. Abgespielt wird im Browser selbst: MP3, FLAC, AAC, Ogg und WAV gehen fast überall, AIFF
+und Apple Lossless nur in Safari, APE, Musepack, WavPack, DSF und DFF nirgends.
 
 Unter den Tags stehen Werkzeuge für die gewählten Dateien, alle mit Vorschau:
 
@@ -237,6 +246,49 @@ einem Knopf, der nur dieses Album einsortiert.
 Dateien neu suchen. Musik, die Lidarr verwaltet, überlass Lidarr: Es hielte verschobene Dateien für
 fehlend. Jellyfin will für jedes Album einen eigenen Ordner; nimm dort *Artist first*.
 
+## Playlists
+
+*Playlists* listet alle M3U-, M3U8-, PLS- und XSPF-Dateien in deinen Musikordnern.
+
+- **Neu oder mehr Dateien:** Wähle Dateien im Dateibrowser und öffne *Add to a playlist*. Was schon
+  drin ist, kommt nicht doppelt dazu. Neue Playlists landen im Ordner `Playlists`; das änderst du unten
+  auf der Seite.
+- **Reihenfolge:** Zieh die Einträge oder nimm die Pfeile, hake an, was weg soll, und speichere. Alles
+  lässt sich zurücknehmen.
+- **Reparieren:** Einträge, die ins Leere führen, sind markiert. groovelint sucht die Datei nach ihrem
+  Namen, dann nach Künstler und Titel, und vergleicht die Länge. Passt nur eine, nimmt *Repair* sie.
+  Sonst wählst du. Das geht auch bei Listen von anderen Rechnern mit Pfaden wie `/Volumes/Musik/…`.
+- **Andere Formate:** Lade die Playlist herunter oder speichere eine Kopie daneben.
+
+**Automatische Playlists** füllen sich nach Regeln, z. B. Genre ist `Techno` und Jahr mindestens `2020`.
+groovelint schreibt sie nach jedem Scan und jeder Änderung, ändere sie also nicht von Hand. Eine
+Playlist, die nicht von ihm stammt, ersetzt es nie. *No longer automatic* macht eine normale daraus.
+
+## Export
+
+**Listen zum Herunterladen** gibt es als CSV, Webseite, JSON oder M3U8, mit Tracks oder Alben. Im
+Dateibrowser übernimmt *Export* das, was du gerade siehst. Für eine Playlist auf einem anderen Rechner
+gibst du an, wo dort der Musikordner liegt, z. B. `/Volumes/Musik` oder `M:\`.
+
+**Kopien von Dateien** bringen Musik auf ein anderes Laufwerk. Deine Sammlung wird dabei nur gelesen.
+So richtest du es ein:
+
+1. Binde das Laufwerk in `docker-compose.yaml` ein, z. B. `- /pfad/zum/laufwerk:/export`. Der Benutzer
+   des Containers muss dort schreiben dürfen.
+2. Wähle *DJ software*, *USB stick*, *Car radio* oder *Your own* und was kopiert werden soll. Alles ist
+   änderbar: Ordner und Namen, einfache Buchstaben, Länge der Namen, Dateitypen, Cover-Größe,
+   ID3-Version, Playlists.
+3. Sieh dir die Vorschau an und kopiere. Du kannst dabei weiterarbeiten oder es anhalten.
+
+Beim nächsten Mal werden nur neue und geänderte Dateien kopiert. Dafür legt groovelint die Datei
+`.groovelint-export.json` ins Ziel. Dateien, die es nicht selbst dort abgelegt hat, ersetzt oder löscht
+es nie. *Remove copies that no longer belong there* ist zunächst aus. Ist das Laufwerk nicht
+eingebunden, passiert nichts.
+
+Ändert ein neuer Tag den Namen einer Kopie, bekommt sie einen neuen Platz, und DJ-Software müsste sie
+suchen. Für ein Laufwerk mit festen Pfaden nimmst du eine Vorlage ohne Tags, die sich oft ändern, oder
+lässt sie leer. In andere Formate umgewandelt wird nicht.
+
 ## Aktionsgruppen
 
 Eine Aktionsgruppe ist eine Liste von Schritten mit einem Namen, z. B. *Neue Musik aufräumen*:
@@ -308,6 +360,8 @@ denselben Pfad hat; lass also die rechte Seite des Volumes gleich, z. B. `:/musi
 Unter *Settings → Features* wählst du, was du brauchst. Abgeschaltetes verschwindet aus dem Menü.
 Verloren geht nichts: Zusammengeführte Genres, Aktionsgruppen und Backup-Ziele sind wieder da, sobald
 du die Funktion einschaltest. Prüfen und Zurücknehmen gehen immer.
+
+Ist *Playlists* aus, werden automatische Playlists nicht mehr aktualisiert.
 
 Ist *Backup* aus, gibt es keine Backups nach Zeitplan mehr. Der Befehl `groovelint backup` geht
 weiterhin.

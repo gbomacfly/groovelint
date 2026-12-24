@@ -603,7 +603,7 @@ pub fn read_file(path: &Path) -> Result<Option<Vec<u8>>> {
     }
 }
 
-/// Creates, replaces or, with `None`, removes a cover file.
+/// Creates, replaces or, with `None`, removes a cover file or playlist.
 pub fn write_file(path: &Path, change: i64, data: Option<&[u8]>) -> Result<()> {
     let exists = read_file(path)?.is_some();
     let Some(data) = data else {
@@ -613,6 +613,7 @@ pub fn write_file(path: &Path, change: i64, data: Option<&[u8]>) -> Result<()> {
         }
         return Ok(());
     };
+    place::folder_for(path)?;
     let build = |temp: &Path| {
         let mut new = context("creating the new file", File::create(temp))?;
         context("writing", new.write_all(data))?;

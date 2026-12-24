@@ -19,6 +19,8 @@ pub struct Summary {
     pub unreadable: usize,
     /// Folders or files that could not be listed.
     pub errors: Vec<String>,
+    #[serde(skip)]
+    pub playlists: Vec<PathBuf>,
 }
 
 /// Brings the database up to date with the disk. `progress` gets (done, total).
@@ -91,6 +93,7 @@ pub fn scan(
         unchanged: found.audio.len() - changed.len(),
         removed: removed.len(),
         unreadable,
+        playlists: found.playlists,
         errors: found.errors.into_iter().map(|e| e.message).collect(),
     })
 }

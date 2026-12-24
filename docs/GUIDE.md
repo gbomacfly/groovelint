@@ -13,6 +13,8 @@ GitHub.
 - [Tags from file names](#tags-from-file-names)
 - [Covers](#covers)
 - [Sorting files](#sorting-files)
+- [Playlists](#playlists)
+- [Export](#export)
 - [Action groups](#action-groups)
 - [ID3v1 and ID3v2](#id3v1-and-id3v2)
 - [Preview and undo](#preview-and-undo)
@@ -126,7 +128,14 @@ to undo; *Preview* shows the changes first. Several genres are separated by a se
 | Ctrl/⌘ S | save |
 | Ctrl/⌘ Enter | save and go to the next file |
 | ← → | switch between groups and files |
+| P | listen to the current file, pause |
+| . and , | 10 seconds ahead, back; Shift . is 30 ahead |
 | / | search |
+
+**Listening:** the button on the picture of a file, or `P`, starts the player at the bottom. It goes on
+while you select other files or edit tags. With *Play on*, the next file of the list follows. The browser
+itself plays the files: MP3, FLAC, AAC, Ogg and WAV work nearly everywhere, AIFF and Apple Lossless only
+in Safari, APE, Musepack, WavPack, DSF and DFF nowhere.
 
 Below the tags there are tools for the selected files, all with a preview:
 
@@ -232,6 +241,47 @@ button to sort just that album.
 again. Leave music that Lidarr manages to Lidarr: it would take moved files for missing. Jellyfin wants
 a folder of its own for each album, so use *Artist first* there.
 
+## Playlists
+
+*Playlists* lists all M3U, M3U8, PLS and XSPF files in your music folders.
+
+- **New, or more files:** select files in the file browser and open *Add to a playlist*. Files that are in
+  it already are not added again. New playlists go to the folder `Playlists`, which you can change at
+  the bottom of the page.
+- **Order:** drag the entries or use the arrows, tick what should go, and save. All of it can be undone.
+- **Repair:** entries that lead nowhere are marked. groovelint looks for the file by its name, then by
+  artist and title, and compares the length. If only one file fits, *Repair* takes it. Otherwise you
+  choose. This also works for lists from another computer with paths such as `/Volumes/Music/…`.
+- **Other formats:** download the playlist, or save a copy next to it.
+
+**Automatic playlists** fill themselves by rules, for example genre is `Techno` and year is at least
+`2020`. groovelint writes them after every scan and every change, so do not edit them by hand. It never
+replaces a playlist that is not its own. *No longer automatic* turns one into an ordinary playlist.
+
+## Export
+
+**Lists to download** as CSV, web page, JSON or M3U8, with tracks or albums. In the file browser, *Export*
+takes over what you are looking at. For a playlist on another computer, enter where the music folder is
+there, such as `/Volumes/Music` or `M:\`.
+
+**Copies of files** put music on another drive. Your library is only read. To set it up:
+
+1. Mount the drive in `docker-compose.yaml`, for example `- /path/to/drive:/export`. The user of the
+   container must be able to write there.
+2. Choose *DJ software*, *USB stick*, *Car radio* or *Your own*, and what to copy. Everything can be
+   changed: folders and names, plain letters, length of names, file types, size of covers, ID3 version,
+   playlists.
+3. Look at the preview, then copy. You can go on working in the meantime, or stop it.
+
+The next time, only new and changed files are copied. For this, groovelint keeps a file
+`.groovelint-export.json` in the target. It never replaces or removes files there that it has not put there
+itself. *Remove copies that no longer belong there* is off at first. If the drive is not mounted, nothing
+happens.
+
+If a new tag changes the name of a copy, it gets a new place, and DJ software would have to look for
+it. For a drive with stable paths, use a template without tags that change often, or leave the
+template empty. Files are not converted to other formats.
+
 ## Action groups
 
 An action group is a list of steps with a name, for example *Tidy up new music*: clean up, replace
@@ -302,6 +352,8 @@ After an update that changes the database, an older version can no longer open i
 Under *Settings → Features* you choose what you need. What is switched off disappears from the menu.
 Nothing is lost: genres you have merged, action groups and backup targets are back when you switch
 the feature on again. Checking your music and undoing changes always work.
+
+With *Playlists* switched off, automatic playlists are no longer updated.
 
 With *Backup* switched off, there are no backups by schedule. The command `groovelint backup` still
 works.

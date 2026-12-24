@@ -3,10 +3,12 @@
 pub mod access;
 pub mod backups;
 pub mod covers;
+pub mod export;
 pub mod files;
 pub mod groups;
 pub mod library;
 pub mod mapping;
+pub mod playlists;
 pub mod setup;
 pub mod sort;
 pub mod tools;
@@ -16,7 +18,7 @@ use crate::server::{App, Filter, ScanState, View};
 use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
 use groovelint_core::config::{Config, Feature, Ignore};
-use groovelint_core::db::Library;
+use groovelint_core::db::{File, Library};
 use groovelint_core::edit::id3v1::{self, Sync};
 use groovelint_core::edit::Fields;
 use groovelint_core::filename::SUGGESTIONS;
@@ -134,6 +136,8 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                     (Feature::FileNames, "/filenames", "File names"),
                     (Feature::Covers, "/covers", "Covers"),
                     (Feature::Sort, "/sort", "Sort"),
+                    (Feature::Playlists, "/playlists", "Playlists"),
+                    (Feature::Export, "/export", "Export"),
                     (Feature::Actions, "/groups", "Actions"),
                 ] {
                     @if view.config.has(feature) { a href=(url) { (title) } }
@@ -318,7 +322,7 @@ fn tag(value: Option<&str>) -> Html {
     }
 }
 
-fn duration(ms: i64) -> String {
+pub fn duration(ms: i64) -> String {
     let s = ms / 1000;
     format!("{}:{:02}", s / 60, s % 60)
 }
@@ -400,6 +404,7 @@ pub fn folder(
                     div .scroll {
                         table {
                             thead { tr {
+                                @if c.has(Feature::Listen) { th { span .sr { "Listen" } } }
                                 th { "Disc" } th { "No." } th { "Title" } th { "Artist" } th { "Album" }
                                 th { "Album artist" } th { "Genre" } th { "Date" } th { "Length" } th { "File" }
                             } }
@@ -408,6 +413,7 @@ pub fn folder(
                                     @let path = f.path.to_string_lossy();
                                     @let short = f.path.strip_prefix(&album.folder).unwrap_or(&f.path);
                                     tr .affected[affected.contains(path.as_ref())] {
+                                        @if c.has(Feature::Listen) { td .c-play { (play_button(c, lib.id, f)) } }
                                         @match &f.track {
                                             Ok(t) => {
                                                 td { (tag(t.disc_number.as_deref())) }
@@ -430,8 +436,28 @@ pub fn folder(
                     }
                 }
             }
+            (player(c))
         },
     )
+}
+
+/// Starts a file in the player at the bottom; only there with JavaScript.
+fn play_button(c: &Config, library: i64, f: &File) -> Html {
+    let path = f.path.to_string_lossy();
+    let track = f.track.as_ref().ok();
+    let title = track.and_then(|t| t.title.as_deref());
+    let title = title.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path));
+    let artist = track.and_then(|t| t.artist.as_deref()).unwrap_or_default();
+    html! {
+        @if c.has(Feature::Listen) {
+            button .play type="button" tabindex="-1" data-play={ (library) ":" (path) } data-title=(visible(title)) data-artist=(visible(artist))
+                aria-label={ "Listen to " (visible(title)) } title="Listen" { "▶" }
+        }
+    }
+}
+
+fn player(c: &Config) -> Html {
+    html! { @if c.has(Feature::Listen) { script src={ "/static/player.js?" (VERSION) } defer {} } }
 }
 
 /// Leads to the file browser, if there is one.
@@ -1055,8 +1081,14 @@ fn difference(run: i64, c: &Change) -> Html {
             html! { del { "ID3v2." (old) } " → ID3v2." (new) }
         }
         (Values::Place { .. }, Values::Place { place }) if before != after => sort::place(place),
-        (Values::File { .. }, Values::File { .. }) if !is_cover(&c.plan.path) => {
-            html! { "New paths of the files in it" }
+        (Values::File { file: old }, Values::File { file: new }) if !is_cover(&c.plan.path) => {
+            html! {
+                @match (old, new) {
+                    (None, _) => "New playlist",
+                    (_, None) => "Removed",
+                    _ => "New contents, such as the paths of the files in it",
+                }
+            }
         }
         (Values::File { file: old }, Values::File { file: new }) => {
             pictures("file", old.as_slice(), new.as_slice())

@@ -164,15 +164,18 @@
       },
       {
         "title": "Playlists",
-        "body": "Read, create and repair M3U, M3U8, PLS and XSPF; automatic playlists by rules."
+        "body": "Read, create and repair M3U, M3U8, PLS and XSPF; automatic playlists by rules.",
+        "done": true
       },
       {
         "title": "Export lists",
-        "body": "CSV, JSON, HTML and M3U8, by album, artist, genre or playlist."
+        "body": "CSV, JSON, HTML and M3U8, by album, artist, genre or playlist.",
+        "done": true
       },
       {
         "title": "Export files",
-        "body": "Copies with path template, cover size and permitted characters, as saved profiles. For Traktor, rekordbox, Serato, car radios and USB sticks."
+        "body": "Copies with path template, cover size and permitted characters, as saved profiles. For Traktor, rekordbox, Serato, car radios and USB sticks.",
+        "done": true
       },
       {
         "title": "DJ drive with stable paths",
@@ -181,6 +184,11 @@
       {
         "title": "Albums as a single file with a cue sheet",
         "body": "Recognise them, keep both files together."
+      },
+      {
+        "title": "Listen to files in the browser",
+        "body": "A player at the bottom of the page, with buttons to skip 10 and 30 seconds.",
+        "done": true
       }
     ]
   },

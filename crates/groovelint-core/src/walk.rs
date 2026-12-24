@@ -1,3 +1,4 @@
+use crate::playlist::Format;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use walkdir::os::unix::MetadataExt;
@@ -72,6 +73,7 @@ pub struct WalkError {
 pub struct Walk {
     pub audio: Vec<Entry>,
     pub covers: Vec<Entry>,
+    pub playlists: Vec<PathBuf>,
     pub errors: Vec<WalkError>,
 }
 
@@ -100,6 +102,9 @@ pub fn walk(root: &Path) -> Walk {
             &mut out.audio
         } else if is_cover(entry.path()) {
             &mut out.covers
+        } else if Format::of(entry.path()).is_some() {
+            out.playlists.push(relative(entry.path()));
+            continue;
         } else {
             continue;
         };
@@ -118,6 +123,7 @@ pub fn walk(root: &Path) -> Walk {
             }),
         }
     }
+    out.playlists.sort();
     out.audio.sort_by(|a, b| a.path.cmp(&b.path));
     out.covers.sort_by(|a, b| a.path.cmp(&b.path));
     out

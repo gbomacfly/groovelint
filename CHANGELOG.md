@@ -3,6 +3,25 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.6] - 2026-12-24
+
+### Added
+- Listen to files in the browser: in the file browser, the library, playlists and next to problems. The
+  player stays at the bottom while you work, with buttons for 10 seconds back and 10 and 30 seconds
+  ahead. Keys: `P`, `.` and `,`. (#52)
+- *Playlists*: shows all M3U, M3U8, PLS and XSPF files with what is missing in them. Change the order,
+  remove entries, save in another format. New ones and more files come from the file browser. (#17)
+- Repairs playlists: finds files that have been moved or renamed, also in lists of other computers. (#17)
+- Automatic playlists that fill themselves by rules, after every scan and every change. (#17)
+- *Export*: lists of tracks or albums as CSV, web page, JSON or M3U8, for everything or by playlist,
+  genre, artist, album, year, folder or search. (#18)
+- *Export*: copies of files for DJ software, USB sticks and car radios, with their own folders and
+  names, smaller covers, another ID3 version and playlists. Only what has changed is copied again. (#19)
+- Listen, Playlists and Export can be switched off like all other features. (#17, #18, #19)
+
+### Changed
+- When files are sorted, XSPF playlists get the new paths, too. (#17)
+
 ## [0.4.5] - 2026-12-24
 
 This version changes the database: an older version can no longer open it. Make a backup before the

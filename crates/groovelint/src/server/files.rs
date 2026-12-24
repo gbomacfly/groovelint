@@ -73,6 +73,8 @@ pub struct Panel {
     pub details: Option<Details>,
     /// Path of the picture, and whether it is embedded.
     pub picture: Option<(String, bool)>,
+    /// The file for the player.
+    pub listen: Option<(i64, File, Config)>,
     /// The page for changing it.
     pub covers: bool,
     pub locked: bool,
@@ -83,6 +85,8 @@ pub struct Panel {
     pub groups: Vec<String>,
     /// The tool that reads file names.
     pub file_names: bool,
+    /// To add files to, if that is possible.
+    pub playlists: Option<Vec<(String, String)>>,
 }
 
 pub enum Shown {
@@ -232,6 +236,12 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
             .map(|g| g.name.clone())
             .collect(),
         file_names: config.config.has(Feature::FileNames),
+        playlists: (config.config.has(Feature::Playlists) && !files.is_empty()).then(|| {
+            let lib = format!("{}:", files[0].0.id);
+            let mut all = playlists::choices(app);
+            all.retain(|(id, _)| id.starts_with(&lib));
+            all
+        }),
         ..Panel::default()
     };
     let fields: Vec<Field> = match files.len() > READ_ALL {
@@ -295,6 +305,7 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
         let picture = thumbs::picture_of_file(&lock(&app.db), library.id, &file.path)?;
         panel.picture = picture.map(|(p, own)| (p.to_string_lossy().into_owned(), own));
         panel.covers = config.config.has(Feature::Covers);
+        panel.listen = Some((library.id, file.clone(), config.config.clone()));
         panel.details = edit::details(&library.path.join(&file.path)).ok();
     }
     Ok(panel)
@@ -409,6 +420,11 @@ fn store(app: &App, form: &[(String, String)]) -> Result<std::result::Result<(i6
         return Ok(Err(
             "Files are still being changed. Try again in a moment.".to_owned()
         ));
+    }
+    if field(form, "action") == Some("playlist") {
+        let files = known(app, &chosen_files(form))?;
+        let added = playlists::add(app, form, &files)?;
+        return Ok(added.map(|run| (run, true)));
     }
     let (steps, title) = match wanted(app, form) {
         Ok(w) => w,
