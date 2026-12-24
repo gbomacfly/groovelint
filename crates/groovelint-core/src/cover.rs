@@ -79,6 +79,22 @@ pub fn for_tags(data: &[u8], max: Option<u32>) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// A small square JPEG for lists.
+pub fn thumbnail(data: &[u8], side: u32) -> Result<Vec<u8>, String> {
+    let picture = decode(data)?;
+    // the fast way first: photos of a cover can have many megapixels
+    let picture = match picture.width().min(picture.height()) > side * 4 {
+        true => picture.thumbnail(side * 4, side * 4),
+        false => picture,
+    };
+    let picture = picture.resize_to_fill(side, side, FilterType::Triangle);
+    let mut out = Vec::new();
+    JpegEncoder::new_with_quality(&mut out, 82)
+        .encode_image(&on_white(picture))
+        .map_err(|e| format!("converting the picture: {e}"))?;
+    Ok(out)
+}
+
 /// JPEG knows no transparency; without this, transparent parts would turn black.
 fn on_white(picture: DynamicImage) -> image::RgbImage {
     if !picture.color().has_alpha() {
@@ -216,6 +232,12 @@ mod tests {
     #[test]
     fn only_converted_if_necessary() {
         let jpeg = picture(300, 200, image::ImageFormat::Jpeg);
+        for data in [&jpeg, &picture(9, 1000, image::ImageFormat::Png)] {
+            let small = thumbnail(data, 96).unwrap();
+            let size = imagesize::blob_size(&small).unwrap();
+            assert_eq!((size.width, size.height), (96, 96));
+        }
+        assert!(thumbnail(b"nothing", 96).is_err());
         assert_eq!(for_tags(&jpeg, Some(300)).unwrap(), jpeg);
         assert_eq!(for_tags(&jpeg, None).unwrap(), jpeg);
         let small = for_tags(&jpeg, Some(150)).unwrap();

@@ -141,6 +141,16 @@
         "done": true
       },
       {
+        "title": "Edit the genre mapping in the web UI",
+        "body": "Add, change and remove entries, as a list or as text, with suggestions for similar spellings.",
+        "done": true
+      },
+      {
+        "title": "Covers in the file browser",
+        "body": "Small ones for files, folders and albums, a large one for the selected file.",
+        "done": true
+      },
+      {
         "title": "Presets for players",
         "body": "Jellyfin, Plex, Navidrome, Kodi, Lidarr, genre first.",
         "done": true
@@ -195,6 +205,10 @@
       {
         "title": "Names in the preferred language or script",
         "body": "Aliases from MusicBrainz."
+      },
+      {
+        "title": "Pages for artists, albums and genres",
+        "body": "Information from the internet (dates, origin, members, label, short text, pictures, related artists) with links to the sources. Below, what is in your own library, with links to browse. Online queries are optional."
       }
     ]
   },

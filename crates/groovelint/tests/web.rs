@@ -350,7 +350,7 @@ fn merging_genres_and_undoing() {
     assert!(preview.contains(&format!("Preview for {} files", jazz + metal)));
     // not allowed yet: neither offered nor carried out
     assert!(preview.contains("may not change files here yet"));
-    let remembered = || s.get("/genres").body.contains("Remembered");
+    let remembered = || s.get("/genres").body.contains("for new files.<");
     assert!(!remembered());
     s.post(&url, "action=apply");
     s.wait_until_idle();
@@ -1965,4 +1965,116 @@ fn one_click_fixes() {
         s.wait_until_idle();
     }
     assert!(tree(&music) == before);
+}
+
+#[test]
+fn genre_mapping() {
+    let s = Server::start(200);
+    s.allow_changes();
+    let url = "/genres/mapping";
+    let file = s.dir.path().join("groovelint.toml");
+    let saved = || {
+        let config = groovelint_core::config::Config::load(&file).unwrap();
+        let line = |(a, b): (&String, &String)| format!("{a}>{b}");
+        config.genre_map.iter().map(line).collect::<Vec<_>>()
+    };
+    let post = |form: &[(&str, &str)]| s.post(url, &encode(form));
+    assert!(s.get("/genres").body.contains(url));
+    assert!(s.get(url).body.contains("Edit as text"));
+
+    // empty rows do not matter, chains are followed
+    let rows = [
+        ("add_old", "Techhouse"),
+        ("add_new", " Tech House "),
+        ("add_old", ""),
+        ("add_new", ""),
+        ("add_old", "TH"),
+        ("add_new", "Techhouse"),
+    ];
+    assert_eq!(post(&rows).status, 303);
+    assert_eq!(saved(), ["TH>Tech House", "Techhouse>Tech House"]);
+    // change one, remove another; what the form does not know stays
+    let a = post(&[("old", "TH"), ("new", "Trance")]);
+    assert_eq!(a.status, 303);
+    assert_eq!(saved(), ["TH>Trance", "Techhouse>Tech House"]);
+    let a = post(&[("old", "TH"), ("new", "Trance"), ("remove", "TH")]);
+    assert_eq!(a.status, 303);
+    assert_eq!(saved(), ["Techhouse>Tech House"]);
+
+    // mistakes change nothing, and what was typed is still there
+    let circle = [("add_old", "Tech House"), ("add_new", "Techhouse")];
+    for form in [&circle[..], &[("add_old", "Only <old>"), ("add_new", "")]] {
+        let a = post(form);
+        assert_eq!(a.status, 400);
+        assert!(a.body.contains("Not saved."), "{}", a.body);
+        let typed = form[0].1.replace('<', "&lt;").replace('>', "&gt;");
+        assert!(a.body.contains(&format!("value=\"{typed}\"")), "{}", a.body);
+    }
+    assert_eq!(post(&[("text", "a → b\nno arrow")]).status, 400);
+    assert_eq!(post(&[("text", "a → b\na → c")]).status, 400);
+    assert_eq!(saved(), ["Techhouse>Tech House"]);
+
+    // as text, with everything that people paste
+    let text = "# mine\r\nA = B\r\n\r\nC\tD\nE=>F\nG → H = I\n";
+    assert_eq!(post(&[("text", text)]).status, 303);
+    assert_eq!(saved(), ["A>B", "C>D", "E>F", "G>H = I"]);
+    let page = s.get(url).body;
+    assert!(page.contains("G → H = I\n"), "{page}");
+
+    // a genre from the files, straight to the preview
+    let report = s.report();
+    let genres = report["genres"].as_object().unwrap();
+    let genre = genres.keys().find(|g| !g.is_empty()).unwrap();
+    let text = format!("{genre} → Something New");
+    let a = post(&[("text", &text), ("action", "preview")]);
+    assert_eq!(a.status, 303, "{}", a.body);
+    let run = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+    assert!(s.get(run.unwrap()).body.contains("Something New"));
+    assert!(s.get(url).body.contains("that this mapping replaces: "));
+}
+
+#[test]
+fn covers_in_the_file_browser() {
+    let s = Server::start(200);
+    let music = s.music().canonicalize().unwrap();
+    let mp3 = contents(&music).into_keys().find(|p| edit::is_mp3(p));
+    let source = music.join(mp3.unwrap());
+    let folder = music.join("Pic & Co/CD 1");
+    fs::create_dir_all(&folder).unwrap();
+    fs::copy(&source, folder.join("a.mp3")).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let get = |q: &[(&str, &str)]| s.get(&format!("/thumb?{}", encode(q)));
+    let file = [("lib", "1"), ("path", "Pic & Co/CD 1/a.mp3")];
+    let own = get(&file).head.contains("image/jpeg");
+    // the cover of the album lies above the folder of the disc
+    let picture = image::RgbImage::from_pixel(700, 500, image::Rgb([200, 30, 30]));
+    picture.save(music.join("Pic & Co/cover.jpg")).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    assert!(get(&file).head.contains("image/jpeg"));
+    let of_folder = [("lib", "1"), ("folder", "Pic & Co")];
+    assert!(get(&of_folder).head.contains("image/jpeg"));
+    // nothing there, unknown or outside: a drawing instead of an error
+    for q in [
+        &[("lib", "1"), ("path", "../g.db")][..],
+        &[("lib", "9"), ("folder", "")],
+        &[("album", "Nobody knows this")],
+        &[],
+    ] {
+        let a = get(q);
+        assert_eq!(a.status, 200);
+        assert!(a.head.contains("image/svg+xml"), "{q:?}");
+    }
+    let page = s.get("/files?lib=1&folder=Pic+%26+Co").body;
+    assert!(
+        page.contains("/thumb?lib=1&amp;folder=Pic+%26+Co%2FCD+1"),
+        "{page}"
+    );
+    let page = s
+        .get(&format!("/files?file={}", "1:Pic+%26+Co%2FCD+1%2Fa.mp3"))
+        .body;
+    assert!(page.contains("/thumb?lib=1&amp;path=Pic"), "{page}");
+    assert!(page.contains("Change cover"));
+    assert_eq!(page.contains("From the folder, not embedded"), !own);
 }

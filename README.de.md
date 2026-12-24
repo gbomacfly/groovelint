@@ -184,7 +184,7 @@ keep_months = 6
 remotes = []                      # Ziele von rclone, z. B. ["nas:backup/groovelint"]
 # folder = "/backup"              # statt GROOVELINT_BACKUP
 
-[genre_map]                       # zusammengeführte Genres, füllt die Web-UI
+[genre_map]                       # alt = neu; änderbar unter Genres
 "Hip-Hop" = "Hip Hop"
 
 [[action_group]]                  # füllt die Seite Actions

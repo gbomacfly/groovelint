@@ -1,5 +1,6 @@
 //! Merging genres.
 
+use crate::album::key;
 use crate::db::File;
 use crate::edit::Field;
 use crate::journal::{Plan, Values};
@@ -86,6 +87,46 @@ pub fn plan(
     out
 }
 
+/// Brings a mapping edited by hand into order: chains lead straight to their end, and
+/// names that stay the same vanish.
+pub fn tidy(map: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>, String> {
+    let mut out = BTreeMap::new();
+    for (old, first) in map.iter().filter(|(old, new)| old != new) {
+        if first.is_empty() || first.chars().any(char::is_control) {
+            return Err(format!("“{old}” needs a new genre."));
+        }
+        let mut new = first;
+        let mut steps = 0;
+        while let Some(next) = map.get(new).filter(|next| *next != new) {
+            steps += 1;
+            if steps > map.len() {
+                return Err(format!("“{old}” and “{first}” lead in a circle."));
+            }
+            new = next;
+        }
+        out.insert(old.clone(), new.clone());
+    }
+    Ok(out)
+}
+
+/// Less frequent spellings of the same genre, with the most frequent one.
+pub fn similar(counts: &BTreeMap<String, usize>) -> BTreeMap<String, String> {
+    let mut groups: BTreeMap<String, Vec<(&String, usize)>> = BTreeMap::new();
+    for (genre, n) in counts.iter().filter(|(g, _)| !g.is_empty()) {
+        groups.entry(key(genre)).or_default().push((genre, *n));
+    }
+    let mut out = BTreeMap::new();
+    for group in groups.into_values() {
+        let most = group.iter().map(|(_, n)| *n).max();
+        let best = group.iter().find(|(_, n)| Some(*n) == most);
+        if let Some((best, _)) = best {
+            let others = group.iter().filter(|(g, _)| g != best);
+            out.extend(others.map(|(g, _)| ((*g).clone(), (*best).clone())));
+        }
+    }
+    out
+}
+
 /// Adds a merge to the remembered ones. Chains are resolved: if A became B and B
 /// now becomes C, then A becomes C as well.
 pub fn remember(known: &mut BTreeMap<String, String>, sources: &[String], target: &str) {
@@ -110,6 +151,26 @@ pub fn forget(known: &mut BTreeMap<String, String>, sources: &[String], target: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mapping_by_hand() {
+        let map = |list: &[(&str, &str)]| -> BTreeMap<String, String> {
+            let own = |(a, b): &(&str, &str)| ((*a).to_owned(), (*b).to_owned());
+            list.iter().map(own).collect()
+        };
+        assert_eq!(
+            tidy(&map(&[("a", "b"), ("b", "c"), ("c", "c"), ("d", "a")])),
+            Ok(map(&[("a", "c"), ("b", "c"), ("d", "c")]))
+        );
+        assert!(tidy(&map(&[("a", "b"), ("b", "a")])).is_err());
+        assert!(tidy(&map(&[("x", "a"), ("a", "b"), ("b", "a")])).is_err());
+        assert!(tidy(&map(&[("a", "")])).is_err());
+
+        let counts = [("Hip Hop", 9), ("Hip-Hop", 3), ("hiphop", 1), ("Pop", 2)];
+        let counts = counts.map(|(g, n)| (g.to_owned(), n)).into();
+        let expected = map(&[("Hip-Hop", "Hip Hop"), ("hiphop", "Hip Hop")]);
+        assert_eq!(similar(&counts), expected);
+    }
 
     fn list(genres: &[&str]) -> Vec<String> {
         genres.iter().map(|g| (*g).to_owned()).collect()

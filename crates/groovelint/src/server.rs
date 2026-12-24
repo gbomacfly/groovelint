@@ -6,8 +6,10 @@ pub mod backups;
 pub mod covers;
 pub mod files;
 pub mod groups;
+mod mapping;
 pub mod setup;
 pub mod sort;
+mod thumbs;
 
 use crate::backup::Paths;
 use crate::login::Login;
@@ -81,6 +83,7 @@ pub struct App {
     tasks: Sender<Task>,
     /// Runs that are being applied or undone, or wait for their turn.
     pending: Mutex<Vec<i64>>,
+    thumbs: Mutex<thumbs::Thumbs>,
     /// Several requests for a scan are one.
     scan_queued: AtomicBool,
     /// Only one change of the configuration or the view at a time.
@@ -237,6 +240,7 @@ pub fn serve(o: Options) -> Result<()> {
         scan: Mutex::default(),
         tasks,
         pending: Mutex::default(),
+        thumbs: Mutex::default(),
         scan_queued: AtomicBool::new(false),
         changes: Mutex::new(()),
         welcomed: AtomicBool::new(false),
@@ -517,6 +521,7 @@ fn router(app: Arc<App>) -> Router {
                 .layer(DefaultBodyLimit::max(covers::MAX_UPLOAD)),
         )
         .route("/image", get(covers::image))
+        .route("/thumb", get(thumbs::show))
         .route("/files", get(files::browse))
         .route("/files/show", post(files::show))
         .route("/files/change", post(files::change))
@@ -529,7 +534,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/unignore", post(unignore))
         .route("/scan", post(start_scan))
         .route("/genres", get(genres).post(plan_genres))
-        .route("/genres/forget", post(forget_genre))
+        .route("/genres/mapping", get(mapping::page).post(mapping::save))
         .route("/genres/again", post(plan_known_genres))
         .route("/filenames", get(filenames).post(plan_filenames))
         .route("/groups", get(groups::page).post(groups::save))
@@ -1062,13 +1067,6 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         return Ok(html(ui::no_name_fits(&config, &unmatched)));
     }
     Ok(to_run(run))
-}
-
-async fn forget_genre(State(app): State<Arc<App>>, body: Bytes) -> Reply {
-    let form = fields(&body);
-    let genre = field(&form, "genre").unwrap_or_default().to_owned();
-    blocking(move || app.change_config(|c| drop(c.genre_map.remove(&genre)))).await?;
-    Ok(Redirect::to("/genres").into_response())
 }
 
 async fn runs(State(app): State<Arc<App>>, Query(q): Query<PageQuery>) -> Reply {

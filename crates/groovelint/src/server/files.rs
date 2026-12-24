@@ -67,7 +67,10 @@ pub struct Panel {
     pub files: Vec<(String, String)>,
     pub values: Vec<(Field, Shown)>,
     pub details: Option<Details>,
-    pub picture: bool,
+    /// Path of the picture, and whether it is embedded.
+    pub picture: Option<(String, bool)>,
+    /// The page for changing it.
+    pub covers: bool,
     pub locked: bool,
     pub problem: Option<String>,
     pub mp3: bool,
@@ -261,7 +264,9 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
         })
         .collect();
     if let [(library, file)] = files.as_slice() {
-        panel.picture = file.track.as_ref().is_ok_and(|t| t.embedded_pictures > 0);
+        let picture = thumbs::picture_of_file(&lock(&app.db), library.id, &file.path)?;
+        panel.picture = picture.map(|(p, own)| (p.to_string_lossy().into_owned(), own));
+        panel.covers = config.config.has(Feature::Covers);
         panel.details = edit::details(&library.path.join(&file.path)).ok();
     }
     Ok(panel)

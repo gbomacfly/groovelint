@@ -77,6 +77,10 @@ Links wählst du zwischen Ordnern, Genre, Künstler, Album-Künstler, Album und 
 die Dateien, rechts ihre Tags. Sind mehrere Dateien gewählt, änderst du alle auf einmal; Felder, die du
 nicht anfasst, bleiben, wie sie sind.
 
+Dateien, Ordner und Alben haben ein kleines Cover; ausblenden kannst du es unter *Columns → Picture*. Die
+gewählte Datei zeigt es groß, darunter steht *Change cover*. Hat die Datei kein eingebettetes Bild, ist es
+das Cover des Ordners, und das steht dann dabei.
+
 Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Save* schreibt sofort und bietet Undo an,
 *Preview* zeigt die Änderungen vorher. Mehrere Genres trennst du mit einem Semikolon.
 
@@ -116,6 +120,12 @@ groovelint ändert das nicht.
 Hak die Genres an, die dasselbe meinen, trag das gewünschte ein und sieh dir die Vorschau an. Ähnliche
 Schreibweisen stehen beieinander. Mit *Remember for new files* meldet groovelint die alten Genres, wenn
 sie wieder auftauchen.
+
+*Edit the mapping* zeigt alles, was gemerkt ist. Dort kannst du auch Genres eintragen, die es in deinen
+Dateien noch nicht gibt, Einträge ändern oder löschen, ähnliche Schreibweisen übernehmen oder die ganze
+Zuordnung als Text bearbeiten (`Techhouse → Tech House`, eine pro Zeile), zum Beispiel zum Kopieren.
+Speichern ändert keine Dateien, *Save and preview* zeigt, was mit ihnen passieren würde. Groß- und
+Kleinschreibung zählt: `techno` und `Techno` sind zwei Genres.
 
 Eine Liste erlaubter Genres unter *Settings* schaltet die Regel `genre-unknown` ein.
 

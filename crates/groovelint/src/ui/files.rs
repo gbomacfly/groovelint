@@ -2,7 +2,7 @@
 //! links and forms still work.
 
 use super::*;
-use crate::server::files::{Listing, Panel, Place, Shown, ROWS};
+use crate::server::files::{Entry, Listing, Panel, Place, Shown, ROWS};
 use groovelint_core::db::Column;
 use groovelint_core::edit::Field;
 
@@ -27,7 +27,7 @@ const COLUMNS: [(&str, &str, Column); 11] = [
     ("genre", "Genre", Column::Genre),
     ("date", "Date", Column::Date),
     ("length", "Length", Column::Length),
-    ("cover", "Cover", Column::Cover),
+    ("cover", "Cover size", Column::Cover),
 ];
 
 fn name(value: &impl serde::Serialize) -> String {
@@ -134,6 +134,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
                         details .columns-menu {
                             summary { "Columns" }
                             div {
+                                label .check { input type="checkbox" data-column="picture" checked; span { "Picture" } }
                                 @for (class, title, _) in COLUMNS.iter().skip(1) {
                                     label .check { input type="checkbox" data-column=(class) checked; span { (title) } }
                                 }
@@ -210,13 +211,30 @@ fn entries(app: &App, l: &Listing, start: &Place) -> Html {
             };
             li {
                 a .on[on] aria-current=[on.then_some("true")] data-go href=(address) {
-                    span { @if e.name.is_empty() { em { "None" } } @else { (visible(&e.name)) } }
+                    @if let Some(q) = thumb(e, grouped, &p.view) { (picture(&q)) }
+                    span .name { @if e.name.is_empty() { em { "None" } } @else { (visible(&e.name)) } }
                     span .muted { (e.count) }
                 }
             }
         }
         @if l.more_entries > 0 { li .muted { "… and " (l.more_entries) " more, use the filter" } }
     }
+}
+
+/// Folders and albums have a cover, other groups do not.
+fn thumb(e: &Entry, grouped: bool, view: &str) -> Option<String> {
+    let lib = e.library.to_string();
+    match (grouped, view, e.value.as_str()) {
+        (_, _, "") => None,
+        (false, _, folder) => Some(query(&[("lib", &lib), ("folder", folder)])),
+        (true, "album", album) => Some(query(&[("album", album)])),
+        _ => None,
+    }
+}
+
+fn picture(q: &str) -> Html {
+    // the script leaves the size alone, so nothing jumps while loading
+    html! { img .thumb src={ "/thumb?" (q) } alt="" width="36" height="36" loading="lazy" decoding="async"; }
 }
 
 fn table(l: &Listing, start: &Place) -> Html {
@@ -235,6 +253,7 @@ fn table(l: &Listing, start: &Place) -> Html {
         table #files {
             thead { tr {
                 th .c-check { span .sr { "Selected" } }
+                th .c-picture { span .sr { "Picture" } }
                 @for (class, title, column) in COLUMNS {
                     @let on = p.sort == column;
                     @let desc = (on && p.desc.is_none()).then(|| "1".to_owned());
@@ -256,6 +275,7 @@ fn table(l: &Listing, start: &Place) -> Html {
                     };
                     tr data-file=(id) aria-selected=(if p.file == id { "true" } else { "false" }) {
                         td .c-check { input type="checkbox" tabindex="-1" checked[p.file == id] aria-label="Select"; }
+                        td .c-picture { (picture(&query(&[("lib", &lib.to_string()), ("path", &path)]))) }
                         td .c-file title=(visible(&path)) {
                             a tabindex="-1" href=(url(&Place { file: id.clone(), ..p.clone() })) { (visible(&short)) }
                         }
@@ -303,9 +323,22 @@ pub fn panel(p: &Panel) -> Html {
     html! {
         form #tags method="post" action="/files/change" autocomplete="off" {
             @for (id, _) in &p.files { input type="hidden" name="file" value=(id); }
-            @if p.picture {
+            @if one {
                 @let (lib, path) = p.files[0].0.split_once(':').unwrap_or_default();
-                img .cover src={ "/image?" (query(&[("lib", lib), ("path", path)])) } alt="Embedded cover";
+                div .artwork {
+                    @if let Some((picture, own)) = &p.picture {
+                        @let address = format!("/image?{}", query(&[("lib", lib), ("path", picture)]));
+                        a href=(address) target="_blank" title="Show in full size" {
+                            img src=(address) alt=(if *own { "Embedded cover" } else { "Cover of the folder" });
+                        }
+                        @if !own { span .muted { "From the folder, not embedded" } }
+                    } @else {
+                        span .muted { "No cover" }
+                    }
+                    @if let (true, Ok(lib)) = (p.covers, lib.parse()) {
+                        a href=(covers::edit_url(lib, path.rsplit_once('/').map_or("", |(f, _)| f))) { "Change cover" }
+                    }
+                }
             }
             h2 { @if one { (visible(&p.files[0].1)) } @else { (p.files.len()) " files" } }
             @if let Some(d) = &p.details { p .muted { (d.sound) } }

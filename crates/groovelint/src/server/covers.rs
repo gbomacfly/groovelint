@@ -122,7 +122,7 @@ fn sources(folder: &Folder, files: &[&File]) -> Vec<Source> {
     out.into_iter().map(|(_, s)| s).collect()
 }
 
-fn picture_of(path: &Path, embedded: bool) -> Option<Vec<u8>> {
+pub(super) fn picture_of(path: &Path, embedded: bool) -> Option<Vec<u8>> {
     match embedded {
         true => embedded_cover(path),
         false => std::fs::read(path).ok(),

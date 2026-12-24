@@ -5,6 +5,7 @@ pub mod backups;
 pub mod covers;
 pub mod files;
 pub mod groups;
+pub mod mapping;
 pub mod setup;
 pub mod sort;
 pub mod tools;
@@ -626,6 +627,16 @@ pub fn genres(app: &App, view: &View) -> Html {
                     "Select the genres to merge and enter the one they should get. "
                     "You see a preview before anything changes."
                 }
+                div .row .spaced {
+                    span .muted {
+                        @match c.genre_map.len() {
+                            0 => "Nothing is remembered for new files yet.",
+                            1 => "1 genre is remembered for new files.",
+                            n => { (n) " genres are remembered for new files." },
+                        }
+                    }
+                    a .button href="/genres/mapping" { "Edit the mapping" }
+                }
                 @if returned > 0 {
                     form .notice .row method="post" action="/genres/again" {
                         span { "Genres you have merged before are back on " (returned) " tracks." }
@@ -669,20 +680,6 @@ pub fn genres(app: &App, view: &View) -> Html {
                                         input type="checkbox" name="genre" value=(genre);
                                         span { (tag(Some(genre))) " " span .muted { (n) } }
                                     }
-                                }
-                            }
-                        }
-                    }
-                }
-                @if !c.genre_map.is_empty() {
-                    h2 { "Remembered" }
-                    ul .findings {
-                        @for (old, new) in &c.genre_map {
-                            li {
-                                span { (tag(Some(old))) " → " (visible(new)) }
-                                form method="post" action="/genres/forget" {
-                                    input type="hidden" name="genre" value=(old);
-                                    button { "Forget" }
                                 }
                             }
                         }

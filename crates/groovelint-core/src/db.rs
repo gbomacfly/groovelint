@@ -544,6 +544,57 @@ impl Db {
         Ok(())
     }
 
+    /// The largest cover file in exactly this folder.
+    pub fn cover_in(&self, library: i64, folder: &Path) -> Result<Option<PathBuf>> {
+        let start = range(folder).0.len();
+        let covers = self.covers_below(library, folder)?.into_iter();
+        let here = covers.filter(|c| !blob(&c.path)[start..].contains(&b'/'));
+        Ok(here.max_by_key(|c| c.pixels).map(|c| c.path))
+    }
+
+    /// Something to show for a folder: its cover file, one further below, or the first
+    /// file with an embedded picture (`true`).
+    pub fn picture_for(&self, library: i64, folder: &Path) -> Result<Option<(PathBuf, bool)>> {
+        if let Some(path) = self.cover_in(library, folder)? {
+            return Ok(Some((path, false)));
+        }
+        if let Some(c) = self.covers_below(library, folder)?.into_iter().next() {
+            return Ok(Some((c.path, false)));
+        }
+        let (from, to) = range(folder);
+        let mut q = self.conn.prepare_cached(
+            "SELECT path FROM file WHERE library_id = ?1 AND path >= ?2 AND path < ?3
+             AND embedded_pictures > 0 ORDER BY path LIMIT 1",
+        )?;
+        let found = q.query_row(params![library, from, to], |r| path(r, 0));
+        Ok(found.optional()?.map(|p| (p, true)))
+    }
+
+    /// A file of this album, if possible with a picture.
+    pub fn file_of_album(&self, album: &str) -> Result<Option<(i64, PathBuf)>> {
+        let mut q = self.conn.prepare_cached(
+            "SELECT library_id, path FROM file WHERE album = ?1
+             ORDER BY embedded_pictures = 0, library_id, path LIMIT 1",
+        )?;
+        Ok(q.query_row([album], |r| Ok((r.get(0)?, path(r, 1)?)))
+            .optional()?)
+    }
+
+    fn covers_below(&self, library: i64, folder: &Path) -> Result<Vec<Cover>> {
+        let (from, to) = range(folder);
+        let mut q = self.conn.prepare_cached(
+            "SELECT path, pixels FROM cover WHERE library_id = ?1 AND path >= ?2 AND path < ?3
+             ORDER BY path",
+        )?;
+        let rows = q.query_map(params![library, from, to], |r| {
+            Ok(Cover {
+                path: path(r, 0)?,
+                pixels: r.get(1)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn covers(&self, library: i64) -> Result<Vec<Cover>> {
         let mut q = self
             .conn

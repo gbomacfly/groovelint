@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 23.12.2026. v0.4.1: Genres, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.3 (ID3v2.3 ↔ v2.4, freie Felder, WAV/AIFF), dann Playlists und Export (Rest von v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 24.12.2026. v0.4.2: Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.3 (ID3v2.3 ↔ v2.4, freie Felder, WAV/AIFF), dann Playlists und Export (Rest von v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -238,6 +238,15 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 - **Unvollständige Alben** zuordnen, auch wenn nur 3 von 12 Tracks da sind
 - Namen in gewünschter Sprache oder Schrift (Alias aus MusicBrainz), z. B. lateinisch statt kyrillisch
 - Cover auch für Einzeltracks
+
+**Seiten für Künstler, Alben und Genres:**
+- Oben Infos aus dem Netz: beim Künstler Herkunft, Jahre, Mitglieder, Kurztext, Bild und verwandte Künstler; beim Album Datum, Label, Katalognummer, Pressungen und Trackliste; beim Genre Kurztext und verwandte Genres
+- Links zu den Quellen und zum Künstler selbst: MusicBrainz, Wikipedia, Discogs, Bandcamp, Homepage
+- Darunter der eigene Bestand: Alben mit Cover, Einzeltracks, Genres, Jahre, Probleme, jeweils mit Link in den Dateibrowser
+- Alben, die im Bestand fehlen, auf Wunsch ausgegraut dazu
+- Bei gleichnamigen Künstlern einmal wählen, die Wahl wird gemerkt
+- Der eigene Bestand ist sofort da, die Netz-Infos kommen nach und bleiben im Cache
+- Abschaltbar, denn dafür gehen Namen aus der Sammlung an die Quellen; Texte aus Wikipedia nur mit Quellenangabe
 
 **Technik:** zentraler Rate-Limiter je Quelle, dauerhafter Cache, Backoff, eigener MusicBrainz-Mirror per URL.
 

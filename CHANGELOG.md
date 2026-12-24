@@ -3,6 +3,16 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.2] - 2026-12-24
+
+### Added
+- The genre mapping can be edited in the web UI: *Genres*, *Edit the mapping*. Add, change and remove
+  entries, edit everything as text, or let groovelint fill in similar spellings. Also for genres that
+  are not in your files yet, with a preview for those that are. (#47)
+- The file browser shows covers: small ones for files, folders and albums, a large one for the selected
+  file with a link to change it. Without an embedded picture, it is the cover of the folder. The small
+  ones can be hidden under *Columns*. (#48)
+
 ## [0.4.1] - 2026-12-23
 
 ### Added

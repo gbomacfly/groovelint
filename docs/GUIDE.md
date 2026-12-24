@@ -75,6 +75,10 @@ On the left, choose between folders, genre, artist, album artist, album and year
 the middle, their tags on the right. With several files selected, you change all of them at once;
 fields you leave alone stay as they are.
 
+Files, folders and albums have a small cover; hide it under *Columns → Picture*. The selected file shows
+a large one, with *Change cover* below. If the file has no embedded picture, it is the cover of the
+folder, and the page says so.
+
 While you type, groovelint suggests values from your own library. *Save* writes at once and offers
 to undo; *Preview* shows the changes first. Several genres are separated by a semicolon.
 
@@ -114,6 +118,12 @@ does not change it.
 Tick the genres that mean the same, enter the one they should get, and look at the preview. Similar
 spellings are next to each other. With *Remember for new files*, groovelint reports the old genres
 when they turn up again.
+
+*Edit the mapping* shows everything that is remembered. You can also enter genres there that your files
+do not have yet, change or remove entries, fill in similar spellings, or edit the whole mapping as text
+(`Techhouse → Tech House`, one per line), for example to copy it. Saving changes no files, *Save and
+preview* shows what would happen to them. Upper and lower case matter: `techno` and `Techno` are two
+genres.
 
 A list of allowed genres under *Settings* switches on the rule `genre-unknown`.
 
