@@ -208,7 +208,8 @@
       },
       {
         "title": "Pages for artists, albums and genres",
-        "body": "Information from the internet (dates, origin, members, label, short text, pictures, related artists) with links to the sources. Below, what is in your own library, with links to browse. Online queries are optional."
+        "body": "Information from the internet (dates, origin, members, label, short text, pictures, related artists) with links to the sources. Below, what is in your own library, with links to browse. Online queries are optional.",
+        "done": true
       }
     ]
   },
@@ -242,7 +243,11 @@
     "issues": [
       {
         "title": "Detect BPM",
-        "body": "And write it in the way the chosen programs expect it (Traktor, rekordbox, Serato, Mixxx, Engine DJ). Key later."
+        "body": "And write it in the way the chosen programs expect it (Traktor, rekordbox, Serato, Mixxx, Engine DJ)."
+      },
+      {
+        "title": "Detect the key",
+        "body": "Next to BPM, in the notation the chosen programs expect: musical (Am), Camelot (8A) or Open Key (1m). Existing values stay unless you want to replace them."
       },
       {
         "title": "Find duplicates",

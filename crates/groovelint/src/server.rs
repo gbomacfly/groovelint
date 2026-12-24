@@ -6,6 +6,7 @@ pub mod backups;
 pub mod covers;
 pub mod files;
 pub mod groups;
+pub mod library;
 mod mapping;
 pub mod setup;
 pub mod sort;
@@ -84,6 +85,7 @@ pub struct App {
     /// Runs that are being applied or undone, or wait for their turn.
     pending: Mutex<Vec<i64>>,
     thumbs: Mutex<thumbs::Thumbs>,
+    online: crate::online::Service,
     /// Several requests for a scan are one.
     scan_queued: AtomicBool,
     /// Only one change of the configuration or the view at a time.
@@ -105,7 +107,7 @@ enum Task {
 }
 
 /// A panic in one request must not take down all others.
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -241,6 +243,7 @@ pub fn serve(o: Options) -> Result<()> {
         tasks,
         pending: Mutex::default(),
         thumbs: Mutex::default(),
+        online: crate::online::Service::new(&o.db_file),
         scan_queued: AtomicBool::new(false),
         changes: Mutex::new(()),
         welcomed: AtomicBool::new(false),
@@ -522,6 +525,13 @@ fn router(app: Arc<App>) -> Router {
         )
         .route("/image", get(covers::image))
         .route("/thumb", get(thumbs::show))
+        .route("/library", get(library::index))
+        .route("/library/show", get(library::show))
+        .route(
+            "/library/online",
+            get(library::online).post(library::change),
+        )
+        .route("/library/picture", get(library::picture))
         .route("/files", get(files::browse))
         .route("/files/show", post(files::show))
         .route("/files/change", post(files::change))
@@ -797,6 +807,12 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let check_case = has("check_case", "on");
     let always_album_artist = has("always_album_artist", "on");
     let writable = writable_from(&form);
+    // the same for what comes from the internet
+    let online = field(&form, "online_language").map(|language| {
+        let server = field(&form, "online_server").unwrap_or("https://musicbrainz.org");
+        let on = has("online", "on");
+        (on, language.trim().to_lowercase(), server.trim().to_owned())
+    });
     let sync = field(&form, "id3v1").unwrap_or("off").to_owned();
     let sync = serde_json::from_value(sync.into()).unwrap_or_default();
     let refused = blocking(move || {
@@ -808,6 +824,11 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             c.id3v1 = sync;
             if let Some(off) = features {
                 c.features_off = off;
+            }
+            if let Some((on, language, server)) = online {
+                c.online.enabled = on;
+                c.online.language = language;
+                c.online.musicbrainz = server;
             }
             c.disabled = disabled;
             c.required_tags = required_tags;

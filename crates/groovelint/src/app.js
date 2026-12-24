@@ -55,3 +55,17 @@ for (const img of document.querySelectorAll("img.cover")) {
   if (img.complete && !img.naturalWidth) hide();
   img.addEventListener("error", hide);
 }
+
+// what the internet knows comes later; the own library is there at once
+const online = document.querySelector("#online[data-src]");
+if (online && !online.querySelector("form")) {
+  fetch(online.dataset.src)
+    .then((r) => (r.status === 401 ? location.reload() : r.text()))
+    .then((text) => {
+      if (!text) return online.replaceChildren();
+      const page = new DOMParser().parseFromString(text, "text/html");
+      online.replaceChildren(...page.body.childNodes);
+      for (const img of online.querySelectorAll("img.cover")) img.addEventListener("error", () => img.closest("a").remove());
+    })
+    .catch(() => (online.textContent = "The server is not reachable."));
+}

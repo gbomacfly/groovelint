@@ -317,3 +317,36 @@ ul.files li { break-inside: avoid; padding: .15rem 0; }
 .mapping .hint { flex-basis: 100%; }
 .first-button { position: absolute; left: -100vw; }
 .spaced { margin: .75rem 0; }
+
+/* library */
+main.wide { max-width: none; }
+.cards-of { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9rem, 42vw), 1fr)); gap: 1.25rem 1rem; margin-bottom: 1.5rem; }
+.cards-of li { max-width: 14rem; min-width: 0; }
+.cards-of a { display: block; color: inherit; text-decoration: none; }
+.cards-of a:hover strong { text-decoration: underline; }
+.cards-of img { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 6px; background: var(--card); margin-bottom: .4rem; }
+.cards-of strong, .cards-of span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+.subject { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; margin-bottom: 1rem; }
+.subject > div:last-child { flex: 1 1 20rem; min-width: 0; max-width: 60rem; }
+.portrait { flex: none; width: min(14rem, 60vw); }
+.portrait img { display: block; width: 100%; height: auto; max-height: 20rem; object-fit: contain; object-position: top left; border-radius: 6px; }
+.online { margin: 1rem 0; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); overflow-wrap: anywhere; }
+.online h2:first-child { margin-top: 0; }
+.online > p, .online > .facts { max-width: 60rem; }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .2rem 1rem; margin: .75rem 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+.discography { margin: .5rem 0; }
+.discography > summary, .online > details > summary { cursor: pointer; }
+.discography ul { columns: 22rem; gap: 2rem; margin: .5rem 0 1rem; }
+.discography li { break-inside: avoid; }
+.discography li > .muted:first-child { display: inline-block; min-width: 3rem; font-variant-numeric: tabular-nums; }
+.missing a, .missing .name { color: var(--muted); }
+.tracks { margin: .5rem 0 1rem; padding: 0; list-style: none; columns: 30rem; gap: 2.5rem; }
+.tracks li { display: flex; gap: .75rem; padding: .15rem 0; break-inside: avoid; }
+.tracks .number { flex: none; min-width: 2rem; color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.tracks .name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.candidates { margin: .75rem 0; }
+.candidates li { display: flex; align-items: baseline; gap: .75rem; padding: .3rem 0; }
+.candidates button { flex: none; }
+.candidates input[type=text] { display: block; width: 100%; max-width: 40rem; margin: .3rem 0 .6rem; }

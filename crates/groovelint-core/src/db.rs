@@ -98,7 +98,7 @@ fn blob(p: &Path) -> &[u8] {
     p.as_os_str().as_bytes()
 }
 
-fn path(row: &Row<'_>, index: usize) -> rusqlite::Result<PathBuf> {
+pub(crate) fn path(row: &Row<'_>, index: usize) -> rusqlite::Result<PathBuf> {
     let bytes: Vec<u8> = row.get(index)?;
     Ok(PathBuf::from(OsStr::from_bytes(&bytes)))
 }
@@ -192,11 +192,12 @@ impl Column {
     }
 }
 
-const FILE_COLUMNS: &str = "path, error, title, artist, album, album_artist, genre, date, \
+pub(crate) const FILE_COLUMNS: &str =
+    "path, error, title, artist, album, album_artist, genre, date, \
     track_number, track_total, disc_number, mb_release_id, embedded_pictures, embedded_pixels, \
     duration_ms";
 
-fn file(r: &Row<'_>) -> rusqlite::Result<File> {
+pub(crate) fn file(r: &Row<'_>) -> rusqlite::Result<File> {
     let error: Option<String> = r.get(1)?;
     let track = match error {
         Some(e) => Err(e),

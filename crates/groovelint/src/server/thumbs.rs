@@ -8,14 +8,16 @@ use std::collections::HashMap;
 
 /// Twice the size on the page, for sharp screens.
 const SIDE: u32 = 80;
-/// About 3 KB each.
-const KEPT: usize = 10_000;
+/// The same for cards.
+const LARGE: u32 = 320;
+/// About 3 KB each, the large ones 20.
+const KEPT: usize = 4_000;
 /// Decoding large pictures needs memory.
 static DECODING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 /// Finished pictures by file; `None` if there is nothing usable in it.
 #[derive(Default)]
-pub struct Thumbs(HashMap<(PathBuf, bool), (Stamp, Option<Bytes>)>);
+pub struct Thumbs(HashMap<(PathBuf, bool, u32), (Stamp, Option<Bytes>)>);
 
 /// A file, a folder or an album.
 #[derive(Deserialize, Default)]
@@ -25,6 +27,7 @@ pub struct ThumbQuery {
     path: Option<String>,
     folder: Option<String>,
     album: Option<String>,
+    large: Option<String>,
 }
 
 /// The picture for a file: its own, or the cover of its folder. `true`: embedded.
@@ -62,15 +65,15 @@ fn source(app: &App, q: &ThumbQuery) -> Result<Option<(PathBuf, bool)>> {
     Ok(library.and_then(|l| found.map(|(p, embedded)| (l.path.join(p), embedded))))
 }
 
-fn picture(app: &App, path: PathBuf, embedded: bool) -> Option<Bytes> {
+fn picture(app: &App, path: PathBuf, embedded: bool, side: u32) -> Option<Bytes> {
     let stamp = Stamp::of(&path).ok()?;
-    let key = (path, embedded);
+    let key = (path, embedded, side);
     if let Some((known, data)) = lock(&app.thumbs).0.get(&key) {
         if *known == stamp {
             return data.clone();
         }
     }
-    let small = covers::picture_of(&key.0, embedded).and_then(|d| thumbnail(&d, SIDE).ok());
+    let small = covers::picture_of(&key.0, embedded).and_then(|d| thumbnail(&d, side).ok());
     let small = small.map(Bytes::from);
     let mut thumbs = lock(&app.thumbs);
     if thumbs.0.len() >= KEPT {
@@ -83,8 +86,9 @@ fn picture(app: &App, path: PathBuf, embedded: bool) -> Option<Bytes> {
 pub(super) async fn show(State(app): State<Arc<App>>, Query(q): Query<ThumbQuery>) -> Reply {
     let _turn = DECODING.acquire().await;
     let data = blocking(move || {
+        let side = if q.large.is_some() { LARGE } else { SIDE };
         let found = source(&app, &q)?;
-        Ok(found.and_then(|(path, embedded)| picture(&app, path, embedded)))
+        Ok(found.and_then(|(path, embedded)| picture(&app, path, embedded, side)))
     });
     let (kind, data) = match data.await? {
         Some(d) => ("image/jpeg", d),

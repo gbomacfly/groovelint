@@ -205,6 +205,7 @@ fn feature_of(path: &str) -> Option<Feature> {
         return Some(Feature::Covers);
     }
     match path.split('/').nth(1)? {
+        "library" => Some(Feature::Library),
         "files" => Some(Feature::Files),
         "genres" => Some(Feature::Genres),
         "filenames" => Some(Feature::FileNames),

@@ -1,0 +1,202 @@
+//! Pages for artists, albums and genres: what there is, and what the internet knows.
+
+use super::*;
+use crate::online::{album_name, cache_name, musicbrainz, Known};
+use groovelint_core::db::File;
+use groovelint_core::overview::{albums, Item, Kind, Owned};
+
+pub const CARDS: usize = 120;
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct LibraryQuery {
+    pub view: Kind,
+    pub q: String,
+    pub page: usize,
+}
+
+/// An artist, an album or a genre.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Subject {
+    pub kind: Kind,
+    pub name: String,
+    /// Of the album.
+    pub artist: String,
+}
+
+/// What there is of it.
+pub struct Stock {
+    pub files: Vec<(i64, File)>,
+    pub albums: Vec<Owned>,
+    /// Places in `files` of tracks without an album.
+    pub single: Vec<usize>,
+    /// Folders with problems: library, folder, number.
+    pub problems: Vec<(i64, String, usize)>,
+}
+
+pub(super) async fn index(State(app): State<Arc<App>>, Query(q): Query<LibraryQuery>) -> Reply {
+    let page = blocking(move || {
+        let view = app.fresh_view()?;
+        let all: Vec<Item> = lock(&app.db).overview(q.view, &q.q)?;
+        Ok(ui::library::index(&app, &view, &q, &all))
+    });
+    Ok(html(page.await?))
+}
+
+fn files(app: &App, s: &Subject) -> Result<Vec<(i64, File)>> {
+    let db = lock(&app.db);
+    Ok(match s.kind {
+        Kind::Artist => db.files_of_artist(&s.name)?,
+        Kind::Album => db.files_of_album(&s.name, &s.artist)?,
+        Kind::Genre => db.files_of_genre(&s.name)?,
+    })
+}
+
+pub(super) async fn show(State(app): State<Arc<App>>, Query(s): Query<Subject>) -> Reply {
+    blocking(move || {
+        let view = app.fresh_view()?;
+        let files = files(&app, &s)?;
+        if files.is_empty() {
+            let text = "There is nothing of it in your library (any more).";
+            let page = ui::message("Not found", text);
+            return Ok((StatusCode::NOT_FOUND, html(page)).into_response());
+        }
+        let (albums, single) = albums(&files);
+        let single: Vec<usize> = single
+            .into_iter()
+            .filter_map(|f| files.iter().position(|o| std::ptr::eq(o, f)))
+            .collect();
+        let folders: BTreeSet<(i64, &Path)> = files
+            .iter()
+            .filter_map(|(l, f)| Some((*l, f.path.parent()?)))
+            .collect();
+        let near = |a: &&crate::report::AlbumReport| {
+            let folder = Path::new(&a.folder);
+            // discs lie one level below
+            let mut all = folders.iter().filter(|(l, _)| *l == a.library_id);
+            all.any(|(_, f)| *f == folder || (!a.folder.is_empty() && f.parent() == Some(folder)))
+        };
+        let problems = view.report.albums.iter().filter(near);
+        let problems = problems.map(|a| (a.library_id, a.folder.clone(), a.findings.len()));
+        let stock = Stock {
+            problems: problems.collect(),
+            albums,
+            single,
+            files,
+        };
+        Ok(html(ui::library::show(&app, &view, &s, &stock)))
+    })
+    .await
+}
+
+/// The part from the internet, which the script loads into the page.
+pub(super) async fn online(State(app): State<Arc<App>>, Query(s): Query<Subject>) -> Reply {
+    let part = blocking(move || {
+        let config = app.fresh_view()?.config.online.clone();
+        if !config.enabled {
+            return Ok(ui::library::switched_off(&s));
+        }
+        let files = files(&app, &s)?;
+        // only for what is in the library: this is no open door to other servers
+        if files.is_empty() {
+            return Ok(maud::html! {});
+        }
+        let tracks = || files.iter().filter_map(|(_, f)| f.track.as_ref().ok());
+        let part = match s.kind {
+            Kind::Artist => {
+                let titles = tracks().flat_map(|t| [t.album.clone(), t.title.clone()]);
+                let titles: BTreeSet<String> = titles.flatten().collect();
+                let titles: Vec<String> = titles.into_iter().collect();
+                let found = app.online.artist(&config, &s.name, &titles);
+                found.map(|f| ui::library::artist(&s, &f, &albums(&files).0))
+            }
+            Kind::Album => {
+                let known = Known {
+                    title: s.name.clone(),
+                    artist: s.artist.clone(),
+                    release: tracks().find_map(|t| t.mb_release_id.clone()),
+                };
+                let titles = tracks().filter_map(|t| t.title.clone());
+                let titles: Vec<String> = titles.collect();
+                let found = app.online.album(&config, &known);
+                found.map(|f| ui::library::album(&s, &f, &titles))
+            }
+            Kind::Genre => {
+                let found = app.online.genre(&config, &s.name);
+                found.map(|f| ui::library::genre(&s, &f))
+            }
+        };
+        Ok(part.unwrap_or_else(|e| ui::library::failed(&s, &e)))
+    });
+    Ok(html(part.await?))
+}
+
+pub(super) async fn picture(State(app): State<Arc<App>>, Query(s): Query<Subject>) -> Reply {
+    let data = blocking(move || {
+        let config = &app.view().config.online;
+        let name = cache_name("artist", config, &s.name);
+        Ok(app.online.picture(&name).ok().flatten())
+    });
+    Ok(send_image(data.await?, "private, max-age=3600"))
+}
+
+fn subject(form: &[(String, String)]) -> Subject {
+    let get = |name: &str| field(form, name).unwrap_or_default().to_owned();
+    Subject {
+        kind: serde_json::from_value(get("kind").into()).unwrap_or_default(),
+        name: get("name"),
+        artist: get("artist"),
+    }
+}
+
+/// Switching on, choosing the right one, asking again.
+pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    let form = fields(&body);
+    blocking(move || {
+        let s = subject(&form);
+        let to = ui::library::url(s.kind, &s.name, &s.artist);
+        let name = match s.kind {
+            Kind::Album => album_name(&s.artist, &s.name),
+            _ => s.name.clone(),
+        };
+        match field(&form, "action") {
+            Some("on") => app.change_config(|c| c.online.enabled = true)?,
+            Some("choose") => {
+                let typed = field(&form, "id").unwrap_or_default();
+                // nothing typed means: none of these
+                let id = match typed {
+                    "" => Some(String::new()),
+                    t => musicbrainz::id(t),
+                };
+                let Some(id) = id else {
+                    let text = "Please paste an address such as https://musicbrainz.org/artist/… \
+                                or the ID at its end.";
+                    let page = ui::message("This is no MusicBrainz address", text);
+                    return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
+                };
+                app.change_config(|c| {
+                    let map = match s.kind {
+                        Kind::Album => &mut c.online.albums,
+                        _ => &mut c.online.artists,
+                    };
+                    match field(&form, "automatic") {
+                        Some(_) => map.remove(&name),
+                        None => map.insert(name.clone(), id),
+                    };
+                })?;
+            }
+            _ => {}
+        }
+        let kind = match s.kind {
+            Kind::Artist => "artist",
+            Kind::Album => "album",
+            Kind::Genre => "genre",
+        };
+        let config = &app.view().config.online;
+        let forgotten = app.online.forget(&cache_name(kind, config, &name));
+        forgotten.map_err(anyhow::Error::msg)?;
+        Ok(Redirect::to(&to).into_response())
+    })
+    .await
+}

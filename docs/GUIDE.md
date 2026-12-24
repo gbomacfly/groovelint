@@ -7,6 +7,7 @@ GitHub.
 
 - [First steps](#first-steps)
 - [Finding and fixing problems](#finding-and-fixing-problems)
+- [Library](#library)
 - [File browser](#file-browser)
 - [Genres](#genres)
 - [Tags from file names](#tags-from-file-names)
@@ -68,6 +69,32 @@ If you filter the list by such a rule, one button fixes all albums at once.
 
 Files are read again every six hours, or at once with *Scan now*. Only new and changed files are
 read, so this is quick.
+
+## Library
+
+*Library* lists artists, albums and genres. Each has a page with what you have of it: albums with
+covers, tracks, genres, years, and folders with problems. *Show in the file browser* opens the files.
+
+With *Switch on*, or under *Settings → Information from the internet*, the page also shows what is known
+elsewhere:
+
+- **Artist:** a short text and a picture from Wikipedia, dates, origin, members, links, and the
+  discography. Albums you do not have are grey and lead to MusicBrainz.
+- **Album:** date, label, catalogue number, and the track list with the tracks you do not have in grey.
+- **Genre:** a short text.
+
+If several artists have the same name, groovelint takes the one whose albums you have. If that does not
+help, it asks once. Under *Not the right one, or out of date?* you can paste the address of the right one
+or ask again.
+
+Good to know:
+
+- It is off at first, because names are sent to MusicBrainz and Wikipedia. Only those of pages you open
+  are sent, never files or your whole list.
+- MusicBrainz allows one request per second. The first visit to a page takes a few seconds, afterwards the
+  answer is kept for a month in `groovelint.online.db` next to the database. You may delete that file.
+- Nothing is written to your files.
+- Set the language of the texts in the settings, such as `de`. Without a text in it, you get the English one.
 
 ## File browser
 

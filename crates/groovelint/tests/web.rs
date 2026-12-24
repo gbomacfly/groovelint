@@ -42,10 +42,16 @@ impl Server {
     }
 
     fn start_in(dir: tempfile::TempDir) -> Self {
+        Self::start_with(dir, "")
+    }
+
+    /// `wiki`: a server that plays Wikipedia.
+    fn start_with(dir: tempfile::TempDir, wiki: &str) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_groovelint"))
             .args(["serve", "--listen", "127.0.0.1:0", "--scan-hours", "0"])
             .arg(dir.path().join("music"))
             .env("GROOVELINT_DB", dir.path().join("g.db"))
+            .env("GROOVELINT_TEST_WIKI", wiki)
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -1571,6 +1577,7 @@ fn features_can_be_switched_off() {
     let s = Server::start(300);
     s.allow_changes();
     let features = [
+        ("library", "/library"),
         ("files", "/files"),
         ("genres", "/genres"),
         ("file_names", "/filenames"),
@@ -2077,4 +2084,283 @@ fn covers_in_the_file_browser() {
     assert!(page.contains("/thumb?lib=1&amp;path=Pic"), "{page}");
     assert!(page.contains("Change cover"));
     assert_eq!(page.contains("From the folder, not embedded"), !own);
+}
+
+/// Plays MusicBrainz, Wikidata and Wikipedia, and writes down what it is asked.
+struct Internet {
+    address: String,
+    asked: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Internet {
+    fn start(answer: impl Fn(&str, &str) -> Option<Vec<u8>> + Send + 'static) -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (log, own) = (asked.clone(), address.clone());
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                let mut s = s.unwrap();
+                let mut head = String::new();
+                let mut reader = BufReader::new(s.try_clone().unwrap());
+                while reader.read_line(&mut head).unwrap_or(0) > 2 {}
+                let Some(path) = head.split(' ').nth(1) else {
+                    continue;
+                };
+                assert!(
+                    head.contains("groovelint/") && head.contains("github.com"),
+                    "{head}"
+                );
+                log.lock().unwrap().push(path.to_owned());
+                let (status, data) = match answer(path, &own) {
+                    Some(d) if d == b"busy" => ("500 Oh", d),
+                    Some(d) => ("200 OK", d),
+                    None => ("404 Not Found", Vec::new()),
+                };
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    data.len()
+                );
+                let _ = s
+                    .write_all(head.as_bytes())
+                    .and_then(|()| s.write_all(&data));
+            }
+        });
+        Self { address, asked }
+    }
+
+    fn count(&self) -> usize {
+        self.asked.lock().unwrap().len()
+    }
+}
+
+const ANN: &str = "11111111-1111-1111-1111-111111111111";
+const OTHER_ANN: &str = "22222222-2222-2222-2222-222222222222";
+const AURA: &str = "33333333-3333-3333-3333-333333333333";
+const RELEASE: &str = "44444444-4444-4444-4444-444444444444";
+
+fn internet(path: &str, own: &str) -> Option<Vec<u8>> {
+    use serde_json::json;
+    let has = |parts: &[&str]| parts.iter().all(|p| path.contains(p));
+    let namesakes = json!({"artists": [
+        {"id": OTHER_ANN, "name": "Ann", "disambiguation": "a singer <b>"},
+        {"id": ANN, "name": "Ann", "disambiguation": "techno"},
+    ]});
+    let v = if has(&["/ws/2/artist?", "query="]) {
+        match path {
+            p if p.contains("Broken") => return Some(b"busy".to_vec()),
+            p if p.contains("Ann") => namesakes,
+            _ => json!({"artists": []}),
+        }
+    } else if has(&["/ws/2/release-group?", "query="]) {
+        json!({"release-groups": [
+            {"id": AURA, "title": "Aura", "primary-type": "Album", "artist-credit": [{"name": "Ann"}]},
+            {"id": RELEASE, "title": "Aura", "secondary-types": ["Live"], "artist-credit": [{"name": "Ann"}]},
+        ]})
+    } else if has(&["/ws/2/release-group?", ANN]) {
+        json!({"release-groups": [
+            {"id": AURA, "title": "AURA", "primary-type": "Album", "first-release-date": "2021-05-01"},
+            {"id": RELEASE, "title": "Not There", "primary-type": "Album", "first-release-date": "2023"},
+        ]})
+    } else if has(&["/ws/2/release-group?"]) {
+        json!({"release-groups": []})
+    } else if has(&["/ws/2/release-group/", AURA]) {
+        json!({"id": AURA, "title": "Aura", "primary-type": "Album", "first-release-date": "2021-05-01",
+            "artist-credit": [{"name": "Ann"}], "releases": [{"id": RELEASE, "status": "Official", "date": "2021"}]})
+    } else if has(&["/ws/2/release/", RELEASE]) {
+        json!({"id": RELEASE, "country": "DE",
+            "label-info": [{"catalog-number": "AUR 1", "label": {"name": "Good Label"}}],
+            "media": [{"format": "CD", "tracks": [
+                {"number": "1", "title": "Song 1", "length": 61000}, {"number": "2", "title": "Hidden Song"}]}]})
+    } else if has(&["/ws/2/artist/", "inc="]) {
+        json!({"id": ANN, "name": "Ann", "type": "Person", "area": {"name": "Berlin"},
+        "life-span": {"begin": "1980"}, "genres": [{"name": "techno", "count": 3}],
+        "relations": [
+            {"type": "wikidata", "target-type": "url", "url": {"resource": "https://www.wikidata.org/wiki/Q42"}},
+            {"type": "bandcamp", "target-type": "url", "url": {"resource": "https://ann.bandcamp.com/"}},
+        ]})
+    } else if has(&["wbgetentities", "Q42", "dewiki"]) {
+        json!({"entities": {"Q42": {"sitelinks": {"enwiki": {"title": "Ann (DJ)"}, "dewiki": {"title": "Ann (DJ)"}}}}})
+    } else if has(&["/de.wikipedia.org/", "summary/Ann_%28DJ%29"]) {
+        json!({"type": "standard", "title": "Ann (DJ)", "extract": "Ann legt auf <script>.",
+            "content_urls": {"desktop": {"page": "https://de.wikipedia.org/wiki/Ann_(DJ)"}},
+            "thumbnail": {"source": format!("{own}/picture.png")}})
+    } else if has(&["/en.wikipedia.org/", "summary/Tech_house_music"]) {
+        json!({"type": "standard", "title": "Tech house", "extract": "A kind of music.", "wikibase_item": "Q7"})
+    } else if has(&["/picture.png"]) {
+        let mut out = std::io::Cursor::new(Vec::new());
+        let p = image::RgbImage::from_pixel(700, 900, image::Rgb([9, 90, 200]));
+        p.write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+        return Some(out.into_inner());
+    } else {
+        return None;
+    };
+    Some(v.to_string().into_bytes())
+}
+
+#[test]
+fn library_pages() {
+    let net = Internet::start(internet);
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    let opts = Options {
+        tracks: 60,
+        seed: 5,
+        defect_percent: 0,
+    };
+    generate(&music, &opts).unwrap();
+    let mp3 = contents(&music).into_keys().find(|p| edit::is_mp3(p));
+    let source = music.join(mp3.unwrap());
+    let add = |file: &str, tags: &[(Field, &str)]| {
+        let path = music.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::copy(&source, &path).unwrap();
+        let all = tags.iter().map(|(f, v)| (*f, vec![(*v).to_owned()]));
+        edit::write(&path, 1, &all.collect()).unwrap();
+    };
+    for n in ["1", "3"] {
+        let title = format!("Song {n}");
+        add(
+            &format!("Ann/Aura/{n}.mp3"),
+            &[
+                (Field::Artist, "Ann"),
+                (Field::AlbumArtist, "Ann"),
+                (Field::Album, "Aura"),
+                (Field::Title, &title),
+                (Field::TrackNumber, n),
+                (Field::Genre, "Tech House"),
+            ],
+        );
+    }
+    add(
+        "x.mp3",
+        &[
+            (Field::Artist, "Broken & Co"),
+            (Field::Genre, "Nothing Known"),
+        ],
+    );
+    let config = dir.path().join("groovelint.toml");
+    let s = Server::start_with(dir, &net.address);
+
+    // what there is, without asking anybody
+    for (view, name) in [
+        ("artist", "Ann"),
+        ("album", "Aura"),
+        ("genre", "Tech House"),
+    ] {
+        let page = s
+            .get(&format!(
+                "/library?view={view}&q={}",
+                name.replace(' ', "+")
+            ))
+            .body;
+        assert!(page.contains(&format!("<strong>{name}</strong>")), "{page}");
+        let page = s.get(&format!(
+            "/library/show?{}",
+            encode(&[("kind", view), ("name", name)])
+        ));
+        assert_eq!(page.status, 200);
+        assert!(
+            page.body.contains("In your library: 2 tracks"),
+            "{}",
+            page.body
+        );
+        assert!(page.body.contains("Switch on"));
+        let part = s.get(&format!(
+            "/library/online?{}",
+            encode(&[("kind", view), ("name", name)])
+        ));
+        assert!(part.body.contains("Switch on"));
+    }
+    assert_eq!(s.get("/library/show?kind=artist&name=Nobody").status, 404);
+    assert_eq!(net.count(), 0, "nothing is asked before it is switched on");
+
+    let text = format!(
+        "[online]\nlanguage = \"de\"\nmusicbrainz = {:?}\n",
+        net.address
+    );
+    fs::write(&config, text).unwrap();
+    let ann = [("kind", "artist"), ("name", "Ann")];
+    let on = encode(&[&ann[..], &[("action", "on")]].concat());
+    assert_eq!(s.post("/library/online", &on).status, 303);
+    let online = |q: &[(&str, &str)]| s.get(&format!("/library/online?{}", encode(q))).body;
+
+    // the namesake is told apart by the album in the library
+    let page = online(&ann);
+    for part in [
+        "Ann legt auf &lt;script&gt;",
+        "CC BY-SA",
+        "Berlin",
+        "1980",
+        "ann.bandcamp.com",
+        "Not There",
+    ] {
+        assert!(page.contains(part), "{part}: {page}");
+    }
+    assert!(
+        page.contains("1</span> of 2") || page.contains("1 of 2 in your library"),
+        "{page}"
+    );
+    let picture = s.get("/library/picture?name=Ann");
+    assert!(picture.head.contains("image/jpeg"));
+    let asked = net.count();
+    online(&ann);
+    assert_eq!(net.count(), asked, "the answer is kept");
+
+    // somebody else is meant after all, or nobody
+    let choose = |id: &str| {
+        let form = [&ann[..], &[("action", "choose"), ("id", id)]].concat();
+        s.post("/library/online", &encode(&form)).status
+    };
+    assert_eq!(choose("nonsense"), 400);
+    assert_eq!(
+        choose(&format!("https://musicbrainz.org/artist/{OTHER_ANN}")),
+        303
+    );
+    online(&ann);
+    let last = |net: &Internet| net.asked.lock().unwrap().join("\n");
+    assert!(last(&net).contains(&format!("/ws/2/artist/{OTHER_ANN}")));
+    assert!(fs::read_to_string(&config)
+        .unwrap()
+        .contains(&format!("Ann = \"{OTHER_ANN}\"")));
+    assert_eq!(choose(""), 303);
+    assert!(online(&ann).contains("Nothing found"));
+
+    let page = online(&[("kind", "album"), ("name", "Aura"), ("artist", "Ann")]);
+    for part in [
+        "Good Label (AUR 1)",
+        "2021-05-01",
+        "Hidden Song",
+        "1 of 2 in your library",
+    ] {
+        assert!(page.contains(part), "{part}: {page}");
+    }
+    let page = online(&[("kind", "genre"), ("name", "Tech House")]);
+    assert!(page.contains("A kind of music."), "{page}");
+    let page = online(&[("kind", "genre"), ("name", "Nothing Known")]);
+    assert!(page.contains("Nothing found"), "{page}");
+    // trouble is shown and not remembered
+    let broken = [("kind", "artist"), ("name", "Broken & Co")];
+    assert!(online(&broken).contains("Try again"));
+    let asked = net.count();
+    online(&broken);
+    assert!(net.count() > asked);
+    // nobody can ask for what is not in the library
+    let asked = net.count();
+    online(&[("kind", "artist"), ("name", "Somebody Else")]);
+    assert_eq!(net.count(), asked);
+
+    // the settings
+    let form = [
+        ("min_album_percent", "50"),
+        ("min_cover_pixels", "300"),
+        ("online_language", "fr"),
+        ("online_server", &net.address),
+    ];
+    assert_eq!(s.post("/settings", &encode(&form)).status, 303);
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(
+        text.contains("language = \"fr\"") && text.contains("enabled = false"),
+        "{text}"
+    );
 }

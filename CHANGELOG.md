@@ -3,6 +3,17 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.3] - 2026-12-24
+
+### Added
+- *Library*: a page for every artist, album and genre with what you have of it: albums with covers,
+  tracks, genres, years and problems, with links to the file browser. (#49)
+- If you switch it on, these pages also show what MusicBrainz and Wikipedia know: a short text and a
+  picture, dates, origin, members, label, track list, links, and the discography with the albums you
+  do not have in grey. If several artists have the same name, groovelint compares their albums with
+  yours or asks. Your choice is remembered. (#49)
+- Settings for the language of the texts and for a MusicBrainz mirror of your own. (#49)
+
 ## [0.4.2] - 2026-12-24
 
 ### Added

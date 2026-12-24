@@ -36,6 +36,7 @@ pub struct Config {
     pub id3v1: Sync,
     pub backup: Backup,
     pub sort: Sort,
+    pub online: Online,
     pub action_group: Vec<Group>,
     pub ignore: Vec<Ignore>,
 }
@@ -55,6 +56,7 @@ impl Default for Config {
             features_off: Vec::new(),
             id3v1: Sync::Off,
             sort: Sort::default(),
+            online: Online::default(),
             action_group: Vec::new(),
             backup: Backup::default(),
             ignore: Vec::new(),
@@ -66,6 +68,7 @@ impl Default for Config {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Feature {
+    Library,
     Files,
     Genres,
     FileNames,
@@ -77,7 +80,8 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
+        Self::Library,
         Self::Files,
         Self::Genres,
         Self::FileNames,
@@ -91,6 +95,7 @@ impl Feature {
     /// As in the configuration.
     pub fn name(self) -> &'static str {
         match self {
+            Self::Library => "library",
             Self::Files => "files",
             Self::Genres => "genres",
             Self::FileNames => "file_names",
@@ -104,6 +109,7 @@ impl Feature {
 
     pub fn title(self) -> &'static str {
         match self {
+            Self::Library => "Library",
             Self::Files => "File browser",
             Self::Genres => "Genres",
             Self::FileNames => "File names",
@@ -117,6 +123,7 @@ impl Feature {
 
     pub fn describe(self) -> &'static str {
         match self {
+            Self::Library => "Pages for artists, albums and genres",
             Self::Files => "Browse files and edit their tags",
             Self::Genres => "Merge genres and keep them that way",
             Self::FileNames => "Fill in tags from the names of files and folders",
@@ -189,6 +196,51 @@ impl Backup {
         self.remotes
             .iter()
             .try_for_each(|r| remote_name(r).map(drop))
+    }
+}
+
+/// Information from the internet. Names from the library are sent there, so it is off
+/// until somebody switches it on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Online {
+    pub enabled: bool,
+    /// Of texts from Wikipedia, such as "de"; English if there is none.
+    pub language: String,
+    /// Or a mirror of your own.
+    pub musicbrainz: String,
+    /// Chosen by hand: name = MusicBrainz ID, empty for "none of them".
+    pub artists: BTreeMap<String, String>,
+    /// The same for "artist / title".
+    pub albums: BTreeMap<String, String>,
+}
+
+impl Default for Online {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            language: "en".to_owned(),
+            musicbrainz: "https://musicbrainz.org".to_owned(),
+            artists: BTreeMap::new(),
+            albums: BTreeMap::new(),
+        }
+    }
+}
+
+impl Online {
+    fn validate(&self) -> Result<(), String> {
+        let letters = |c: char| c.is_ascii_lowercase() || c == '-';
+        if !(2..=12).contains(&self.language.len()) || !self.language.chars().all(letters) {
+            return Err(format!(
+                "online language {:?} is not like \"de\"",
+                self.language
+            ));
+        }
+        let server = &self.musicbrainz;
+        if !server.starts_with("https://") && !server.starts_with("http://") {
+            return Err("the MusicBrainz server needs https:// or http://".to_owned());
+        }
+        Ok(())
     }
 }
 
@@ -290,6 +342,7 @@ impl Config {
         if self.writable.iter().any(|w| !w.starts_with('/')) {
             return Err("writable needs the full paths of music folders".to_owned());
         }
+        self.online.validate()?;
         self.backup.validate()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {

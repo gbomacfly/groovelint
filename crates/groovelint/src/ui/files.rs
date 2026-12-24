@@ -131,6 +131,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
                             label .check { input type="checkbox" name="sub" value="1" checked[p.sub.is_some()]; span { "Subfolders" } }
                         }
                         span .muted #count { (l.total) " files" }
+                        @if let Some(to) = about(view, p) { a href=(to) { "About it" } }
                         details .columns-menu {
                             summary { "Columns" }
                             div {
@@ -162,6 +163,20 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
             script src={ "/static/files.js?" (VERSION) } defer {}
         },
     )
+}
+
+/// The page of the library for what is chosen on the left.
+fn about(view: &View, p: &Place) -> Option<String> {
+    use groovelint_core::overview::Kind;
+    let value = p.value.as_deref().filter(|v| !v.is_empty())?;
+    let kind = match p.view.as_str() {
+        "artist" | "album_artist" => Kind::Artist,
+        "album" => Kind::Album,
+        "genre" => Kind::Genre,
+        _ => return None,
+    };
+    let on = view.config.has(Feature::Library);
+    on.then(|| library::url(kind, value, ""))
 }
 
 fn keys() -> Html {

@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 24.12.2026. v0.4.2: Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.3 (ID3v2.3 ↔ v2.4, freie Felder, WAV/AIFF), dann Playlists und Export (Rest von v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 24.12.2026. v0.4.3: Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.3 (ID3v2.3 ↔ v2.4, freie Felder, WAV/AIFF), dann Playlists und Export (Rest von v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -239,7 +239,7 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 - Namen in gewünschter Sprache oder Schrift (Alias aus MusicBrainz), z. B. lateinisch statt kyrillisch
 - Cover auch für Einzeltracks
 
-**Seiten für Künstler, Alben und Genres:**
+**Seiten für Künstler, Alben und Genres** (fertig in v0.4.3; offen: Pressungen einzeln, verwandte Genres):
 - Oben Infos aus dem Netz: beim Künstler Herkunft, Jahre, Mitglieder, Kurztext, Bild und verwandte Künstler; beim Album Datum, Label, Katalognummer, Pressungen und Trackliste; beim Genre Kurztext und verwandte Genres
 - Links zu den Quellen und zum Künstler selbst: MusicBrainz, Wikipedia, Discogs, Bandcamp, Homepage
 - Darunter der eigene Bestand: Alben mit Cover, Einzeltracks, Genres, Jahre, Probleme, jeweils mit Link in den Dateibrowser
@@ -281,6 +281,7 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - Derselbe Track in mehreren Formaten oder Bitraten in einem Ordner; Regel, was bleibt
 - Duplikate landen im Papierkorb, nie direkt gelöscht; mit Wiederherstellen und einstellbarer Frist
 - **BPM erkennen** und so schreiben, wie es die in den Einstellungen gewählten Programme lesen (Traktor, rekordbox, Serato, Mixxx, Engine DJ): ganzzahlig, mit Nachkommastellen oder beides, im passenden Feld je Format. Vorhandene Werte bleiben, außer man will sie ersetzen; halbes und doppeltes Tempo werden gemeldet. Vor dem Bau an echten Dateien der Programme prüfen
+- **Tonart erkennen**, im selben Durchgang wie BPM, denn beides braucht das dekodierte Audio. Schreibweise wählbar oder passend zum Programm: musikalisch (`Am`), Camelot (`8A`) oder Open Key (`1m`). Vorhandene Werte bleiben, außer man will sie ersetzen. Unsichere Ergebnisse werden als solche gezeigt; Vergleich mit den Werten aus Traktor an echten Dateien
 - **Qualitätsprüfung:** niedrige Bitrate, abgeschnittene oder defekte Dateien, FLAC aus MP3 erkannt am Frequenzverlauf
 - Optionaler Offline-Index aus den MusicBrainz-Dumps, damit der Abgleich nicht am Anfragelimit hängt; zuerst als Prototyp prüfen
 
@@ -290,7 +291,7 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - Doku und Regel-Vorlagen
 
 ### Danach
-- **DJ-Paket:** BPM und Tonart anzeigen, prüfen und in Tags schreiben; Pfade direkt in Traktor- und rekordbox-Sammlungen anpassen
+- **DJ-Paket:** passende Tracks nach BPM und Tonart vorschlagen; Pfade direkt in Traktor- und rekordbox-Sammlungen anpassen
 - Themes: hell, dunkel, eigene Farben
 - Statistikseite (Genres, Jahre, Formate, Wachstum), ReplayGain, Lyrics (auch als `.lrc` daneben), Klassik-Regeln, Regeln als Plugin (WASM)
 

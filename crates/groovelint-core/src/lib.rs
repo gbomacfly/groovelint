@@ -11,6 +11,7 @@ pub mod filename;
 pub mod fixes;
 pub mod genre;
 pub mod journal;
+pub mod overview;
 pub mod scan;
 pub mod sort;
 pub mod steps;

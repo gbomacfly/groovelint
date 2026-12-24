@@ -5,6 +5,7 @@ pub mod backups;
 pub mod covers;
 pub mod files;
 pub mod groups;
+pub mod library;
 pub mod mapping;
 pub mod setup;
 pub mod sort;
@@ -127,6 +128,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
             nav {
                 a href="/" { "Problems" }
                 @for (feature, url, title) in [
+                    (Feature::Library, "/library", "Library"),
                     (Feature::Files, "/files", "Files"),
                     (Feature::Genres, "/genres", "Genres"),
                     (Feature::FileNames, "/filenames", "File names"),
@@ -355,7 +357,9 @@ pub fn folder(
                         }
                         div {
                             h1 { (album_name(album.kind, album.title.as_deref())) }
-                            @if let Some(artist) = &album.artist { p { (visible(artist)) } }
+                            @if let Some(artist) = &album.artist {
+                                p { @if c.has(Feature::Library) { a href=(library::url(library::ARTIST, artist, "")) { (visible(artist)) } } @else { (visible(artist)) } }
+                            }
                             @if findings.is_empty() { p { "No problems, or only ignored ones." } }
                             ul .findings {
                                 @for f in findings {
@@ -564,6 +568,22 @@ pub fn settings(app: &App, view: &View) -> Html {
                     (writable_fields(app, c))
                     input type="hidden" name="features" value="1";
                     (feature_fields(c))
+                    fieldset {
+                        legend { "Information from the internet" }
+                        label .check {
+                            input type="checkbox" name="online" checked[c.online.enabled];
+                            span {
+                                "Ask MusicBrainz and Wikipedia" br;
+                                span .muted { "On the pages of the library. Names of artists, albums and genres are sent there, but only of the pages you open." }
+                            }
+                        }
+                        label { "Language of the texts, such as en or de"
+                            input type="text" name="online_language" value=(c.online.language) maxlength="12" required autocomplete="off";
+                        }
+                        label { "MusicBrainz server"
+                            input type="text" name="online_server" value=(c.online.musicbrainz) required autocomplete="off";
+                        }
+                    }
                     fieldset {
                         legend { "ID3v1 in MP3 files" }
                         p .muted {

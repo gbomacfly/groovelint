@@ -102,6 +102,10 @@ Das Programm ist noch jung: Halte ein Backup bereit.
 Ordner enthalten: `<genre>/<artist>/<album>/<track> - <title>`. `<skip>` steht für Text, der
 wegbleibt.
 
+**Library** hat eine Seite für jeden Künstler, jedes Album und jedes Genre mit dem, was du davon hast.
+Auf Wunsch zeigt sie auch, was MusicBrainz und Wikipedia wissen. Mehr in der
+[Anleitung](docs/GUIDE.de.md#bibliothek).
+
 **Files** ist ein Dateibrowser mit Tag-Editor: Dateien mit Maus oder Tastatur wählen, rechts
 die Tags ändern, mit einem Klick zurücknehmen. Werkzeuge für viele Dateien: Suchen und Ersetzen,
 Groß- und Kleinschreibung, Aufräumen, Felder kopieren und zusammensetzen, Tracks nummerieren.
@@ -164,8 +168,13 @@ check_case = false                # true: Regel tag-case
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
-features_off = []                 # "files", "genres", "file_names", "covers", "sort", "fixes", "actions", "backup"
+features_off = []                 # "library", "files", "genres", "file_names", "covers", "sort", "fixes", "actions", "backup"
 id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
+
+[online]                          # Infos aus dem Netz
+enabled = false                   # true: MusicBrainz und Wikipedia fragen
+language = "en"                   # Sprache der Texte, z. B. "de"
+musicbrainz = "https://musicbrainz.org"   # oder ein eigener Mirror
 
 [sort]                            # was in [ ] steht, fällt weg, wenn das Feld leer ist
 album = "<genre>/<album artist>/<album>[ (<year>)]/<track> - <title>"

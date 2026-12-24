@@ -101,6 +101,9 @@ It is still a young program: have a backup.
 fills in missing tags from names such as `Avoure - Aura.mp3`; patterns can include folders:
 `<genre>/<artist>/<album>/<track> - <title>`. `<skip>` stands for text to leave out.
 
+**Library** has a page for every artist, album and genre with what you have of it. If you switch it on,
+it also shows what MusicBrainz and Wikipedia know. See the [guide](docs/GUIDE.md#library).
+
 **Files** is a file browser with a tag editor: choose files with the mouse or the keyboard,
 edit their tags on the right, undo with one click. Tools for many files at once: search and replace,
 upper and lower case, clean up, copy and build fields, number tracks.
@@ -162,8 +165,13 @@ check_case = false                # true: rule tag-case
 genres = []                       # allowed genres, empty = all
 
 writable = []                     # music folders in which files may be changed
-features_off = []                 # "files", "genres", "file_names", "covers", "sort", "fixes", "actions", "backup"
+features_off = []                 # "library", "files", "genres", "file_names", "covers", "sort", "fixes", "actions", "backup"
 id3v1 = "off"                     # with every change: "to_v1", "to_v2", "both" or "remove"
+
+[online]                          # information from the internet
+enabled = false                   # true: ask MusicBrainz and Wikipedia
+language = "en"                   # of the texts
+musicbrainz = "https://musicbrainz.org"   # or a mirror of your own
 
 [sort]                            # what is in [ ] vanishes if its field is empty
 album = "<genre>/<album artist>/<album>[ (<year>)]/<track> - <title>"

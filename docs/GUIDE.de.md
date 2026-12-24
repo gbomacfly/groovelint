@@ -7,6 +7,7 @@ deren Tag.
 
 - [Erste Schritte](#erste-schritte)
 - [Probleme finden und beheben](#probleme-finden-und-beheben)
+- [Bibliothek](#bibliothek)
 - [Dateibrowser](#dateibrowser)
 - [Genres](#genres)
 - [Tags aus Dateinamen](#tags-aus-dateinamen)
@@ -70,6 +71,34 @@ Filterst du die Liste nach so einer Regel, korrigiert ein Knopf alle Alben auf e
 
 Alle sechs Stunden wird neu eingelesen, mit *Scan now* sofort. Gelesen werden nur neue und geänderte
 Dateien, das geht schnell.
+
+## Bibliothek
+
+*Library* listet Künstler, Alben und Genres. Jede Seite zeigt, was du davon hast: Alben mit Cover,
+Tracks, Genres, Jahre und Ordner mit Problemen. *Show in the file browser* öffnet die Dateien.
+
+Mit *Switch on* oder unter *Settings → Information from the internet* zeigt die Seite auch, was
+anderswo bekannt ist:
+
+- **Künstler:** Kurztext und Bild aus Wikipedia, Jahre, Herkunft, Mitglieder, Links und die Diskografie.
+  Alben, die dir fehlen, sind grau und führen zu MusicBrainz.
+- **Album:** Datum, Label, Katalognummer und die Trackliste, fehlende Tracks grau.
+- **Genre:** ein Kurztext.
+
+Heißen mehrere Künstler gleich, nimmt groovelint den, dessen Alben du hast. Hilft das nicht, fragt es
+einmal. Unter *Not the right one, or out of date?* kannst du die Adresse des richtigen einfügen oder neu
+fragen lassen.
+
+Gut zu wissen:
+
+- Es ist zunächst aus, weil Namen an MusicBrainz und Wikipedia gehen. Gesendet werden nur die der Seiten,
+  die du öffnest, nie Dateien oder die ganze Liste.
+- MusicBrainz erlaubt eine Anfrage pro Sekunde. Der erste Besuch einer Seite dauert ein paar Sekunden,
+  danach bleibt die Antwort einen Monat in `groovelint.online.db` neben der Datenbank. Diese Datei darfst
+  du löschen.
+- In deine Dateien wird nichts geschrieben.
+- Die Sprache der Texte stellst du in den Einstellungen ein, z. B. `de`. Fehlt ein Text darin, kommt der
+  englische.
 
 ## Dateibrowser
 
