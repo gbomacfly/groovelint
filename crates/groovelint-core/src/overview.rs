@@ -91,7 +91,7 @@ impl Db {
             "SELECT {FILE_COLUMNS}, library_id FROM file WHERE {wanted} ORDER BY library_id, path"
         ))?;
         let rows = q.query_map(rusqlite::params_from_iter(values), |r| {
-            Ok((r.get(15)?, file(r)?))
+            Ok((r.get("library_id")?, file(r)?))
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }

@@ -63,6 +63,14 @@ impl Tail {
         self.ape.is_some()
     }
 
+    /// Everything but the APE tag.
+    pub fn without_ape(&self) -> Self {
+        Self {
+            ape: None,
+            ..self.clone()
+        }
+    }
+
     pub fn has_id3v1(&self) -> bool {
         self.id3v1.is_some()
     }
@@ -83,6 +91,100 @@ impl Tail {
         let text: String = t[97..end].iter().map(|b| char::from(*b)).collect();
         let text = text.trim_end_matches(['\0', ' ']);
         (!text.is_empty()).then(|| text.to_owned())
+    }
+
+    /// Names and values in the APE tag.
+    pub fn ape_texts(&self) -> impl Iterator<Item = (String, Vec<String>)> + '_ {
+        let all = self
+            .ape
+            .iter()
+            .flat_map(|a| &a.items)
+            .filter(|i| i.is_text());
+        all.map(|i| {
+            let text = String::from_utf8_lossy(&i.value);
+            let values = text.split('\0').filter(|v| !v.is_empty());
+            let name = i.key.iter().map(|b| char::from(*b)).collect();
+            (name, values.map(str::to_owned).collect())
+        })
+    }
+
+    /// Sets a field of the APE tag, which is created if there is none.
+    pub fn set_ape(&mut self, field: Field, values: &[String]) {
+        let ape = self.ape.get_or_insert_with(Ape::new);
+        let keys = ape_keys(field);
+        let mut text = values.join("\0");
+        if let Some(second) = field.half() {
+            let has = |i: &&Item| {
+                keys.iter()
+                    .any(|k| i.key.eq_ignore_ascii_case(k.as_bytes()))
+            };
+            let old = ape.items.iter().find(has);
+            let old = old.map(|i| String::from_utf8_lossy(&i.value).into_owned());
+            let old = old.unwrap_or_default();
+            let (n, total) = old.split_once('/').unwrap_or((&old, ""));
+            let (n, total) = if second {
+                (n, text.as_str())
+            } else {
+                (text.as_str(), total)
+            };
+            text = match (n, total) {
+                (n, "") => n.to_owned(),
+                (n, t) => format!("{n}/{t}"),
+            };
+        }
+        let hit = |i: &Item| {
+            keys.iter()
+                .any(|k| i.key.eq_ignore_ascii_case(k.as_bytes()))
+        };
+        if text.is_empty() {
+            ape.items.retain(|i| !hit(i));
+        } else if ape.items.iter().any(hit) {
+            for i in ape.items.iter_mut().filter(|i| hit(i)) {
+                i.value.clone_from(&text.clone().into_bytes());
+            }
+        } else if let Some(key) = keys.first() {
+            ape.items.push(Item {
+                flags: [0; 4],
+                key: key.as_bytes().to_vec(),
+                value: text.into_bytes(),
+            });
+        }
+    }
+
+    /// Flags, name, a zero and the data of every picture.
+    pub fn pictures(&self) -> Vec<Vec<u8>> {
+        let all = self
+            .ape
+            .iter()
+            .flat_map(|a| &a.items)
+            .filter(|i| i.is_picture());
+        all.map(|i| [&i.flags[..], &i.key, &[0], &i.value].concat())
+            .collect()
+    }
+
+    /// `None`: that is no picture of an APE tag.
+    pub fn set_pictures(&mut self, pictures: &[Vec<u8>]) -> Option<()> {
+        let ape = self.ape.get_or_insert_with(Ape::new);
+        let place = ape.items.iter().position(Item::is_picture);
+        ape.items.retain(|i| !i.is_picture());
+        let mut new = Vec::new();
+        for p in pictures {
+            let (flags, rest) = p.split_first_chunk::<4>()?;
+            let end = rest.iter().position(|b| *b == 0)?;
+            new.push(Item {
+                flags: *flags,
+                key: rest[..end].to_vec(),
+                value: rest[end + 1..].to_vec(),
+            });
+        }
+        let place = place.unwrap_or(ape.items.len());
+        ape.items.splice(place..place, new);
+        Some(())
+    }
+
+    /// A tag without entries is none.
+    pub fn drop_empty(&mut self) {
+        self.ape = self.ape.take().filter(|a| !a.items.is_empty());
     }
 
     /// Changes a field where it has the old value; adds nothing. What differs from
@@ -141,7 +243,11 @@ impl Tail {
         t.size = 0;
         if let Some(a) = &mut t.ape {
             a.footer[12..20].fill(0);
-            a.items.retain(|i| !fields.keys().any(|f| is_key(i, *f)));
+            let own = |i: &Item, f: &Field| {
+                let mut keys = ape_keys(*f).iter();
+                keys.any(|k| i.key.eq_ignore_ascii_case(k.as_bytes()))
+            };
+            a.items.retain(|i| !fields.keys().any(|f| own(i, f)));
         }
         if let Some(tag) = &mut t.id3v1 {
             for range in fields.keys().filter_map(|f| id3v1_range(*f)) {
@@ -149,6 +255,43 @@ impl Tail {
             }
         }
         t
+    }
+}
+
+impl Item {
+    fn is_text(&self) -> bool {
+        self.flags[0] & 0x06 == 0
+    }
+
+    fn is_picture(&self) -> bool {
+        let start = self.key.get(..COVER.len());
+        start.is_some_and(|s| s.eq_ignore_ascii_case(COVER))
+    }
+}
+
+/// Names of pictures start like this.
+const COVER: &[u8] = b"Cover Art (";
+
+impl Ape {
+    fn new() -> Self {
+        let mut footer = [0; FOOTER];
+        footer[..8].copy_from_slice(b"APETAGEX");
+        footer[8..12].copy_from_slice(&2000u32.to_le_bytes());
+        footer[23] = 0x80; // there is a header
+        Self {
+            header: true,
+            footer,
+            items: Vec::new(),
+        }
+    }
+}
+
+/// Number and total share one entry.
+fn ape_keys(field: Field) -> &'static [&'static str] {
+    match field {
+        Field::TrackTotal => Field::TrackNumber.ape(),
+        Field::DiscTotal => Field::DiscNumber.ape(),
+        f => f.ape(),
     }
 }
 

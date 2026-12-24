@@ -1,12 +1,10 @@
 use crate::Track;
 use lofty::tag::ItemKey;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Mutex, PoisonError};
 
 /// The tag fields that can be changed.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Field {
     Artist,
     Title,
@@ -25,6 +23,111 @@ pub enum Field {
     Bpm,
     InitialKey,
     Comment,
+    /// Any other, by its name.
+    Other(Name),
+}
+
+/// Name of a field that is not on the list. Upper and lower case do not matter in files,
+/// so the first way of writing it counts while the program runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Name(&'static [&'static str; 1]);
+
+const PREFIX: &str = "other:";
+const LONGEST_NAME: usize = 60;
+
+/// Pictures, lyrics and data of programs, which nobody should type.
+const HIDDEN: [&str; 6] = [
+    "METADATA_BLOCK_PICTURE",
+    "COVERART",
+    "SERATO_",
+    "LYRICS",
+    "UNSYNCEDLYRICS",
+    "ITUN",
+];
+
+impl Name {
+    fn new(name: &str) -> Option<Self> {
+        static KNOWN: Mutex<Option<HashMap<String, Name>>> = Mutex::new(None);
+        let name = name.trim();
+        let low = name.to_ascii_lowercase();
+        // what FLAC and Ogg files allow
+        let good = |b: u8| (0x20..0x7e).contains(&b) && !b"=<>\"".contains(&b);
+        let hidden = |h: &&str| low.starts_with(&h.to_ascii_lowercase());
+        if name.is_empty()
+            || name.len() > LONGEST_NAME
+            || !name.bytes().all(good)
+            || HIDDEN.iter().any(hidden)
+        {
+            return None;
+        }
+        let mut known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+        let known = known.get_or_insert_with(HashMap::new);
+        let new = || Self(Box::leak(Box::new([&*name.to_owned().leak()])));
+        Some(*known.entry(low).or_insert_with(new))
+    }
+
+    fn common(self) -> Option<&'static Common> {
+        COMMON.iter().find(|c| c.0.eq_ignore_ascii_case(self.0[0]))
+    }
+}
+
+/// Name, frame in ID3v2, the first version with it, and name in M4A files.
+type Common = (
+    &'static str,
+    &'static [u8; 4],
+    u8,
+    &'static [&'static [u8; 4]],
+);
+
+/// Fields that have a place of their own at least in MP3 files.
+const COMMON: &[Common] = &[
+    ("ALBUMARTISTSORT", b"TSO2", 3, &[b"soaa"]),
+    ("ALBUMSORT", b"TSOA", 3, &[b"soal"]),
+    ("ARTISTSORT", b"TSOP", 3, &[b"soar"]),
+    ("COMPOSERSORT", b"TSOC", 3, &[b"soco"]),
+    ("CONDUCTOR", b"TPE3", 3, &[]),
+    ("COPYRIGHT", b"TCOP", 3, &[b"cprt"]),
+    ("DISCSUBTITLE", b"TSST", 4, &[]),
+    ("ENCODEDBY", b"TENC", 3, &[]),
+    ("ENCODERSETTINGS", b"TSSE", 3, &[]),
+    ("ISRC", b"TSRC", 3, &[]),
+    ("LANGUAGE", b"TLAN", 3, &[]),
+    ("LYRICIST", b"TEXT", 3, &[]),
+    ("MEDIA", b"TMED", 3, &[]),
+    ("MOOD", b"TMOO", 4, &[]),
+    ("ORIGINALARTIST", b"TOPE", 3, &[]),
+    ("SUBTITLE", b"TIT3", 3, &[]),
+    ("TITLESORT", b"TSOT", 3, &[b"sonm"]),
+];
+
+/// Names and frames of `COMMON`.
+pub(super) fn common() -> impl Iterator<Item = (&'static str, &'static [u8; 4])> {
+    COMMON.iter().map(|c| (c.0, c.1))
+}
+
+pub(super) fn common_mp4(id: [u8; 4]) -> Option<&'static str> {
+    let mut all = COMMON.iter();
+    all.find(|c| c.3.contains(&&id)).map(|c| c.0)
+}
+
+impl serde::Serialize for Field {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.id())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Field {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let id = std::borrow::Cow::<str>::deserialize(d)?;
+        let unknown = || {
+            let known: Vec<String> = Self::ALL.iter().map(|f| f.id()).collect();
+            let known = known.join(", ");
+            serde::de::Error::custom(format!(
+                "there is no field `{id}`, only {known} and `{PREFIX}NAME`"
+            ))
+        };
+        Self::by_id(&id).ok_or_else(unknown)
+    }
 }
 
 /// Values by field. No values mean: the field is empty.
@@ -51,6 +154,64 @@ impl Field {
         Self::Comment,
     ];
 
+    /// As in the configuration and the journal: "album_artist", "other:ENERGY".
+    pub fn id(self) -> String {
+        match self {
+            Self::InitialKey => "initial_key".to_owned(),
+            Self::Other(n) => format!("{PREFIX}{}", n.0[0]),
+            f => f.name().to_lowercase().replace(' ', "_"),
+        }
+    }
+
+    pub fn by_id(id: &str) -> Option<Self> {
+        match id.strip_prefix(PREFIX) {
+            Some(name) => Name::new(name).map(Self::Other),
+            None => Self::ALL.into_iter().find(|f| f.id() == id),
+        }
+    }
+
+    /// A field with this name in a file. `None`: it is on the list, or nothing to type.
+    pub fn other(name: &str) -> Option<Self> {
+        let known = |f: &Self| {
+            let same = |n: &str| n.eq_ignore_ascii_case(name.trim());
+            same(f.name()) || f.vorbis().iter().chain(f.ape()).any(|n| same(n))
+        };
+        match Self::ALL.iter().any(known) {
+            true => None,
+            false => Name::new(name).map(Self::Other),
+        }
+    }
+
+    /// What somebody typed: a field of the list by any of its names, or another one.
+    pub fn typed(name: &str) -> Option<Self> {
+        let has = |f: &Self| {
+            let mut names = f.vorbis().iter().chain(f.ape());
+            names.any(|n| n.eq_ignore_ascii_case(name.trim()))
+        };
+        Self::by_name(name)
+            .or_else(|| Self::ALL.into_iter().find(has))
+            .or_else(|| Self::other(name))
+    }
+
+    /// Names worth offering when somebody adds a field.
+    pub fn suggestions() -> impl Iterator<Item = &'static str> {
+        let more = ["CATALOGNUMBER", "BARCODE", "ENERGY", "RATING", "WEBSITE"];
+        COMMON.iter().map(|c| c.0).chain(more)
+    }
+
+    /// People, genres and own fields can have several values.
+    pub fn several(self) -> bool {
+        matches!(
+            self,
+            Self::Artist
+                | Self::AlbumArtist
+                | Self::Genre
+                | Self::Composer
+                | Self::Remixer
+                | Self::Other(_)
+        )
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Artist => "artist",
@@ -70,11 +231,15 @@ impl Field {
             Self::Bpm => "BPM",
             Self::InitialKey => "key",
             Self::Comment => "comment",
+            Self::Other(n) => n.0[0],
         }
     }
 
     /// As in patterns and forms: "album_artist", also "albumartist" and "track".
     pub fn by_name(name: &str) -> Option<Self> {
+        if name.starts_with(PREFIX) {
+            return Self::by_id(name);
+        }
         let plain = |s: &str| s.replace(['_', ' '], "").to_lowercase();
         let name = match plain(name).as_str() {
             "track" => "tracknumber".to_owned(),
@@ -152,6 +317,7 @@ impl Field {
             Self::Bpm => &[ItemKey::Bpm, ItemKey::IntegerBpm],
             Self::InitialKey => &[ItemKey::InitialKey],
             Self::Comment => &[ItemKey::Comment],
+            Self::Other(_) => &[],
         }
     }
 
@@ -174,6 +340,15 @@ impl Field {
             Self::Bpm => b"TBPM",
             Self::InitialKey => b"TKEY",
             Self::Comment => b"COMM",
+            Self::Other(n) => n.common().map_or(b"TXXX", |c| c.1),
+        }
+    }
+
+    /// The first version of ID3v2 with this frame.
+    pub(super) fn since(self) -> u8 {
+        match self {
+            Self::Other(n) => n.common().map_or(3, |c| c.2),
+            _ => 3,
         }
     }
 
@@ -207,6 +382,7 @@ impl Field {
             Self::Bpm => &["BPM"],
             Self::InitialKey => &["INITIALKEY", "KEY"],
             Self::Comment => &["COMMENT"],
+            Self::Other(n) => n.0,
         }
     }
 
@@ -230,6 +406,7 @@ impl Field {
             Self::Bpm => &[b"tmpo"],
             Self::InitialKey => &[],
             Self::Comment => &[b"\xa9cmt"],
+            Self::Other(n) => n.common().map_or(&[], |c| c.3),
         }
     }
 
@@ -239,6 +416,7 @@ impl Field {
             Self::Remixer => Some("REMIXER"),
             Self::Label => Some("LABEL"),
             Self::InitialKey => Some("initialkey"),
+            Self::Other(n) if n.common().is_none_or(|c| c.3.is_empty()) => Some(n.0[0]),
             _ => None,
         }
     }
@@ -262,6 +440,42 @@ impl Field {
             Self::Bpm => &["BPM"],
             Self::InitialKey => &["Key"],
             Self::Comment => &["Comment"],
+            Self::Other(n) => n.0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_fields() {
+        for f in Field::ALL {
+            assert_eq!(Field::by_id(&f.id()), Some(f));
+            assert_eq!(Field::by_name(f.name()), Some(f));
+            assert_eq!(Field::typed(f.vorbis()[0]), Some(f));
+            assert_eq!(Field::other(f.vorbis()[0]), None);
+        }
+        assert_eq!(Field::InitialKey.id(), "initial_key");
+        let energy = Field::other("Test Energy").unwrap();
+        assert_eq!(Field::typed(" test energy"), Some(energy));
+        assert_eq!(energy.id(), "other:Test Energy");
+        assert_eq!(Field::by_name("other:TEST ENERGY"), Some(energy));
+        for bad in [
+            "",
+            "a=b",
+            "Größe",
+            "metadata_block_picture",
+            "<x>",
+            &"x".repeat(61),
+        ] {
+            assert_eq!(Field::typed(bad), None, "{bad}");
+        }
+        let fields: Fields = [(energy, vec!["7".to_owned()])].into();
+        let text = serde_json::to_string(&fields).unwrap();
+        assert_eq!(text, r#"{"other:Test Energy":["7"]}"#);
+        assert_eq!(serde_json::from_str::<Fields>(&text).unwrap(), fields);
+        assert!(serde_json::from_str::<Fields>(r#"{"artst":[]}"#).is_err());
     }
 }

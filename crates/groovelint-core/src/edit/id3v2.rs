@@ -15,9 +15,9 @@ pub struct Frame {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Id3v2 {
     /// Version, revision and flags as found.
-    header: [u8; 3],
+    pub(super) header: [u8; 3],
     /// Old iTunes versions wrote plain instead of syncsafe sizes into v2.4 tags.
-    syncsafe: bool,
+    pub(super) syncsafe: bool,
     pub frames: Vec<Frame>,
     /// Size of the whole tag in the file, including header and padding.
     pub area: usize,
@@ -48,7 +48,63 @@ pub fn area(start: &[u8]) -> Result<Option<usize>, String> {
     Ok(Some(HEADER + size))
 }
 
+/// Undoes the zeros that keep old players from taking tag data for audio.
+pub fn synchronise(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    let mut after = false;
+    for b in data {
+        if !(after && *b == 0) {
+            out.push(*b);
+        }
+        after = *b == 0xff;
+    }
+    out
+}
+
+fn unsynchronise(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + 16);
+    for (i, b) in data.iter().enumerate() {
+        out.push(*b);
+        if *b == 0xff && data.get(i + 1).is_none_or(|n| *n >= 0xe0 || *n == 0) {
+            out.push(0);
+        }
+    }
+    out
+}
+
 impl Id3v2 {
+    pub fn version(&self) -> u8 {
+        self.header[0]
+    }
+
+    /// In v2.4, every frame says it for itself.
+    fn unsynchronised(&self) -> bool {
+        self.version() < 4 && self.header[2] & 0x80 != 0
+    }
+
+    pub(super) fn has(&self, id: [u8; 4]) -> bool {
+        self.frames.iter().any(|f| f.id == id)
+    }
+
+    pub(super) fn rename(&mut self, old: [u8; 4], new: [u8; 4]) {
+        for f in self.frames.iter_mut().filter(|f| f.id == old) {
+            f.id = new;
+        }
+    }
+
+    /// One frame instead of several, at the place of the first.
+    pub(super) fn replace_all(&mut self, old: &[[u8; 4]], new: [u8; 4], text: String) {
+        let place = self.frames.iter().position(|f| old.contains(&f.id));
+        self.frames.retain(|f| !old.contains(&f.id));
+        let frame = Frame {
+            id: new,
+            flags: [0, 0],
+            data: encode(&text, self.header[0], None),
+        };
+        let place = place.unwrap_or(self.frames.len()).min(self.frames.len());
+        self.frames.insert(place, frame);
+    }
+
     /// An empty v2.3 tag, the version every program can read.
     pub fn new() -> Self {
         Self {
@@ -61,8 +117,47 @@ impl Id3v2 {
 
     /// Text of the first frame `id`.
     pub fn text(&self, id: [u8; 4]) -> Option<String> {
-        let data = &self.frames.iter().find(|f| f.id == id)?.data;
-        let (encoding, text) = data.split_first()?;
+        self.frames.iter().find(|f| f.id == id)?.text()
+    }
+
+    /// Every named text (TXXX) with its values.
+    pub fn named(&self) -> impl Iterator<Item = (String, Vec<String>)> + '_ {
+        let all = self.frames.iter().filter(|f| f.id == NAMED);
+        all.filter_map(|f| f.named())
+    }
+
+    /// Replaces the texts with this name, at the place of the first.
+    pub fn set_named(&mut self, name: &str, values: &[String]) {
+        let place = self.frames.iter().position(|f| f.is_named(name));
+        let old = place.map(|i| self.frames[i].clone());
+        self.frames.retain(|f| !f.is_named(name));
+        if values.is_empty() {
+            return;
+        }
+        // its name and encoding stay as they are
+        let known = old.as_ref().and_then(Frame::named);
+        let name = known.map_or(name.to_owned(), |n| n.0);
+        let encoding = old.as_ref().and_then(|f| f.data.first().copied());
+        let both = format!("{name}\0{}", values.join("\0"));
+        // both parts need the same encoding
+        let encoding = encode(&both, self.header[0], encoding)[0];
+        let mut data = encode(&name, self.header[0], Some(encoding));
+        data.extend(if encoding == 1 { &[0, 0][..] } else { &[0] });
+        data.extend(&encode(&values.join("\0"), self.header[0], Some(encoding))[1..]);
+        let frame = Frame {
+            id: NAMED,
+            flags: [0, 0],
+            data,
+        };
+        self.frames
+            .insert(place.unwrap_or(self.frames.len()), frame);
+    }
+}
+
+impl Frame {
+    /// The text behind the encoding.
+    fn text(&self) -> Option<String> {
+        let (encoding, text) = self.data.split_first()?;
         let utf16 = |bytes: &[u8], read: fn([u8; 2]) -> u16| {
             let units = bytes.as_chunks().0.iter().map(|b| read(*b));
             String::from_utf16_lossy(&units.collect::<Vec<_>>())
@@ -79,6 +174,40 @@ impl Id3v2 {
         })
     }
 
+    /// Name and values of a TXXX frame.
+    fn named(&self) -> Option<(String, Vec<String>)> {
+        let text = self.text()?;
+        let (name, values) = text.split_once('\0')?;
+        // in UTF-16 the values have a mark of their own
+        let values = match self.data[0] {
+            1 => self.second(name.encode_utf16().count())?,
+            _ => values.to_owned(),
+        };
+        let values = values.split('\0').filter(|v| !v.is_empty());
+        Some((name.to_owned(), values.map(str::to_owned).collect()))
+    }
+
+    /// The part behind a name of so many units.
+    fn second(&self, units: usize) -> Option<String> {
+        let mut data = vec![1];
+        let rest = self.data.get(1 + 2 + units * 2 + 2..)?;
+        if !rest.starts_with(&[0xff, 0xfe]) && !rest.starts_with(&[0xfe, 0xff]) {
+            data.extend(&self.data[1..3]);
+        }
+        data.extend(rest);
+        let frame = Self {
+            data,
+            ..self.clone()
+        };
+        frame.text()
+    }
+
+    pub fn is_named(&self, name: &str) -> bool {
+        self.id == NAMED && self.named().is_some_and(|n| n.0.eq_ignore_ascii_case(name))
+    }
+}
+
+impl Id3v2 {
     /// Replaces the comments without a description. Those with one belong to other
     /// programs, such as the volume data of iTunes.
     pub fn set_comments(&mut self, values: &[String]) {
@@ -143,30 +272,41 @@ impl Id3v2 {
         let [version, _, flags] = header;
         // unsynchronisation of single frames (v2.4) does not matter, they are copied
         let refused = match version {
-            3 => flags & 0xc0,
+            2 => flags & 0x40,
+            3 => flags & 0x40,
             4 => flags & 0x50,
             v => return Err(format!("ID3v2.{v} tags cannot be changed yet")),
         };
         if refused != 0 {
             return Err(
-                "this kind of ID3v2 tag (extended or unsynchronised) cannot be changed yet"
-                    .to_owned(),
+                "this kind of ID3v2 tag (extended or compressed) cannot be changed yet".to_owned(),
             );
         }
-        let body = &tag[HEADER..];
+        let plain = version == 4 || flags & 0x80 == 0;
+        let body = match plain {
+            true => tag[HEADER..].to_vec(),
+            false => synchronise(&tag[HEADER..]),
+        };
         let sizes = if version == 4 {
             &[true, false][..]
         } else {
             &[false][..]
         };
         for &syncsafe in sizes {
-            if let Some(frames) = frames(body, syncsafe) {
-                return Ok(Self {
-                    header,
-                    syncsafe,
-                    frames,
-                    area: tag.len(),
-                });
+            let frames = match version {
+                2 => old_frames(&body),
+                _ => frames(&body, syncsafe),
+            };
+            let Some(frames) = frames else { continue };
+            let new = Self {
+                header,
+                syncsafe,
+                frames,
+                area: tag.len(),
+            };
+            // nothing may get lost when it is written again
+            if plain || new.to_bytes()? == tag {
+                return Ok(new);
             }
         }
         Err("damaged ID3v2 tag".to_owned())
@@ -220,16 +360,10 @@ impl Id3v2 {
         let too_large = || "the ID3v2 tag would become too large".to_owned();
         let mut body = Vec::with_capacity(self.area);
         for f in &self.frames {
-            body.extend(f.id);
-            body.extend(if self.syncsafe {
-                to_syncsafe(f.data.len()).ok_or_else(too_large)?
-            } else {
-                u32::try_from(f.data.len())
-                    .map_err(|_| too_large())?
-                    .to_be_bytes()
-            });
-            body.extend(f.flags);
-            body.extend(&f.data);
+            write_frame(&mut body, f, self.version(), self.syncsafe)?;
+        }
+        if self.unsynchronised() {
+            body = unsynchronise(&body);
         }
         let size = if HEADER + body.len() <= self.area {
             self.area - HEADER
@@ -268,6 +402,9 @@ impl Id3v2 {
     }
 }
 
+/// Text with a name.
+pub const NAMED: [u8; 4] = *b"TXXX";
+
 /// Frames for a point in time.
 pub const DATES: [[u8; 4]; 4] = [*b"TYER", *b"TDAT", *b"TIME", *b"TDRC"];
 
@@ -284,8 +421,53 @@ fn is_plain_comment(f: &Frame) -> bool {
         }
 }
 
+pub(super) fn write_frame(
+    out: &mut Vec<u8>,
+    f: &Frame,
+    version: u8,
+    syncsafe: bool,
+) -> Result<(), String> {
+    let too_large = || "the ID3v2 tag would become too large".to_owned();
+    let size = f.data.len();
+    let plain = u32::try_from(size).map_err(|_| too_large())?.to_be_bytes();
+    if version == 2 {
+        out.extend(&f.id[..3]);
+        out.extend(&plain[1..]);
+        out.extend(&f.data);
+        return (size < 1 << 24).then_some(()).ok_or_else(too_large);
+    }
+    out.extend(f.id);
+    out.extend(match syncsafe {
+        true => to_syncsafe(size).ok_or_else(too_large)?,
+        false => plain,
+    });
+    out.extend(f.flags);
+    out.extend(&f.data);
+    Ok(())
+}
+
+/// Frames of v2.2, whose names have three letters; here with a zero behind them.
+fn old_frames(mut body: &[u8]) -> Option<Vec<Frame>> {
+    let mut out = Vec::new();
+    while body.first().is_some_and(|b| *b != 0) {
+        let [a, b, c, x, y, z] = *body.first_chunk::<6>()?;
+        let good = |c: &u8| c.is_ascii_uppercase() || c.is_ascii_digit();
+        if ![a, b, c].iter().all(good) {
+            return None;
+        }
+        let size = u32::from_be_bytes([0, x, y, z]) as usize;
+        out.push(Frame {
+            id: [a, b, c, 0],
+            flags: [0, 0],
+            data: body.get(6..6 + size)?.to_vec(),
+        });
+        body = &body[6 + size..];
+    }
+    body.iter().all(|b| *b == 0).then_some(out)
+}
+
 /// `None` if the bytes do not consist of frames followed by zeros only.
-fn frames(mut body: &[u8], syncsafe: bool) -> Option<Vec<Frame>> {
+pub(super) fn frames(mut body: &[u8], syncsafe: bool) -> Option<Vec<Frame>> {
     let mut out = Vec::new();
     while body.first().is_some_and(|b| *b != 0) {
         let head = body.get(..HEADER)?;
@@ -444,9 +626,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn unsynchronised_tags() {
+        let mut tag = Id3v2::parse(&dj_tag(3, 0)).unwrap();
+        tag.header[2] = 0x80;
+        tag.frames[0].data = b"\0\xff".to_vec();
+        let bytes = tag.to_bytes().unwrap();
+        let again = Id3v2::parse(&bytes).unwrap();
+        assert_eq!(again.frames, tag.frames);
+        assert!(again.to_bytes().unwrap() == bytes);
+        // the audio must not begin within the tag
+        let sync = |b: &[u8]| b.windows(2).any(|w| w[0] == 0xff && w[1] >= 0xe0);
+        assert!(sync(&tag.frames[8].data) || sync(&tag.frames[5].data) || !sync(&bytes));
+        assert!(!sync(&bytes[HEADER..]));
+        // zeros missing where they should be
+        let mut bad = bytes.clone();
+        bad[5] = 0;
+        assert!(Id3v2::parse(&bad).is_err());
+    }
+
+    #[test]
     fn doubtful_tags_are_refused() {
         let good = dj_tag(3, 100);
-        for (at, value) in [(3, 2), (5, 0x80), (5, 0x40), (10, b'x'), (15, 0xff)] {
+        for (at, value) in [(3, 5), (3, 2), (5, 0x40), (10, b'x'), (15, 0xff)] {
             let mut bad = good.clone();
             bad[at] = value;
             assert!(Id3v2::parse(&bad).is_err(), "{at}");

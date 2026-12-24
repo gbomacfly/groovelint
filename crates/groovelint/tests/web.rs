@@ -1347,6 +1347,193 @@ fn id3v1_and_id3v2() {
 }
 
 #[test]
+fn own_fields_and_several_values() {
+    let s = Server::start(4000);
+    s.allow_changes();
+    let mut kinds = 0;
+    for (kind, (_, tracks)) in albums(&s) {
+        let Some(file) = tracks.first() else {
+            continue;
+        };
+        let full = s.music().join(file);
+        if !edit::supported(&full) || groovelint_core::read_track(&full).is_err() {
+            continue;
+        }
+        kinds += 1;
+        let id = format!("1:{}", file.to_str().unwrap());
+        let original = fs::read(&full).unwrap();
+        let energy = Field::typed("Energy").unwrap();
+        let copyright = Field::typed("COPYRIGHT").unwrap();
+        let fields = [
+            Field::Artist,
+            Field::Genre,
+            Field::Composer,
+            energy,
+            copyright,
+        ];
+        let read = || edit::read(&full, fields.into_iter()).unwrap();
+        let old = read();
+        let undo = |run: &serde_json::Value| {
+            s.post(&format!("/changes/{}", run["run"]), "action=undo");
+            s.wait_until_idle();
+        };
+
+        let first = change(
+            &s,
+            &[
+                ("file", &id),
+                ("action", "save"),
+                ("o.artist", "?"),
+                ("f.artist", "Ä; B ; Ж"),
+                ("new.name", "Energy"),
+                ("new.value", "7; high"),
+            ],
+        );
+        s.wait_until_idle();
+        let now = read();
+        assert_eq!(now[&Field::Artist], ["Ä", "B", "Ж"], "{kind}: {first}");
+        assert_eq!(now[&energy], ["7", "high"], "{kind}");
+        assert_eq!(now[&Field::Genre], old[&Field::Genre]);
+        let panel = s.post("/files/show", &encode(&[("file", &id)])).body;
+        assert!(panel.contains(r#"value="Ä; B; Ж""#), "{panel}");
+        assert!(
+            panel.contains(r#"name="f.other:Energy" value="7; high""#),
+            "{kind}"
+        );
+
+        // written in another way, it is the same field
+        let second = change(
+            &s,
+            &[
+                ("file", &id),
+                ("action", "save"),
+                ("o.other:ENERGY", "7; high"),
+                ("f.other:ENERGY", "8"),
+                ("new.name", "copyright"),
+                ("new.value", "Me"),
+            ],
+        );
+        s.wait_until_idle();
+        let others = edit::others(&full).unwrap();
+        assert_eq!(
+            (&others[&energy][..], &others[&copyright][..]),
+            (&["8".to_owned()][..], &["Me".to_owned()][..])
+        );
+        // groups know that the scan has only the first artist
+        let form = [
+            ("file", id.as_str()),
+            ("action", "replace"),
+            ("r.field", "artist"),
+            ("r.find", "B"),
+            ("r.with", "C"),
+        ];
+        let third = change(&s, &form);
+        s.post(&format!("/changes/{}", third["run"]), "action=apply");
+        s.wait_until_idle();
+        assert_eq!(read()[&Field::Artist], ["Ä", "C", "Ж"], "{kind}: {third}");
+        // the name of the field in a tool
+        let form = [
+            ("file", id.as_str()),
+            ("action", "copy"),
+            ("from", "other"),
+            ("from.other", "energy"),
+            ("to", "composer"),
+        ];
+        let fourth = change(&s, &form);
+        s.post(&format!("/changes/{}", fourth["run"]), "action=apply");
+        s.wait_until_idle();
+        assert_eq!(read()[&Field::Composer], ["8"], "{kind}: {fourth}");
+
+        for run in [&fourth, &third, &second, &first] {
+            undo(run);
+        }
+        assert_eq!(read(), old, "{kind}");
+        assert_eq!(edit::others(&full).unwrap().get(&energy), None);
+        if edit::is_mp3(&full) {
+            assert!(fs::read(&full).unwrap() == original);
+        }
+        let bad = [
+            ("file", id.as_str()),
+            ("action", "save"),
+            ("new.name", "a=b"),
+            ("new.value", "x"),
+        ];
+        assert!(change(&s, &bad)["error"].is_string());
+    }
+    assert!(kinds >= 4, "{kinds}");
+}
+
+#[test]
+fn versions_of_id3v2() {
+    let s = Server::start(300);
+    s.allow_changes();
+    let (file, original) = with_and_without_id3v1(&s);
+    let full = s.music().join(&file);
+    let id = format!("1:{}", file.to_str().unwrap());
+    let old = edit::id3v2_version(&full).unwrap();
+    let new = if old == 3 { 4 } else { 3 };
+    let convert = |to: u8| {
+        let to = to.to_string();
+        let form = [("file", id.as_str()), ("action", "id3v2"), ("version", &to)];
+        change(&s, &form)
+    };
+    let post = |run: &serde_json::Value, action: &str| {
+        let url = format!("/changes/{}", run["run"]);
+        s.post(&url, &format!("action={action}"));
+        s.wait_until_idle();
+        s.get(&url).body
+    };
+    let all = || edit::read(&full, Field::ALL.into_iter()).unwrap();
+    let before = all();
+
+    assert_eq!(convert(old)["error"], "Nothing has to be changed.");
+    assert!(convert(2)["error"].is_string());
+    let run = convert(new);
+    let page = s.get(&format!("/changes/{}", run["run"])).body;
+    assert!(page.contains(&format!("<del>ID3v2.{old}</del>")), "{page}");
+    assert!(post(&run, "apply").contains("1 files: 1 changed"));
+    assert_eq!(edit::id3v2_version(&full), Some(new));
+    assert_eq!(all(), before);
+
+    // another change on top has to be taken back first
+    let form = [
+        ("file", id.as_str()),
+        ("action", "save"),
+        ("o.title", "x"),
+        ("f.title", "Größe Ж"),
+    ];
+    let title = change(&s, &form);
+    s.wait_until_idle();
+    let page = post(&run, "undo");
+    assert!(page.contains("the tag has been changed since"), "{page}");
+    assert_eq!(edit::id3v2_version(&full), Some(new));
+    post(&title, "undo");
+    post(&run, "undo");
+    assert!(fs::read(&full).unwrap() == original);
+
+    // together with other steps, in one run
+    let config = s.dir.path().join("groovelint.toml");
+    let text = fs::read_to_string(&config).unwrap();
+    let group = format!(
+        "{text}\n[[action_group]]\nname = \"All\"\nsteps = [\n\
+         {{ do = \"set\", field = \"other:Energy\", values = [\"7\"] }},\n\
+         {{ do = \"case\", fields = [\"title\"], to = \"upper\" }},\n\
+         {{ do = \"id3v2\", version = {new} }},\n]\n"
+    );
+    fs::write(&config, group).unwrap();
+    let form = [("file", id.as_str()), ("action", "group"), ("group", "All")];
+    let run = change(&s, &form);
+    let page = post(&run, "apply");
+    assert!(page.contains("2 changed"), "{run} {page}");
+    assert_eq!(edit::id3v2_version(&full), Some(new));
+    let energy = Field::typed("energy").unwrap();
+    assert_eq!(edit::others(&full).unwrap()[&energy], ["7"]);
+    post(&run, "undo");
+    assert_eq!(all(), before);
+    assert!(fs::read(&full).unwrap() == original);
+}
+
+#[test]
 fn groups_and_fixes() {
     let s = Server::start(400);
     s.allow_changes();
@@ -2053,7 +2240,8 @@ fn covers_in_the_file_browser() {
     s.wait_until_idle();
     let get = |q: &[(&str, &str)]| s.get(&format!("/thumb?{}", encode(q)));
     let file = [("lib", "1"), ("path", "Pic & Co/CD 1/a.mp3")];
-    let own = get(&file).head.contains("image/jpeg");
+    let track = groovelint_core::read_track(&folder.join("a.mp3")).unwrap();
+    let own = track.embedded_pictures > 0;
     // the cover of the album lies above the folder of the disc
     let picture = image::RgbImage::from_pixel(700, 500, image::Rgb([200, 30, 30]));
     picture.save(music.join("Pic & Co/cover.jpg")).unwrap();

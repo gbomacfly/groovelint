@@ -2,7 +2,7 @@
 //! restored by a scan, so migrations must never drop these tables.
 
 use crate::db::{Db, Error, Result};
-use crate::edit::{self, Field, Fields, Items, Pictures, Raw};
+use crate::edit::{self, Field, Fields, Head, Items, Pictures, Raw};
 use crate::is_audio;
 use crate::sort::beside;
 use rusqlite::{params, OptionalExtension, Row, Transaction};
@@ -109,6 +109,12 @@ pub enum Values {
         tags: Fields,
         id3v1: Option<String>,
     },
+    /// The version of the ID3v2 tag. The tag itself is added when it is converted.
+    Version {
+        id3v2: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        head: Option<Box<Head>>,
+    },
     /// Where a file is, relative to the music folder. The first place is only for
     /// showing it: the real one, which need not be valid UTF-8, is the path of the plan.
     Place {
@@ -155,7 +161,10 @@ impl Values {
     pub fn tags(&self) -> Option<&Fields> {
         match self {
             Self::Tags(f) | Self::Items { tags: f, .. } | Self::Id3 { tags: f, .. } => Some(f),
-            Self::Embedded { .. } | Self::File { .. } | Self::Place { .. } => None,
+            Self::Embedded { .. }
+            | Self::File { .. }
+            | Self::Place { .. }
+            | Self::Version { .. } => None,
         }
     }
 
@@ -163,6 +172,13 @@ impl Values {
     pub fn read(&self, path: &Path) -> std::result::Result<(Self, Vec<Raw>), String> {
         Ok(match self {
             Self::Tags(f) => (Self::Tags(edit::read(path, f.keys().copied())?), Vec::new()),
+            Self::Version { head: Some(h), .. } if edit::has_head(path, h)? => {
+                (self.clone(), Vec::new())
+            }
+            Self::Version { .. } => {
+                let id3v2 = edit::id3v2_version(path).ok_or("the file has no ID3v2 tag")?;
+                (Self::Version { id3v2, head: None }, Vec::new())
+            }
             Self::Items { tags, .. } => {
                 let found = edit::read(path, tags.keys().copied())?;
                 let (items, _) = edit::items(path, tags)?.unwrap_or_default();
@@ -209,6 +225,12 @@ impl Values {
                 edit::write_pictures(path, change, &Pictures { raw, area: *area })
             }
             Self::Place { .. } => Err("moves are handled elsewhere".to_owned()),
+            Self::Version { head: Some(h), .. } => edit::write_head(path, change, h),
+            // here it says why
+            Self::Version { id3v2, head: None } => match edit::converted(path, *id3v2) {
+                Ok(_) => Err("the tag could not be converted".to_owned()),
+                Err(e) => Err(e),
+            },
             Self::File { file } => {
                 let data = file.as_ref().map(picture).transpose()?;
                 edit::write_file(path, change, data.as_deref())

@@ -5,18 +5,21 @@ use groovelint_core::edit::id3v1::Sync;
 use groovelint_core::edit::Field;
 
 pub fn id(f: Field) -> String {
-    let v = serde_json::to_value(f).unwrap_or_default();
-    v.as_str().unwrap_or_default().to_owned()
+    f.id()
 }
 
 /// `None`: "Main fields" is on offer and chosen.
 fn choice(name: &str, label: &str, chosen: Option<Field>) -> Html {
     html! {
-        label { (label) " "
-            select name=(name) {
-                @if chosen.is_none() { option value="" { "main fields" } }
-                @for f in Field::ALL { option value=(id(f)) selected[Some(f) == chosen] { (f.name()) } }
+        div .choice {
+            label { (label) " "
+                select name=(name) {
+                    @if chosen.is_none() { option value="" { "main fields" } }
+                    @for f in Field::ALL { option value=(id(f)) selected[Some(f) == chosen] { (f.name()) } }
+                    option value="other" { "another field …" }
+                }
             }
+            input type="text" name={ (name) ".other" } maxlength="60" placeholder="Name of the field" aria-label="Name of the field" spellcheck="false";
         }
     }
 }
@@ -114,6 +117,22 @@ pub fn all(several: bool) -> Vec<(&'static str, &'static str, Html)> {
             },
         ),
     ];
+    out.push((
+        "id3v2",
+        "ID3 version (MP3, WAV, AIFF …)",
+        html! {
+            label { "Convert to "
+                select name="version" {
+                    option value="3" { "ID3v2.3" }
+                    option value="4" { "ID3v2.4" }
+                }
+            }
+            p .hint {
+                "Every program reads v2.3; v2.4 is newer and stores accented letters in less space. "
+                "Covers, cue points and beat grids stay as they are."
+            }
+        },
+    ));
     if several {
         out.push((
             "number",

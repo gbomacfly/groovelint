@@ -87,6 +87,11 @@ fn process(
                     outcome.moved.extend(moved);
                     ok
                 }
+                Values::Version { .. } if direction == Direction::Apply => {
+                    let mut c = c.clone();
+                    with_heads(db, &mut c, &moves)?;
+                    one(db, library, &c, direction, &moves)?
+                }
                 _ => one(db, library, c, direction, &moves)?,
             },
             Err(message) => {
@@ -183,6 +188,30 @@ fn extend(db: &Db, c: &mut Change, sync: id3v1::Sync, moves: &Moves) -> Result<(
         items(&c.plan.before, tags, &path)
     };
     if let Some((before, after)) = extended {
+        db.set_plan(c.id, &before, &after)?;
+        (c.plan.before, c.plan.after) = (before, after);
+    }
+    Ok(())
+}
+
+/// The old and the new tag, so that undoing restores every byte. Another change of this
+/// run may have come before, so this waits until it is the turn of the file.
+fn with_heads(db: &Db, c: &mut Change, moves: &Moves) -> Result<()> {
+    let (Values::Version { id3v2: old, .. }, Values::Version { id3v2: new, .. }) =
+        (&c.plan.before, &c.plan.after)
+    else {
+        return Ok(());
+    };
+    let path = c.plan.library.join(moves.present(c));
+    if edit::id3v2_version(&path) != Some(*old) {
+        return Ok(());
+    }
+    if let Ok((a, b)) = edit::converted(&path, *new) {
+        let with = |id3v2: &u8, head| Values::Version {
+            id3v2: *id3v2,
+            head: Some(Box::new(head)),
+        };
+        let (before, after) = (with(old, a), with(new, b));
         db.set_plan(c.id, &before, &after)?;
         (c.plan.before, c.plan.after) = (before, after);
     }
@@ -349,6 +378,17 @@ fn one(
             return Ok(false);
         }
     };
+    let (current, pictures) = match &current {
+        // only the expected tag itself can tell whether the file still has it
+        Values::Version { .. } if !current.same(to) => match from.read(&path) {
+            Ok(c) => c,
+            Err(e) => {
+                refuse(db, c, direction, &e)?;
+                return Ok(false);
+            }
+        },
+        _ => (current, pictures),
+    };
     if !current.same(to) {
         // never overwrite what somebody has changed in the meantime
         if !current.same(from) {
@@ -357,6 +397,9 @@ fn one(
                     "the file has other values by now ({}), so nothing was changed",
                     describe(&current)
                 ),
+                Values::Version { .. } => {
+                    "the tag has been changed since, so nothing was changed".to_owned()
+                }
                 _ if !is_cover(&place) => {
                     "the file has other contents by now, so nothing was changed".to_owned()
                 }

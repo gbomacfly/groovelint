@@ -66,6 +66,10 @@ pub struct Panel {
     /// "library:path" and name.
     pub files: Vec<(String, String)>,
     pub values: Vec<(Field, Shown)>,
+    /// Fields that are not on the list.
+    pub others: Vec<(Field, Shown)>,
+    /// Whether fields can be added.
+    pub own: bool,
     pub details: Option<Details>,
     /// Path of the picture, and whether it is embedded.
     pub picture: Option<(String, bool)>,
@@ -74,6 +78,8 @@ pub struct Panel {
     pub locked: bool,
     pub problem: Option<String>,
     pub mp3: bool,
+    /// Whether a file has the tags of MP3 files.
+    pub id3v2: bool,
     pub groups: Vec<String>,
     /// The tool that reads file names.
     pub file_names: bool,
@@ -217,6 +223,7 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
     let mut panel = Panel {
         locked: files.iter().any(|(l, _)| !config.config.may_write(&l.path)),
         mp3: files.iter().any(|(_, f)| edit::is_mp3(&f.path)),
+        id3v2: files.iter().any(|(_, f)| edit::has_id3v2(&f.path)),
         groups: config
             .config
             .action_group
@@ -256,6 +263,27 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
         }
     }
     let all = all.unwrap_or_default();
+    panel.own = files.len() <= READ_ALL;
+    if panel.own {
+        let read =
+            |(l, f): &(Library, File)| edit::others(&l.path.join(&f.path)).unwrap_or_default();
+        let found: Vec<Fields> = files.iter().map(read).collect();
+        let names: BTreeSet<Field> = found.iter().flat_map(|f| f.keys().copied()).collect();
+        let shown = names.into_iter().map(|f| {
+            let first = found[0].get(&f);
+            let same = found.iter().all(|o| o.get(&f) == first);
+            let text = first.map(|v| v.join(BETWEEN)).unwrap_or_default();
+            (
+                f,
+                if same {
+                    Shown::Same(text)
+                } else {
+                    Shown::Different
+                },
+            )
+        });
+        panel.others = shown.collect();
+    }
     panel.values = all
         .iter()
         .map(|(f, v)| match different.contains(f) {
@@ -284,24 +312,14 @@ pub(super) async fn show(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     Ok(html(ui::files::panel(&panel)))
 }
 
-/// Values as typed: only the genre can be several.
+/// Values as typed, separated by semicolons where there can be several.
 pub(super) fn typed(field: Field, text: &str) -> Vec<String> {
-    let parts: Vec<&str> = match field {
-        Field::Genre => text.split(';').collect(),
-        _ => vec![text],
+    let parts: Vec<&str> = match field.several() && !text.contains('\n') {
+        true => text.split(';').collect(),
+        false => vec![text],
     };
     let parts = parts.into_iter().map(str::trim).filter(|v| !v.is_empty());
     parts.map(str::to_owned).collect()
-}
-
-fn name_of(field: Field) -> String {
-    let name = serde_json::to_value(field).ok();
-    name.and_then(|n| Some(n.as_str()?.to_owned()))
-        .unwrap_or_default()
-}
-
-fn field_named(name: &str) -> Option<Field> {
-    serde_json::from_value(name.into()).ok()
 }
 
 /// What the buttons of the form ask for, with a title.
@@ -324,8 +342,11 @@ fn wanted(
     }
     let mut steps = Vec::new();
     let mut names = Vec::new();
-    for f in Field::ALL {
-        let name = name_of(f);
+    let mut all: Vec<(Field, String)> = Field::ALL.iter().map(|f| (*f, f.id())).collect();
+    let own = form.iter().filter_map(|(n, _)| n.strip_prefix("o."));
+    let own = own.filter_map(|n| Some((Field::by_id(n)?, n.to_owned())));
+    all.extend(own.filter(|(f, _)| matches!(f, Field::Other(_))));
+    for (f, name) in all {
         // unlike `field`, an empty text counts
         let part = |kind: &str| {
             let name = format!("{kind}.{name}");
@@ -340,6 +361,19 @@ fn wanted(
             _ => continue,
         };
         steps.push(Step::Set { field: f, values });
+        names.push(f.name());
+    }
+    let new = field(form, "new.name").unwrap_or_default().trim();
+    let value = field(form, "new.value").unwrap_or_default().trim();
+    if !new.is_empty() || !value.is_empty() {
+        let f = Field::typed(new).ok_or("The new field needs a name in plain letters.")?;
+        if value.is_empty() {
+            return Err(format!("The new field {} needs a value.", f.name()));
+        }
+        steps.push(Step::Set {
+            field: f,
+            values: typed(f, value),
+        });
         names.push(f.name());
     }
     if steps.is_empty() {
@@ -470,7 +504,7 @@ pub struct SuggestQuery {
 
 /// Values of other files, the best first.
 pub(super) async fn suggest(State(app): State<Arc<App>>, Query(q): Query<SuggestQuery>) -> Reply {
-    let groups: &[Group] = match field_named(&q.field) {
+    let groups: &[Group] = match Field::by_id(&q.field) {
         Some(Field::Genre) => &[Group::Genre],
         Some(Field::Artist | Field::AlbumArtist | Field::Composer | Field::Remixer) => {
             &[Group::Artist, Group::AlbumArtist]
@@ -582,6 +616,7 @@ mod tests {
     fn only_genres_are_split() {
         assert_eq!(typed(Field::Genre, "House; Techno ;"), ["House", "Techno"]);
         assert_eq!(typed(Field::Title, " A; B "), ["A; B"]);
+        assert_eq!(typed(Field::Artist, "A; B"), ["A", "B"]);
         assert!(typed(Field::Title, "  ").is_empty());
     }
 }

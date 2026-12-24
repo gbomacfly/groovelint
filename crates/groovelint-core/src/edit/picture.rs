@@ -12,6 +12,7 @@ pub type Raw = Vec<u8>;
 const ID3: u8 = b'I';
 const FLAC: u8 = b'F';
 const MP4: u8 = b'M';
+const APE: u8 = b'A';
 const FRONT: u8 = 3;
 
 /// The picture data of a new front cover.
@@ -21,7 +22,15 @@ pub(super) fn front(format: Format, image: &[u8]) -> Result<Raw> {
         return Err("only JPEG and PNG can be embedded".to_owned());
     }
     Ok(match format {
-        Format::Mp3 => {
+        Format::Ape => {
+            // binary data, with the name of a file in front
+            let name = match mime {
+                "image/png" => &b"cover.png\0"[..],
+                _ => b"cover.jpg\0",
+            };
+            [&[APE, 2, 0, 0, 0], &b"Cover Art (Front)\0"[..], name, image].concat()
+        }
+        Format::Mp3 | Format::Aac | Format::Wav | Format::Aiff | Format::Dff | Format::Dsf => {
             // no flags, Latin-1, MIME type, front cover, no description
             let mut raw = vec![ID3, 0, 0, 0];
             raw.extend(mime.as_bytes());
@@ -57,6 +66,7 @@ fn kind(raw: &[u8]) -> Option<u8> {
     match raw.split_first()? {
         (&ID3, frame) => id3(frame).map(|(kind, _)| kind),
         (&FLAC, block) => block.get(3).copied(),
+        (&APE, item) => ape(item).map(|(front, _)| if front { FRONT } else { FRONT + 1 }),
         _ => None,
     }
 }
@@ -67,6 +77,7 @@ pub fn image(raw: &[u8]) -> Option<&[u8]> {
         (&ID3, frame) => id3(frame).map(|(_, image)| image),
         (&FLAC, block) => flac(block),
         (&MP4, data) => data.get(1..),
+        (&APE, item) => ape(item).map(|(_, image)| image),
         _ => None,
     }
 }
@@ -87,6 +98,27 @@ fn id3(frame: &[u8]) -> Option<(u8, &[u8])> {
         _ => &rest[rest.iter().position(|b| *b == 0)? + 1..],
     };
     Some((*kind, image))
+}
+
+/// Whether it is the front cover, and the image. In front: four bytes and two texts.
+fn ape(item: &[u8]) -> Option<(bool, &[u8])> {
+    let item = item.get(4..)?;
+    let end = item.iter().position(|b| *b == 0)?;
+    let data = &item[end + 1..];
+    let start = data.iter().position(|b| *b == 0)? + 1;
+    let front = item[..end].eq_ignore_ascii_case(b"Cover Art (Front)");
+    Some((front, &data[start..]))
+}
+
+pub(super) fn from_ape(item: &[u8]) -> Raw {
+    [&[APE], item].concat()
+}
+
+pub(super) fn to_ape(raw: &[u8]) -> Result<Vec<u8>> {
+    let item = raw
+        .strip_prefix(&[APE])
+        .ok_or("picture of another format")?;
+    Ok(item.to_vec())
 }
 
 fn flac(block: &[u8]) -> Option<&[u8]> {
@@ -160,7 +192,13 @@ mod tests {
 
     #[test]
     fn the_image_is_found_in_every_format() {
-        for f in [Format::Mp3, Format::Flac, Format::Mp4, Format::Opus] {
+        for f in [
+            Format::Mp3,
+            Format::Flac,
+            Format::Mp4,
+            Format::Opus,
+            Format::Ape,
+        ] {
             let raw = front(f, JPEG).unwrap();
             assert_eq!(image(&raw), Some(JPEG));
         }

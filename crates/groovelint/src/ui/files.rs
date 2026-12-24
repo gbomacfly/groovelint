@@ -330,6 +330,29 @@ fn narrow(f: Field) -> bool {
     )
 }
 
+fn input(f: Field, shown: &Shown, id: &str) -> Html {
+    let name = f.id();
+    let (text, different) = match shown {
+        Shown::Same(t) => (t.as_str(), false),
+        Shown::Different => ("", true),
+    };
+    let hint = different.then_some("different values");
+    html! {
+        div .field .narrow[narrow(f)] data-field=(name) {
+            label for=(id) { (f.name()) }
+            input type="hidden" name={ "o." (name) } value=(text);
+            @if f == Field::Comment || text.contains('\n') {
+                textarea id=(id) name={ "f." (name) } rows="2" placeholder=[hint] { (text) }
+            } @else {
+                input type="text" id=(id) name={ "f." (name) } value=(text) spellcheck="false" placeholder=[hint];
+            }
+            @if different {
+                label .check .clear { input type="checkbox" name={ "x." (name) } value="1"; span { "empty all" } }
+            }
+        }
+    }
+}
+
 pub fn panel(p: &Panel) -> Html {
     if p.files.is_empty() {
         return html! { p .empty { "Select files to see and edit their tags." } };
@@ -362,29 +385,24 @@ pub fn panel(p: &Panel) -> Html {
                 p .notice { "groovelint may not change files here yet. Allow it in the " a href="/settings" { "settings" } "." }
             }
             div .fields {
-                @for (f, shown) in &p.values {
-                    @let id = self::name(f);
-                    @let (text, different) = match shown {
-                        Shown::Same(t) => (t.as_str(), false),
-                        Shown::Different => ("", true),
-                    };
-                    div .field .narrow[narrow(*f)] data-field=(id) {
-                        label for={ "f-" (id) } { (f.name()) }
-                        input type="hidden" name={ "o." (id) } value=(text);
-                        @if *f == Field::Comment {
-                            textarea id={ "f-" (id) } name={ "f." (id) } rows="2" placeholder=[different.then_some("different values")] { (text) }
-                        } @else {
-                            input type="text" id={ "f-" (id) } name={ "f." (id) } value=(text) spellcheck="false"
-                                placeholder=[different.then_some("different values")];
-                        }
-                        @if different {
-                            label .check .clear { input type="checkbox" name={ "x." (id) } value="1"; span { "empty all" } }
+                @for (f, shown) in &p.values { (input(*f, shown, &format!("f-{}", f.id()))) }
+            }
+            @if p.values.iter().any(|(f, _)| *f == Field::Genre) { p .hint { "Several artists, genres and the like: separate them with a semicolon." } }
+            @if !p.values.iter().any(|(f, _)| *f == Field::Composer) { p .hint { "With this many files, only the main fields are shown." } }
+            @if p.own {
+                details .own open[!p.others.is_empty() && p.others.len() <= 6] {
+                    summary { "More fields" @if !p.others.is_empty() { ": " (p.others.len()) } }
+                    div .fields {
+                        @for (i, (f, shown)) in p.others.iter().enumerate() { (input(*f, shown, &format!("f-other-{i}"))) }
+                        div .field .new {
+                            label for="new-name" { "Add a field" }
+                            input #new-name type="text" name="new.name" list="more-names" placeholder="Name" maxlength="60" spellcheck="false" autocapitalize="off";
+                            input type="text" name="new.value" placeholder="Value" aria-label="Value of the new field" spellcheck="false";
+                            datalist #more-names { @for n in Field::suggestions() { option value=(n) {} } }
                         }
                     }
                 }
             }
-            @if p.values.iter().any(|(f, _)| *f == Field::Genre) { p .hint { "Several genres: separate them with a semicolon." } }
-            @if !p.values.iter().any(|(f, _)| *f == Field::Composer) { p .hint { "With this many files, only the main fields are shown." } }
             div .save {
                 button .primary name="action" value="save" disabled[p.locked] { "Save" }
                 button name="action" value="preview" disabled[p.locked] { "Preview" }
@@ -396,7 +414,7 @@ pub fn panel(p: &Panel) -> Html {
                     button name="action" value="group" disabled[p.locked] { "Preview" }
                 }
             }
-            @for (kind, title, inputs) in tools::all(!one).into_iter().filter(|(k, ..)| (*k != "id3v1" || p.mp3) && (*k != "names" || p.file_names)) {
+            @for (kind, title, inputs) in tools::all(!one).into_iter().filter(|(k, ..)| (*k != "id3v1" || p.mp3) && (*k != "id3v2" || p.id3v2) && (*k != "names" || p.file_names)) {
                 details {
                     summary { (title) }
                     (inputs)

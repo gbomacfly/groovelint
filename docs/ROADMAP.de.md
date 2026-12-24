@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 24.12.2026. v0.4.4: Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.3 (ID3v2.3 ↔ v2.4, freie Felder, WAV/AIFF), dann Playlists und Export (Rest von v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 24.12.2026. v0.4.5: Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes Playlists und Export (Rest von v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -96,7 +96,7 @@ Cargo-Workspace: heute `groovelint-core`, `groovelint` (CLI) und `testlib`. Weit
 ### M3: Bearbeiten (v0.3)
 Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 
-**Fertig:** Fundament und „Genres zusammenführen“ (v0.3.0), Tags aus dem Dateinamen, neue Tags für MP3s ohne Tag, Genre für Dateien ohne Genre, Begrenzung auf einen Ordner (v0.3.1), Cover (v0.3.5), Dateibrowser mit Ansichten, Vorschlägen, Nummerieren und Tag → Tag (v0.3.6), Suchen und Ersetzen, Schreibweise, Aktionsgruppen, Abgleich von ID3v1 und ID3v2, erste Ein-Klick-Korrekturen, Anleitung und Breitbild (v0.3.8/v0.3.9). MP3 läuft über einen eigenen Editor, der nur die gewünschten Felder austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. **Noch offen:** freie und mehrfach belegte Felder, Umwandeln zwischen ID3v2.3 und v2.4, Vorhören, WAV/AIFF. Ein-Klick-Korrekturen für alle Regeln, die sich sicher beantworten lassen, sind seit v0.4.1 da
+**Fertig:** Fundament und „Genres zusammenführen“ (v0.3.0), Tags aus dem Dateinamen, neue Tags für MP3s ohne Tag, Genre für Dateien ohne Genre, Begrenzung auf einen Ordner (v0.3.1), Cover (v0.3.5), Dateibrowser mit Ansichten, Vorschlägen, Nummerieren und Tag → Tag (v0.3.6), Suchen und Ersetzen, Schreibweise, Aktionsgruppen, Abgleich von ID3v1 und ID3v2, erste Ein-Klick-Korrekturen, Anleitung und Breitbild (v0.3.8/v0.3.9). MP3 läuft über einen eigenen Editor, der nur die gewünschten Felder austauscht; geprüft mit echten Dateien aus Traktor und Serato, Undo ist dort byte-identisch. Umwandeln zwischen ID3v2.3 und v2.4 samt v2.2, freie und mehrfach belegte Felder, WAV, AIFF, AAC, APE, Musepack, WavPack, DSF und DFF sowie MP3s nur mit APE-Tag (v0.4.5). **Noch offen:** Vorhören im Dateibrowser. Ein-Klick-Korrekturen für alle Regeln, die sich sicher beantworten lassen, sind seit v0.4.1 da
 
 **Fundament**
 - Schreiben ist aus, bis es pro Bibliothek eingeschaltet wird; der Musikordner muss dafür ohne `:ro` eingebunden sein

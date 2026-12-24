@@ -19,12 +19,21 @@ pub(super) fn step(form: &[(String, String)]) -> Answer<Step> {
     // spaces can matter in searches
     let raw = |name: &str| field(form, name).unwrap_or_default().to_owned();
     let on = |name: &str| field(form, name).is_some();
-    let one = |name: &str| Field::by_name(&raw(name)).ok_or("Choose a field.");
+    let one = |name: &str| match raw(name).as_str() {
+        "other" => {
+            let own = Field::typed(&raw(&format!("{name}.other")));
+            own.ok_or("Enter the name of the field in plain letters.")
+        }
+        id => Field::by_name(id).ok_or("Choose a field."),
+    };
     // empty: the main fields
-    let some = |name: &str| Field::by_name(&raw(name)).into_iter().collect::<Vec<_>>();
+    let some = |name: &str| match raw(name).as_str() {
+        "" => Ok(Vec::new()),
+        _ => one(name).map(|f| vec![f]),
+    };
     let step = match raw("action").as_str() {
         "replace" => Step::Replace {
-            fields: some("r.field"),
+            fields: some("r.field")?,
             find: raw("r.find"),
             with: raw("r.with"),
             regex: on("r.regex"),
@@ -32,7 +41,7 @@ pub(super) fn step(form: &[(String, String)]) -> Answer<Step> {
             whole_words: on("r.words"),
         },
         "case" => Step::Case {
-            fields: some("c.field"),
+            fields: some("c.field")?,
             to: match raw("c.to").as_str() {
                 "upper" => Case::Upper,
                 "lower" => Case::Lower,
@@ -41,7 +50,7 @@ pub(super) fn step(form: &[(String, String)]) -> Answer<Step> {
             },
         },
         "clean" => Step::Clean {
-            fields: some("k.field"),
+            fields: some("k.field")?,
         },
         "copy" => Step::Copy {
             from: one("from")?,
@@ -80,6 +89,9 @@ pub(super) fn step(form: &[(String, String)]) -> Answer<Step> {
                 "remove" => Sync::Remove,
                 _ => return Err("Choose a direction.".to_owned()),
             },
+        },
+        "id3v2" => Step::Id3v2 {
+            version: raw("version").parse().unwrap_or(0),
         },
         _ => return Err("Choose what to do.".to_owned()),
     };

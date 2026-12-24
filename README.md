@@ -92,8 +92,10 @@ Leave it off for folders whose tags another program manages, such as Lidarr.
   place in one step. If anything but the wanted field would change, the original stays.
 - In MP3 files, everything else stays the same byte for byte, including the data of
   Traktor and Serato.
-- Refused with a reason: files with hard links, MP3 with only an APE tag or with ID3v2.2,
-  and files that were changed in the meantime. WAV and AIFF are left out for now.
+- All formats can be changed: MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV, AIFF, AAC, APE, Musepack,
+  WavPack, DSF and DFF.
+- Refused with a reason: files with hard links, damaged files, and files that were changed in
+  the meantime. ID3v2.2 has to be converted first, which *ID3 version* does.
 
 It is still a young program: have a backup.
 

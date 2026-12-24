@@ -14,7 +14,7 @@
   {
     "title": "v0.3 Editing",
     "description": "Change tags safely, with preview and undo.",
-    "done": false,
+    "done": true,
     "issues": [
       {
         "title": "Merge genres",
@@ -63,7 +63,8 @@
       },
       {
         "title": "Custom fields and several values per field",
-        "body": "Not only a fixed list; several artists."
+        "body": "Not only a fixed list; several artists.",
+        "done": true
       },
       {
         "title": "One-click fixes",
@@ -72,7 +73,8 @@
       },
       {
         "title": "Write WAV, AIFF, AAC, APE, Musepack and WavPack",
-        "body": "Reading works already. Also DSF and DFF."
+        "body": "Reading works already. Also DSF and DFF.",
+        "done": true
       },
       {
         "title": "Features can be switched off, setup wizard",
@@ -101,7 +103,8 @@
       },
       {
         "title": "Convert between ID3v2.3 and ID3v2.4",
-        "body": "Per file or for many at once, with preview and undo."
+        "body": "Per file or for many at once, with preview and undo.",
+        "done": true
       },
       {
         "title": "Search fails if a file name is no valid UTF-8",

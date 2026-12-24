@@ -140,7 +140,17 @@ Below the tags there are tools for the selected files, all with a preview:
 | Build a field from others | for example `<artist> - <title>` as comment |
 | From the file name | automatically or with a pattern |
 | ID3v1 and ID3v2 | bring the two tags of an MP3 together |
+| ID3 version | convert to ID3v2.3 or ID3v2.4, [see below](#id3v1-and-id3v2) |
 | Number the tracks | in the order of the list, per folder, with total |
+
+Artist, album artist, composer, remixer, genre and your own fields can have several values: separate
+them with a semicolon. Many players and DJ programs only show the first artist, so write
+`A feat. B` or `A & B` as one if yours does.
+
+*More fields* lists everything else with a name, for example `ISRC` or `COPYRIGHT`. Change it there, empty
+it to remove it, or add a field of your own with a name and a value. In the tools, choose *another
+field …* and enter its name. Upper and lower case do not matter in names. With more than 40 files
+selected, only the main fields are shown.
 
 *Other data* shows what else is in the file, for example from Traktor, Serato or iTunes. groovelint
 does not change it.
@@ -247,7 +257,23 @@ Under *Settings → ID3v1 in MP3 files* you choose what happens with every chang
 | Remove ID3v1 | first fills gaps in ID3v2 |
 
 For files you do not change otherwise, use the tool in the file browser or an action group.
-groovelint keeps the version of ID3v2 (2.3 or 2.4) that the file has.
+
+groovelint keeps the version of ID3v2 that the file has. The tool *ID3 version* converts it, also in
+WAV, AIFF, AAC, DSF and DFF files:
+
+- **ID3v2.3** is understood by every program.
+- **ID3v2.4** is newer and stores accented letters in less space.
+- **ID3v2.2** is what very old versions of iTunes wrote. groovelint changes such files only after
+  converting them.
+
+Covers, cue points and beat grids stay as they are, and undoing restores every byte. ID3v2.3 knows no
+seconds in dates. Files are refused if something would get lost, for example a date without a day.
+Undo later changes to the same file first.
+
+### Other kinds of files
+
+WAV and AIFF files get an ID3v2 tag, which DJ programs read. Their own short texts, which some older
+programs read, follow where they said the same. APE, Musepack and WavPack files have APE tags.
 
 ## Preview and undo
 
@@ -286,7 +312,7 @@ works.
 files*, is still mounted with `:ro`, or the user in `docker-compose.yaml` may not write there.
 
 **A file is refused.** The reason is next to it. Usual ones: hard links, for example from a running
-torrent; an MP3 with ID3v2.2 or only an APE tag; a damaged tag. The file stays as it is.
+torrent; an MP3 with ID3v2.2, which has to be converted first; a damaged tag or file. The file stays as it is.
 
 **An album shows up as loose tracks.** The tracks in the folder have no album in common.
 

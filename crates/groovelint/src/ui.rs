@@ -1051,6 +1051,9 @@ fn difference(run: i64, c: &Change) -> Html {
         (Values::Embedded { pictures: old, .. }, Values::Embedded { pictures: new, .. }) => {
             pictures("embedded", old, new)
         }
+        (Values::Version { id3v2: old, .. }, Values::Version { id3v2: new, .. }) => {
+            html! { del { "ID3v2." (old) } " → ID3v2." (new) }
+        }
         (Values::Place { .. }, Values::Place { place }) if before != after => sort::place(place),
         (Values::File { .. }, Values::File { .. }) if !is_cover(&c.plan.path) => {
             html! { "New paths of the files in it" }

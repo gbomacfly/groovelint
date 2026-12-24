@@ -5,6 +5,7 @@ use crate::db::File;
 use crate::edit::{self, id3v1, Field, Fields};
 use crate::filename;
 use crate::journal::{Plan, Values};
+use crate::Track;
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,7 +23,7 @@ pub const MAIN: [Field; 5] = [
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
-    /// Several values are for genres; none empty the field.
+    /// None empty the field.
     Set {
         field: Field,
         #[serde(default)]
@@ -80,6 +81,10 @@ pub enum Step {
     },
     Id3v1 {
         sync: id3v1::Sync,
+    },
+    /// Converts ID3v2 to v2.3 or v2.4.
+    Id3v2 {
+        version: u8,
     },
 }
 
@@ -172,6 +177,7 @@ impl Step {
             Self::Names { pattern, .. } if pattern.is_empty() => "Tags from file names".to_owned(),
             Self::Names { pattern, .. } => format!("Tags from {pattern}"),
             Self::Id3v1 { sync } => sync.describe().to_owned(),
+            Self::Id3v2 { version } => format!("Convert to ID3v2.{version}"),
         }
     }
 
@@ -211,6 +217,9 @@ impl Step {
                     false => with.replace('$', "$$"),
                 };
                 Ready::Replace(list(fields), found, with)
+            }
+            Self::Id3v2 { version } if !matches!(version, 3 | 4) => {
+                return Err("Tags can be converted to ID3v2.3 or ID3v2.4.".to_owned())
             }
             Self::Copy { from, to, .. } if from == to => {
                 return Err("Choose two different fields.".to_owned())
@@ -470,7 +479,9 @@ fn entity(name: &str) -> Option<char> {
 
 /// Whether the scan knows all of these fields.
 fn known(file: &File, fields: &[Field]) -> bool {
-    file.track.is_ok() && fields.iter().all(|f| f.scanned())
+    let several = |f: &Field| matches!(f, Field::Artist | Field::AlbumArtist);
+    let one = |t: &Track| !(t.several && fields.iter().any(several));
+    file.track.as_ref().is_ok_and(one) && fields.iter().all(|f| f.scanned())
 }
 
 /// The present values, from the scan if it knows all of these fields.
@@ -502,9 +513,13 @@ pub fn plan(files: &[(&Path, &File)], steps: &[Step]) -> Result<Planned, String>
         fields.extend(id3v1::FIELDS);
     }
     let fields: Vec<Field> = fields.into_iter().collect();
-    let only_sync = ready
-        .iter()
-        .all(|r| matches!(r, Ready::Plain(Step::Id3v1 { .. })));
+    let version = steps.iter().rev().find_map(|s| match s {
+        Step::Id3v2 { version } => Some(*version),
+        _ => None,
+    });
+    let only = |test: fn(&Step) -> bool| steps.iter().all(test);
+    let only_sync = only(|s| matches!(s, Step::Id3v1 { .. } | Step::Id3v2 { .. }));
+    let only_version = only(|s| matches!(s, Step::Id3v2 { .. }));
 
     // the place of each file in its folder and in the whole list
     let mut folders: BTreeMap<(&Path, Option<&Path>), usize> = BTreeMap::new();
@@ -524,7 +539,21 @@ pub fn plan(files: &[(&Path, &File)], steps: &[Step]) -> Result<Planned, String>
             continue;
         }
         let mp3 = edit::is_mp3(&f.path);
-        if only_sync && !mp3 {
+        if only_sync && !edit::has_id3v2(&f.path) {
+            continue;
+        }
+        // first, because groovelint does not change anything else in v2.2
+        let found = version.and(edit::id3v2_version(&library.join(&f.path)));
+        if let (Some(old), Some(new)) = (found.filter(|v| Some(*v) != version), version) {
+            let value = |id3v2| Values::Version { id3v2, head: None };
+            plans.push(Plan {
+                library: library.to_path_buf(),
+                path: PathBuf::from(&f.path),
+                before: value(old),
+                after: value(new),
+            });
+        }
+        if only_version || (only_sync && !mp3) {
             continue;
         }
         let before = match current(library, f, &fields) {

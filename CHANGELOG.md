@@ -3,6 +3,32 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.5] - 2026-12-24
+
+This version changes the database: an older version can no longer open it. Make a backup before the
+update if you may want to go back. The first scan reads all files again.
+
+### Added
+- *ID3 version*: converts tags between ID3v2.3 and ID3v2.4, for single files, many at once, and in
+  action groups, with preview and undo. Also reads and converts ID3v2.2. Covers, cue points and beat
+  grids stay as they are. (#41)
+- *More fields* in the file browser: change, add and remove any field, such as `ENERGY`, `ISRC` or
+  `COPYRIGHT`. All tools and action groups can use them, there as `other:ENERGY`. (#10)
+- Several artists, album artists, composers and remixers per file, separated by a semicolon like
+  genres. Also several values in M4A files. (#10)
+- WAV, AIFF, AAC, APE, Musepack and WavPack files can be changed, covers included. The short texts of
+  WAV and AIFF files follow where they said the same. (#12)
+- DSF and DFF files are scanned and can be changed. (#12)
+- MP3 files with only an APE tag can be changed. The new ID3v2 tag takes over what it contains. (#12)
+
+### Changed
+- If a file has neither the usual tag nor ID3v2, an APE tag now counts before the shorter ID3v1. (#12)
+- Unsynchronised ID3v2 tags can be changed. (#41)
+
+### Fixed
+- Tools for artists refused files with several artists, because they only knew the first one. (#10)
+- Covers in APE tags were not found. (#12)
+
 ## [0.4.4] - 2026-12-24
 
 ### Added

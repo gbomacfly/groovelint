@@ -144,7 +144,17 @@ Unter den Tags stehen Werkzeuge für die gewählten Dateien, alle mit Vorschau:
 | Build a field from others | z. B. `<artist> - <title>` als Kommentar |
 | From the file name | automatisch oder mit Muster |
 | ID3v1 and ID3v2 | die beiden Tags einer MP3 abgleichen |
+| ID3 version | in ID3v2.3 oder ID3v2.4 umwandeln, [siehe unten](#id3v1-und-id3v2) |
 | Number the tracks | in der Reihenfolge der Liste, pro Ordner, mit Gesamtzahl |
+
+Künstler, Album-Künstler, Komponist, Remixer, Genre und eigene Felder können mehrere Werte haben:
+Trenne sie mit einem Semikolon. Viele Player und DJ-Programme zeigen nur den ersten Künstler. Ist das
+bei dir so, schreib `A feat. B` oder `A & B` als einen Wert.
+
+*More fields* listet alles andere mit einem Namen, z. B. `ISRC` oder `COPYRIGHT`. Dort kannst du es
+ändern, durch Leeren entfernen oder ein eigenes Feld mit Name und Wert anlegen. In den Werkzeugen wählst
+du *another field …* und gibst den Namen ein. Groß- und Kleinschreibung ist bei Namen egal. Sind mehr
+als 40 Dateien gewählt, erscheinen nur die Hauptfelder.
 
 *Other data* zeigt, was sonst noch in der Datei steckt, z. B. von Traktor, Serato oder iTunes.
 groovelint ändert das nicht.
@@ -252,7 +262,24 @@ Unter *Settings → ID3v1 in MP3 files* legst du fest, was bei jeder Änderung p
 | Remove ID3v1 | füllt vorher Lücken in ID3v2 |
 
 Für Dateien, die du sonst nicht änderst, nimm das Werkzeug im Dateibrowser oder eine Aktionsgruppe.
-groovelint behält die Version von ID3v2 (2.3 oder 2.4) bei, die die Datei hat.
+
+groovelint behält die Version von ID3v2 bei, die die Datei hat. Das Werkzeug *ID3 version* wandelt sie
+um, auch in WAV-, AIFF-, AAC-, DSF- und DFF-Dateien:
+
+- **ID3v2.3** versteht jedes Programm.
+- **ID3v2.4** ist neuer und speichert Umlaute und Akzente kürzer.
+- **ID3v2.2** stammt aus sehr alten iTunes-Versionen. Solche Dateien ändert groovelint erst nach dem
+  Umwandeln.
+
+Cover, Cue-Punkte und Beatgrids bleiben, wie sie sind, und Undo stellt jedes Byte wieder her. ID3v2.3
+kennt bei Datumsangaben keine Sekunden. Ginge etwas verloren, z. B. bei einem Datum ohne Tag, lehnt
+groovelint die Datei ab. Spätere Änderungen an derselben Datei musst du zuerst zurücknehmen.
+
+### Andere Dateitypen
+
+WAV- und AIFF-Dateien bekommen einen ID3v2-Tag, den DJ-Programme lesen. Ihre eigenen kurzen Texte, die
+manche ältere Programme lesen, ziehen mit, wo dort dasselbe stand. APE, Musepack und WavPack haben
+APE-Tags.
 
 ## Vorschau und Undo
 
@@ -292,7 +319,7 @@ Changing files* nicht angehakt, noch mit `:ro` eingebunden, oder der Benutzer au
 `docker-compose.yaml` darf dort nicht schreiben.
 
 **Eine Datei wird abgelehnt.** Der Grund steht dabei. Üblich sind Hardlinks, z. B. durch einen laufenden
-Torrent, eine MP3 mit ID3v2.2 oder nur mit APE-Tag, oder ein beschädigter Tag. Die Datei bleibt, wie sie
+Torrent, eine MP3 mit ID3v2.2, die erst umgewandelt werden muss, oder ein beschädigter Tag. Die Datei bleibt, wie sie
 ist.
 
 **Ein Album erscheint als lose Tracks.** Die Tracks im Ordner haben kein gemeinsames Album.

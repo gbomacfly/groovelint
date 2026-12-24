@@ -301,8 +301,9 @@ let box;
 let target;
 let picked = -1;
 const suggesting = ["genre", "artist", "album_artist", "album", "composer", "remixer"];
-// only the last of several genres is completed
-const part = (input) => (input.name === "f.genre" ? input.value.split(";").at(-1) : input.value).trim();
+// only the last of several values is completed
+const several = (input) => ["f.genre", "f.artist", "f.album_artist", "f.composer", "f.remixer"].includes(input.name);
+const part = (input) => (several(input) ? input.value.split(";").at(-1) : input.value).trim();
 function closeSuggestions() {
   if (box) box.hidden = true;
   target?.setAttribute("aria-expanded", "false");
@@ -333,7 +334,7 @@ async function suggest(input) {
   picked = -1;
 }
 function take(input, value) {
-  const parts = input.name === "f.genre" ? input.value.split(";").slice(0, -1).map((v) => v.trim()) : [];
+  const parts = several(input) ? input.value.split(";").slice(0, -1).map((v) => v.trim()) : [];
   input.value = [...parts, value].join("; ");
   closeSuggestions();
   input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -341,6 +342,10 @@ function take(input, value) {
 browser.addEventListener("input", (e) => {
   if (!e.target.closest("#tags")) return;
   if (/^[fx]\./.test(e.target.name)) changed(e.target);
+  if (e.target.name.startsWith("new.")) {
+    e.target.closest(".field").classList.toggle("changed", !!$("#tags [name='new.value']").value);
+    dirty = !!$("#tags .changed");
+  }
   if (e.target.name.startsWith("f.")) suggest(e.target).catch(closeSuggestions);
 });
 browser.addEventListener("change", (e) => /^[fx]\./.test(e.target.name ?? "") && changed(e.target));

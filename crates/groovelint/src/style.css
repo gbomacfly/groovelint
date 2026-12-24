@@ -226,6 +226,12 @@ main.browser { max-width: none; display: grid; grid-template-columns: 15rem minm
 .field > input[type=text], .field textarea { display: block; width: 100%; margin: 0; padding: .3rem .5rem; font-size: .92rem; background: var(--bg); }
 .field textarea { resize: vertical; }
 .field.changed > input[type=text], .field.changed textarea { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.field.new { display: grid; grid-template-columns: 2fr 3fr; gap: .3rem; }
+.field.new > label:first-child { grid-column: 1 / -1; }
+.own > .fields { margin-top: .4rem; }
+.own .field > label:first-child::first-letter { text-transform: none; }
+.choice > input { display: none; width: 100%; margin-top: .3rem; }
+.choice:has(option[value=other]:checked) > input { display: block; }
 .field .clear { font-size: .78rem; color: var(--muted); }
 .field .clear input { margin-top: .15rem; }
 .hint { margin: .5rem 0 0; color: var(--muted); }

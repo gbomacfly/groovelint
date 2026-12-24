@@ -5,8 +5,8 @@ use walkdir::{DirEntry, WalkDir};
 
 /// Extensions treated as audio, lower case.
 pub const AUDIO_EXTENSIONS: &[&str] = &[
-    "aac", "aif", "aiff", "ape", "flac", "m4a", "m4b", "mp3", "mpc", "oga", "ogg", "opus", "wav",
-    "wv",
+    "aac", "aif", "aiff", "ape", "dff", "dsf", "flac", "m4a", "m4b", "mp3", "mpc", "oga", "ogg",
+    "opus", "wav", "wv",
 ];
 const COVER_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 const COVER_NAMES: &[&str] = &["cover", "folder", "front", "album"];

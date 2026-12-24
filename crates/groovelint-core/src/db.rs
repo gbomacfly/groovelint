@@ -36,7 +36,7 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 // paths are blobs: file names on Unix need not be valid UTF-8
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS library (
@@ -55,6 +55,7 @@ CREATE TABLE file (
     embedded_pictures INTEGER NOT NULL,
     embedded_pixels INTEGER NOT NULL,
     duration_ms INTEGER NOT NULL,
+    several INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (library_id, path)
 ) WITHOUT ROWID;
 CREATE TABLE cover (
@@ -195,7 +196,7 @@ impl Column {
 pub(crate) const FILE_COLUMNS: &str =
     "path, error, title, artist, album, album_artist, genre, date, \
     track_number, track_total, disc_number, mb_release_id, embedded_pictures, embedded_pixels, \
-    duration_ms";
+    duration_ms, several";
 
 pub(crate) fn file(r: &Row<'_>) -> rusqlite::Result<File> {
     let error: Option<String> = r.get(1)?;
@@ -215,6 +216,7 @@ pub(crate) fn file(r: &Row<'_>) -> rusqlite::Result<File> {
             embedded_pictures: r.get(12)?,
             embedded_pixels: r.get(13)?,
             duration_ms: r.get(14)?,
+            several: r.get(15)?,
         }),
     };
     Ok(File {
@@ -289,7 +291,7 @@ impl Db {
             b.limit, b.offset
         ))?;
         let rows = q.query_map(rusqlite::params_from_iter(&values), |r| {
-            Ok((r.get(15)?, file(r)?))
+            Ok((r.get("library_id")?, file(r)?))
         })?;
         Ok((rows.collect::<rusqlite::Result<_>>()?, total as usize))
     }
@@ -387,12 +389,22 @@ impl Db {
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             3 => {
+                tx.execute_batch(
+                    "ALTER TABLE file ADD COLUMN several INTEGER NOT NULL DEFAULT 0;
+                     UPDATE file SET mtime_ns = 0, ctime_ns = 0;",
+                )?;
                 crate::journal::migrate_genres(&tx)?;
                 tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
-            // new in the journal: pictures (5), ID3v1 (6), entries of FLAC files (7), moves (8)
-            4..=7 => {
+            // new in the journal: pictures (5), ID3v1 (6), entries of FLAC files (7), moves (8),
+            // versions of ID3v2 (9)
+            4..=8 => {
+                // the next scan has to read every file again to know it
+                tx.execute_batch(
+                    "ALTER TABLE file ADD COLUMN several INTEGER NOT NULL DEFAULT 0;
+                     UPDATE file SET mtime_ns = 0, ctime_ns = 0;",
+                )?;
                 tx.execute_batch(crate::journal::SCHEMA)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
@@ -479,7 +491,7 @@ impl Db {
         {
             let mut q = tx.prepare_cached(
                 "INSERT OR REPLACE INTO file VALUES
-                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)",
+                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
             )?;
             let none = Track::default();
             for (entry, result) in batch {
@@ -507,6 +519,7 @@ impl Db {
                     t.embedded_pictures,
                     t.embedded_pixels,
                     t.duration_ms,
+                    t.several,
                 ])?;
             }
         }

@@ -7,20 +7,26 @@
 //!    the same, otherwise the new file is thrown away.
 //! 3. Files that cannot be handled safely are refused with a reason.
 
+mod chunks;
 mod comments;
 mod field;
+mod head;
 pub mod id3v1;
 mod id3v2;
 mod picture;
 mod place;
 mod tail;
+mod version;
 
 pub use comments::Items;
 pub use field::{Field, Fields};
+pub use head::Head;
 pub use picture::{image, with_front, Raw};
 pub use place::move_file;
 
+use crate::track::main_tag;
 use crate::{read_track, Track};
+use chunks::{Chunks, Part};
 use id3v2::Id3v2;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
@@ -29,7 +35,7 @@ use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst, Mp4File};
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OggPictureStorage, OpusFile, VorbisFile};
 use lofty::probe::Probe;
-use lofty::tag::{Accessor, ItemKey};
+use lofty::tag::{Accessor, ItemKey, Tag, TagType};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
@@ -47,14 +53,32 @@ fn context<T, E: std::fmt::Display>(what: &str, r: std::result::Result<T, E>) ->
 }
 
 /// The present values of these fields.
-pub fn read(path: &Path, fields: impl Iterator<Item = Field>) -> Result<Fields> {
+pub fn read(path: &Path, fields: impl Iterator<Item = Field> + Clone) -> Result<Fields> {
     let read = || -> Result<Fields> {
         let file = context("reading tags", Probe::open(path))?;
         let file = context("reading tags", file.guess_file_type())?;
         let file = context("reading tags", file.read())?;
         let mp4 = file.file_type() == FileType::Mp4;
-        let tag = file.primary_tag().or_else(|| file.first_tag());
+        let tag = main_tag(&file);
+        let mut own = fields
+            .clone()
+            .filter(|f| matches!(f, Field::Other(_)))
+            .peekable();
+        let own = match own.peek() {
+            Some(_) => others(path)?,
+            None => Fields::new(),
+        };
+        let texts: Vec<_> = match tag.map(Tag::tag_type) {
+            Some(TagType::Ape) => {
+                let mut file = context("reading the file", File::open(path))?;
+                read_tail(&mut file)?.ape_texts().collect()
+            }
+            _ => Vec::new(),
+        };
         let values = |f: Field| {
+            if matches!(f, Field::Other(_)) {
+                return own.get(&f).cloned().unwrap_or_default();
+            }
             let of = |key: &ItemKey| -> Vec<String> {
                 let items = tag.into_iter().flat_map(|t| t.get_items(*key));
                 // comments with a description belong to other programs
@@ -65,16 +89,112 @@ pub fn read(path: &Path, fields: impl Iterator<Item = Field>) -> Result<Fields> 
             };
             let mut all = f.keys().iter().map(of);
             let found = all.find(|v| !v.is_empty());
+            let ape = || {
+                let mut all = texts
+                    .iter()
+                    .filter(|(n, _)| f.ape().iter().any(|k| k.eq_ignore_ascii_case(n)));
+                all.next().map(|(_, v)| distinct(v.iter().cloned()))
+            };
+            // not every name in APE tags is known there
+            let found = found.or_else(ape);
             match (f, found) {
                 (Field::Bpm, None) if mp4 => mp4_bpm(path).into_iter().collect(),
                 (_, found) => found.unwrap_or_default(),
             }
         };
-        Ok(fields.map(|f| (f, values(f))).collect())
+        Ok(fields.clone().map(|f| (f, values(f))).collect())
     };
     let read = std::panic::AssertUnwindSafe(read);
     std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
 }
+
+/// All fields that are not on the list and have a text.
+pub fn others(path: &Path) -> Result<Fields> {
+    let read = || -> Result<Fields> {
+        let mut out = Fields::new();
+        let mut add = |name: &str, values: Vec<String>| {
+            let Some(field) = Field::other(name) else {
+                return;
+            };
+            let all: &mut Vec<String> = out.entry(field).or_default();
+            let new = values.into_iter().filter(|v| !v.is_empty());
+            *all = distinct(std::mem::take(all).into_iter().chain(new));
+        };
+        let mut file = context("reading the file", File::open(path))?;
+        let options = as_stored();
+        let what = "reading tags";
+        // while it is being written, the name does not tell
+        let kind = format(path).or_else(|| match Probe::open(path).ok()?.guess_file_type() {
+            Ok(p) => format_of(p.file_type()?),
+            Err(_) => None,
+        });
+        match kind {
+            Some(Format::Ape) => {
+                for (name, values) in read_tail(&mut file)?.ape_texts() {
+                    add(&name, values);
+                }
+            }
+            Some(kind) if kind.has_id3() => {
+                let Some(mut head) = head_in(&mut file, kind)? else {
+                    if matches!(kind, Format::Mp3 | Format::Aac) {
+                        for (name, values) in read_tail(&mut file)?.ape_texts() {
+                            add(&name, values);
+                        }
+                    }
+                    return Ok(out);
+                };
+                if head.version() == 2 {
+                    // only to look at it
+                    head = version::convert(&head, 3, &[]).unwrap_or(head);
+                }
+                for (name, frame) in field::common() {
+                    if let Some(text) = head.text(*frame) {
+                        add(name, text.split('\0').map(str::to_owned).collect());
+                    }
+                }
+                for (name, values) in head.named() {
+                    // the frame of its own counts
+                    let own = |(n, f): (&str, &[u8; 4])| {
+                        n.eq_ignore_ascii_case(&name) && head.text(*f).is_some()
+                    };
+                    if !field::common().any(own) {
+                        add(&name, values);
+                    }
+                }
+            }
+            Some(Format::Mp4) => {
+                let f = context(what, Mp4File::read_from(&mut file, options))?;
+                for atom in f.ilst().into_iter().flatten() {
+                    let name = match atom.ident() {
+                        AtomIdent::Freeform { mean, name } if mean == ITUNES => name.as_ref(),
+                        AtomIdent::Fourcc(id) => match field::common_mp4(*id) {
+                            Some(name) => name,
+                            None => continue,
+                        },
+                        AtomIdent::Freeform { .. } => continue,
+                    };
+                    let texts = atom.data().filter_map(|d| match d {
+                        AtomData::UTF8(t) | AtomData::UTF16(t) => Some(t.clone()),
+                        _ => None,
+                    });
+                    add(name, texts.collect());
+                }
+            }
+            Some(format) => {
+                for (name, value) in all_comments(&mut file, format)? {
+                    add(&name, vec![value]);
+                }
+            }
+            None => {}
+        }
+        out.retain(|_, v| !v.is_empty());
+        Ok(out)
+    };
+    std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
+}
+
+/// Who defines the free-form entries of M4A files that everybody uses.
+const ITUNES: &str = "com.apple.iTunes";
 
 /// The same value under two names, or twice, counts once.
 fn distinct(values: impl IntoIterator<Item = String>) -> Vec<String> {
@@ -122,14 +242,18 @@ pub fn details(path: &Path) -> Result<Details> {
             n => format!("{n} channels"),
         }));
         let known: Vec<ItemKey> = Field::ALL.iter().flat_map(|f| f.keys()).copied().collect();
+        let own: Vec<String> = self::others(path)?.into_values().flatten().collect();
         let mut others = Vec::new();
-        let tag = file.primary_tag().or_else(|| file.first_tag());
+        let tag = main_tag(&file);
         for item in tag.into_iter().flat_map(|t| t.items()) {
             let about = item.description();
             if known.contains(&item.key()) && (item.key() != ItemKey::Comment || about.is_empty()) {
                 continue;
             }
             if let Some(text) = item.value().text() {
+                if own.iter().any(|v| v == text) {
+                    continue; // on offer as a field
+                }
                 let name = match about {
                     "" => format!("{:?}", item.key()),
                     about => format!("{:?} ({about})", item.key()),
@@ -137,9 +261,10 @@ pub fn details(path: &Path) -> Result<Details> {
                 others.push((name, text.to_owned()));
             }
         }
-        if format(path) == Some(Format::Mp3) {
+        sound.extend(id3v2_version(path).map(|v| format!("ID3v2.{v}")));
+        if let Some(kind) = format(path).filter(|f| f.has_id3()) {
             let mut file = context("reading the file", File::open(path))?;
-            let head = read_mp3(&mut file)?.head;
+            let head = head_in(&mut file, kind)?;
             others.extend(head.iter().flat_map(|h| h.programs()));
         }
         Ok(Details {
@@ -163,13 +288,28 @@ fn mp4_bpm(path: &Path) -> Option<String> {
     (number > 0).then(|| number.to_string())
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Format {
     Mp3,
     Flac,
     Mp4,
     Opus,
     Vorbis,
+    /// These have the tags of an MP3 file.
+    Aac,
+    Wav,
+    Aiff,
+    Dff,
+    Dsf,
+    /// And everything with an APE tag at the end: Monkey's Audio, Musepack and WavPack.
+    Ape,
+}
+
+impl Format {
+    fn has_id3(self) -> bool {
+        use Format::{Aac, Aiff, Dff, Dsf, Mp3, Wav};
+        matches!(self, Mp3 | Aac | Wav | Aiff | Dff | Dsf)
+    }
 }
 
 fn format(path: &Path) -> Option<Format> {
@@ -180,6 +320,29 @@ fn format(path: &Path) -> Option<Format> {
         "m4a" | "m4b" => Format::Mp4,
         "opus" => Format::Opus,
         "ogg" | "oga" => Format::Vorbis,
+        "aac" => Format::Aac,
+        "wav" => Format::Wav,
+        "aif" | "aiff" => Format::Aiff,
+        "dff" => Format::Dff,
+        "dsf" => Format::Dsf,
+        "ape" | "mpc" | "wv" => Format::Ape,
+        _ => return None,
+    })
+}
+
+fn format_of(kind: FileType) -> Option<Format> {
+    Some(match kind {
+        FileType::Mpeg => Format::Mp3,
+        FileType::Flac => Format::Flac,
+        FileType::Mp4 => Format::Mp4,
+        FileType::Opus => Format::Opus,
+        FileType::Vorbis => Format::Vorbis,
+        FileType::Aac => Format::Aac,
+        FileType::Wav => Format::Wav,
+        FileType::Aiff => Format::Aiff,
+        FileType::Dff => Format::Dff,
+        FileType::Dsf => Format::Dsf,
+        FileType::Ape | FileType::Mpc | FileType::WavPack => Format::Ape,
         _ => return None,
     })
 }
@@ -231,6 +394,8 @@ struct Wanted<'a> {
     id3v1: Option<Option<&'a [u8]>>,
     /// The exact entries for these fields in FLAC and Ogg files.
     items: Option<&'a Items>,
+    /// The whole ID3v2 tag, which has to say the same as before.
+    head: Option<&'a Id3v2>,
 }
 
 /// Sets these fields and nothing else. `change` only serves to name the temporary
@@ -242,6 +407,7 @@ pub fn write(path: &Path, change: i64, fields: &Fields) -> Result<()> {
         pictures: None,
         id3v1: None,
         items: None,
+        head: None,
     };
     replace(path, change, |temp| build(path, temp, format, wanted))
 }
@@ -265,10 +431,15 @@ pub fn items(path: &Path, after: &Fields) -> Result<Option<(Items, Items)>> {
 }
 
 fn items_of(file: &mut File, format: Format, fields: &Fields) -> Result<Items> {
+    let mut all = all_comments(file, format)?;
+    all.retain(|(k, _)| fields.keys().any(|f| comments::touches(*f, k)));
+    Ok(all)
+}
+
+fn all_comments(file: &mut File, format: Format) -> Result<Items> {
     context("reading tags", file.rewind())?;
     let all = |c: &VorbisComments| -> Items {
-        let own = |k: &str| fields.keys().any(|f| comments::touches(*f, k));
-        let items = c.items().filter(|(k, _)| own(k));
+        let items = c.items();
         items.map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
     };
     Ok(match format {
@@ -284,7 +455,7 @@ fn items_of(file: &mut File, format: Format, fields: &Fields) -> Result<Items> {
             let f = context("reading tags", VorbisFile::read_from(file, as_stored()))?;
             all(f.vorbis_comments())
         }
-        Format::Mp3 | Format::Mp4 => Vec::new(),
+        _ => Vec::new(),
     })
 }
 
@@ -298,6 +469,7 @@ pub fn write_items(path: &Path, change: i64, fields: &Fields, items: &Items) -> 
         pictures: None,
         id3v1: None,
         items: Some(items),
+        head: None,
     };
     replace(path, change, |temp| build(path, temp, format, wanted))
 }
@@ -319,8 +491,84 @@ pub fn write_id3(path: &Path, change: i64, fields: &Fields, id3v1: Option<&[u8]>
         pictures: None,
         id3v1: Some(id3v1),
         items: None,
+        head: None,
     };
     replace(path, change, |temp| build(path, temp, Format::Mp3, wanted))
+}
+
+const OLD_VERSION: &str =
+    "ID3v2.2 tags have to be converted first, with “ID3 version” in the file browser";
+
+/// Whether files with this name have ID3v2 tags.
+pub fn has_id3v2(path: &Path) -> bool {
+    format(path).is_some_and(Format::has_id3)
+}
+
+/// The version of the ID3v2 tag of a file: 2, 3 or 4.
+pub fn id3v2_version(path: &Path) -> Option<u8> {
+    let kind = format(path).filter(|f| f.has_id3())?;
+    let mut file = File::open(path).ok()?;
+    if matches!(kind, Format::Mp3 | Format::Aac) {
+        let mut start = [0; id3v2::HEADER];
+        file.read_exact(&mut start).ok()?;
+        return start.starts_with(b"ID3").then_some(start[3]);
+    }
+    Some(head_in(&mut file, kind).ok()??.version())
+}
+
+fn head_of(path: &Path) -> Result<Id3v2> {
+    let mut file = context("reading the file", File::open(path))?;
+    let head = head_in(&mut file, format(path).ok_or(UNSUPPORTED)?)?;
+    head.ok_or_else(|| "the file has no ID3v2 tag".to_owned())
+}
+
+/// The present tag and what it becomes in this version.
+pub fn converted(path: &Path, version: u8) -> Result<(Head, Head)> {
+    let old = head_of(path)?;
+    let genres = read(path, [Field::Genre].into_iter())?;
+    let new = version::convert(&old, version, &genres[&Field::Genre])?;
+    // with its real size
+    let new = Id3v2::parse(&new.to_bytes()?)?;
+    Ok((Head::new(&old, &new), Head::new(&new, &old)))
+}
+
+pub fn has_head(path: &Path, head: &Head) -> Result<bool> {
+    Ok(head.is(&head_of(path)?))
+}
+
+/// Replaces the ID3v2 tag by one that says the same in another version.
+pub fn write_head(path: &Path, change: i64, head: &Head) -> Result<()> {
+    let new = head.restore(&head_of(path)?);
+    let new = new.ok_or("the file no longer has the pictures or other data of this tag")?;
+    let wanted = Wanted {
+        fields: &Fields::new(),
+        pictures: None,
+        id3v1: None,
+        items: None,
+        head: Some(&new),
+    };
+    let format = format(path).ok_or(UNSUPPORTED)?;
+    replace(path, change, |temp| build(path, temp, format, wanted))
+}
+
+/// Everything the tag parser finds, to compare two versions of a tag.
+fn all_values(path: &Path) -> Result<Vec<String>> {
+    let file = context("reading tags", Probe::open(path))?;
+    let file = context("reading tags", file.guess_file_type())?;
+    let file = context("reading tags", file.read())?;
+    let tag = main_tag(&file);
+    let items = tag.into_iter().flat_map(|t| t.items());
+    // dates have other frames in v2.4 and are compared as part of the track
+    let items = items.filter(|i| !matches!(i.key(), ItemKey::Year | ItemKey::RecordingDate));
+    let mut out: Vec<String> = items
+        .map(|i| format!("{:?} {} {:?}", i.key(), i.description(), i.value()))
+        .collect();
+    let pictures = tag.into_iter().flat_map(|t| t.pictures());
+    out.extend(pictures.map(|p| crate::journal::hash(p.data())));
+    out.sort();
+    // a year can be there twice, in the frames of both versions
+    out.dedup();
+    Ok(out)
 }
 
 pub fn is_mp3(path: &Path) -> bool {
@@ -341,6 +589,7 @@ pub fn write_pictures(path: &Path, change: i64, pictures: &Pictures) -> Result<(
         pictures: Some(pictures),
         id3v1: None,
         items: None,
+        head: None,
     };
     replace(path, change, |temp| build(path, temp, format, wanted))
 }
@@ -427,8 +676,16 @@ fn sync_folder(path: &Path) {
     }
 }
 
+/// ID3v2.3 stores neither seconds nor time zones.
+fn same_minute(is: &str, wanted: &str) -> bool {
+    let digits = |t: &str| t.bytes().filter(u8::is_ascii_digit).collect::<Vec<_>>();
+    let (is, wanted) = (digits(is), digits(wanted));
+    is.len() == 12 && wanted.starts_with(&is)
+}
+
 fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result<()> {
     let fields = wanted.fields;
+    let mut less_exact = None;
     let track = read_track(path)?;
     let mut old = context("reading the file", File::open(path))?;
     let mut new = context(
@@ -441,7 +698,12 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
             .open(temp),
     )?;
     match format {
-        Format::Mp3 => mp3(&mut old, &mut new, &track, wanted)?,
+        Format::Mp3 | Format::Aac => mp3(path, &mut old, &mut new, &track, wanted)?,
+        Format::Wav | Format::Aiff | Format::Dff => {
+            in_chunks(path, &mut old, &mut new, format, wanted)?;
+        }
+        Format::Dsf => dsf(path, &mut old, &mut new, wanted)?,
+        Format::Ape => ape(path, &mut old, &mut new, &track, wanted)?,
         _ => {
             context("copying the file", io::copy(&mut old, &mut new))?;
             let before = snapshot(&mut old, format, wanted)?;
@@ -460,7 +722,14 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
             }
         }
     }
-    if read(temp, fields.keys().copied())? != *fields {
+    let mut found = read(temp, fields.keys().copied())?;
+    let date = |f: &Fields| f.get(&Field::Date)?.first().cloned();
+    let dates = date(&found).zip(date(fields));
+    if let Some((found_date, _)) = dates.filter(|(is, wanted)| same_minute(is, wanted)) {
+        found.insert(Field::Date, fields[&Field::Date].clone());
+        less_exact = Some(found_date);
+    }
+    if found != *fields {
         return Err("the check failed: the new values are not read back correctly".to_owned());
     }
     // the same view as everywhere else in the program
@@ -475,8 +744,39 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
         expected.embedded_pictures = is.embedded_pictures;
         expected.embedded_pixels = is.embedded_pixels;
     }
+    if wanted.head.is_some() && all_values(temp)? != all_values(path)? {
+        return Err("the check failed: the converted tag would say something else".to_owned());
+    }
     for (field, values) in fields {
         field.set(&mut expected, values);
+    }
+    expected.several = is.several;
+    if less_exact.is_some() {
+        expected.date = less_exact;
+    }
+    // here it is calculated from the size of the file
+    if format == Format::Aac && (expected.duration_ms - is.duration_ms).abs() < 100 {
+        expected.duration_ms = is.duration_ms;
+    }
+    let mut is = is;
+    if wanted.head.is_some() {
+        // "(26)Ambient" counts as two genres of the same name
+        for t in [&mut is, &mut expected] {
+            let names = t
+                .genre
+                .iter()
+                .flat_map(|g| g.split('\0'))
+                .map(str::to_owned);
+            let names = distinct(names).join("\0");
+            t.genre = t.genre.is_some().then_some(names);
+        }
+        // a year in the frame of the other version, which only now counts
+        expected.date = expected.date.or_else(|| is.date.clone());
+        // and when that is taken back
+        let year = |h: &Id3v2| h.version() == 4 && !h.has(*b"TDRC") && h.has(*b"TYER");
+        if is.date.is_none() && wanted.head.is_some_and(year) {
+            expected.date = None;
+        }
     }
     if is != expected {
         return Err(MORE.to_owned());
@@ -522,11 +822,292 @@ fn read_at(file: &mut File, at: u64, length: usize) -> Result<Vec<u8>> {
     Ok(data)
 }
 
+/// `rest`: how much of the file can be old tags.
+fn tail_of(file: &mut File, size: u64, rest: u64) -> Result<Tail> {
+    // ID3v1 and the APE footer
+    let end = rest.min(160);
+    let end = read_at(file, size - end, end as usize)?;
+    let needed = Tail::needed(&end) as u64;
+    if needed > rest {
+        return Err("damaged APE tag".to_owned());
+    }
+    // the header of the APE tag is not part of its size
+    let length = (needed + 32).min(rest);
+    Tail::parse(&read_at(file, size - length, length as usize)?)
+}
+
 struct Mp3 {
     head: Option<Id3v2>,
     tail: Tail,
     /// Position and length of everything in between.
     audio: (u64, u64),
+}
+
+/// The ID3v2 tag, wherever this format has it.
+fn head_in(file: &mut File, format: Format) -> Result<Option<Id3v2>> {
+    match format {
+        Format::Mp3 | Format::Aac => Ok(read_mp3(file)?.head),
+        Format::Dsf => Ok(read_dsf(file)?.0),
+        _ => {
+            let all = Chunks::read(file, format)?;
+            let Some(i) = all.id3()? else {
+                return Ok(None);
+            };
+            whole_tag(&all.data(file, &all.list[i])?)
+        }
+    }
+}
+
+/// A tag that has to fill all of these bytes.
+fn whole_tag(data: &[u8]) -> Result<Option<Id3v2>> {
+    if data.is_empty() {
+        return Ok(None);
+    }
+    let area = id3v2::area(data)?.filter(|a| *a <= data.len());
+    let area = area.ok_or("damaged ID3v2 tag")?;
+    if data[area..].iter().any(|b| *b != 0) {
+        return Err("there is something behind the ID3v2 tag".to_owned());
+    }
+    let mut head = Id3v2::parse(&data[..area])?;
+    // unused space, which undoing restores as well
+    head.area = data.len();
+    Ok(Some(head))
+}
+
+/// The tag of a DSF file, and where it starts or would start.
+fn read_dsf(file: &mut File) -> Result<(Option<Id3v2>, u64)> {
+    let size = context("reading the file", file.metadata())?.len();
+    let start = read_at(file, 0, 28.min(size) as usize)?;
+    let number = |at: usize| {
+        let b = start.get(at..at + 8).and_then(|b| b.try_into().ok());
+        b.map(u64::from_le_bytes)
+    };
+    match (start.starts_with(b"DSD "), number(12), number(20)) {
+        (true, Some(all), Some(0)) if all == size => Ok((None, size)),
+        (true, Some(all), Some(at)) if all == size && (28..size).contains(&at) => {
+            let length = usize::try_from(size - at).map_err(|e| e.to_string())?;
+            Ok((whole_tag(&read_at(file, at, length)?)?, at))
+        }
+        _ => Err("the parts of the file do not fit together".to_owned()),
+    }
+}
+
+/// The pictures of an APE tag, the way an ID3v2 tag has them.
+fn pictures_of_ape(file: &mut File) -> Result<Vec<Raw>> {
+    let mut out = Vec::new();
+    for p in read_tail(file)?.pictures() {
+        let raw = picture::from_ape(&p);
+        let image = picture::image(&raw).ok_or("a damaged picture in the APE tag")?;
+        out.push(picture::front(Format::Mp3, image)?);
+    }
+    Ok(out)
+}
+
+/// The images in an APE tag; the tag parser leaves them out.
+pub(crate) fn ape_images(path: &Path) -> Vec<Vec<u8>> {
+    let read = || -> Result<Vec<Vec<u8>>> {
+        let mut file = context("reading the file", File::open(path))?;
+        let raw = read_tail(&mut file)?.pictures();
+        let raw = raw.iter().map(|p| picture::from_ape(p));
+        Ok(raw
+            .filter_map(|r| picture::image(&r).map(<[u8]>::to_vec))
+            .collect())
+    };
+    read().unwrap_or_default()
+}
+
+/// What is known about a file from other tags, for a new ID3v2 tag that hides them.
+fn collected(path: &Path) -> Result<Id3v2> {
+    let mut head = Id3v2::new();
+    for (field, values) in read(path, Field::ALL.into_iter())?
+        .into_iter()
+        .chain(others(path)?)
+    {
+        if !values.is_empty() {
+            set_id3(&mut head, field, &values);
+        }
+    }
+    let mut file = context("reading the file", File::open(path))?;
+    if matches!(format(path), Some(Format::Mp3 | Format::Aac)) {
+        let raw = pictures_of_ape(&mut file)?;
+        let frames = raw.iter().map(|r| picture::to_id3(r));
+        head.set_frames(PICTURE, frames.collect::<Result<_>>()?);
+    }
+    Ok(head)
+}
+
+/// The tag with all changes. `first` is used if there is none yet.
+fn new_head(
+    old: Option<&Id3v2>,
+    wanted: Wanted<'_>,
+    first: impl FnOnce() -> Result<Id3v2>,
+) -> Result<Id3v2> {
+    let touched = !wanted.fields.is_empty() || wanted.pictures.is_some();
+    let mut head = match (old, wanted.head) {
+        (Some(_), Some(new)) => new.clone(),
+        (Some(h), _) if h.version() == 2 && touched => return Err(OLD_VERSION.to_owned()),
+        (Some(h), _) => h.clone(),
+        (None, _) => first()?,
+    };
+    for (field, values) in wanted.fields {
+        set_id3(&mut head, *field, values);
+    }
+    if let Some(p) = wanted.pictures {
+        let frames = p.raw.iter().map(|r| picture::to_id3(r));
+        head.set_frames(PICTURE, frames.collect::<Result<_>>()?);
+        head.fit(p.area);
+    }
+    Ok(head)
+}
+
+/// Whether nothing else in the tag has changed.
+fn same_head(old: Option<&Id3v2>, new: Option<&Id3v2>, wanted: Wanted<'_>) -> bool {
+    let fields = wanted.fields;
+    let mut ids: Vec<_> = fields.keys().map(|f| f.id3v2()).collect();
+    ids.retain(|id| *id != id3v2::NAMED);
+    if fields.contains_key(&Field::Date) {
+        ids.extend(id3v2::DATES);
+    }
+    if wanted.pictures.is_some() {
+        ids.push(PICTURE);
+    }
+    let frames = |h: Option<&Id3v2>| -> Vec<id3v2::Frame> {
+        let h = h.into_iter().flat_map(|h| h.without(&ids));
+        let own = |f: &&id3v2::Frame| fields.keys().any(|k| f.is_named(k.name()));
+        h.filter(|f| !own(f)).cloned().collect()
+    };
+    match wanted.head {
+        Some(h) => new.is_some_and(|c| c.frames == h.frames),
+        None => old.is_none() || frames(new) == frames(old),
+    }
+}
+
+fn in_chunks(
+    path: &Path,
+    old: &mut File,
+    new: &mut File,
+    format: Format,
+    wanted: Wanted<'_>,
+) -> Result<()> {
+    let all = Chunks::read(old, format)?;
+    let place = all.id3()?;
+    let old_head = match place {
+        Some(i) => whole_tag(&all.data(old, &all.list[i])?)?,
+        None => None,
+    };
+    let head = new_head(old_head.as_ref(), wanted, || collected(path))?;
+    let tag = head.to_bytes()?;
+    let before = read(path, wanted.fields.keys().copied())?;
+    let mut parts = Vec::new();
+    for (i, chunk) in all.list.iter().enumerate() {
+        if place == Some(i) {
+            if !tag.is_empty() {
+                parts.push(Part::New(chunk.id, tag.clone()));
+            }
+            continue;
+        }
+        parts.push(match all.texts(old, chunk, &before, wanted.fields)? {
+            Some(data) => Part::New(chunk.id, data),
+            None => Part::Same(chunk.clone()),
+        });
+    }
+    if place.is_none() && !tag.is_empty() {
+        parts.push(Part::New(all.new_id(), tag));
+    }
+    all.write(old, new, &parts)?;
+
+    let check = Chunks::read(new, format)?;
+    let head = head_in(new, format)?;
+    let same = check.sound() == all.sound();
+    match same && same_head(old_head.as_ref(), head.as_ref(), wanted) {
+        true => Ok(()),
+        false => Err(MORE.to_owned()),
+    }
+}
+
+fn dsf(path: &Path, old: &mut File, new: &mut File, wanted: Wanted<'_>) -> Result<()> {
+    let (old_head, at) = read_dsf(old)?;
+    let head = new_head(old_head.as_ref(), wanted, || collected(path))?;
+    let tag = head.to_bytes()?;
+    chunks::copy(old, new, 0, at)?;
+    context("writing", new.write_all(&tag))?;
+    context("writing", new.seek(SeekFrom::Start(12)))?;
+    let size = at + tag.len() as u64;
+    let place = if tag.is_empty() { 0 } else { at };
+    let numbers = [size.to_le_bytes(), place.to_le_bytes()].concat();
+    context("writing", new.write_all(&numbers))?;
+    let (head, end) = read_dsf(new)?;
+    match end == at && same_head(old_head.as_ref(), head.as_ref(), wanted) {
+        true => Ok(()),
+        false => Err(MORE.to_owned()),
+    }
+}
+
+/// The old tags at the end of a file.
+fn read_tail(file: &mut File) -> Result<Tail> {
+    let size = context("reading the file", file.metadata())?.len();
+    tail_of(file, size, size)
+}
+
+fn ape(
+    path: &Path,
+    old: &mut File,
+    new: &mut File,
+    track: &Track,
+    wanted: Wanted<'_>,
+) -> Result<()> {
+    let size = context("reading the file", old.metadata())?.len();
+    let old_tail = read_tail(old)?;
+    let mut tail = old_tail.clone();
+    if !tail.has_ape() {
+        // a new tag hides the others, so it has to take over what they contain
+        let found = read(path, Field::ALL.into_iter())?;
+        for (field, values) in found.iter().filter(|(_, v)| !v.is_empty()) {
+            tail.set_ape(*field, values);
+        }
+    }
+    for (field, values) in wanted.fields {
+        // first ID3v1, which only follows if it says the same
+        let mut last = tail.without_ape();
+        let before = field
+            .of(track)
+            .map(|v| v.split('\0').map(str::to_owned).collect());
+        last.set(*field, &before.unwrap_or_else(Vec::new), values);
+        tail.set_id3v1(last.id3v1());
+        tail.set_ape(*field, values);
+    }
+    if let Some(p) = wanted.pictures {
+        let raw: Vec<_> = p
+            .raw
+            .iter()
+            .map(|r| picture::to_ape(r))
+            .collect::<Result<_>>()?;
+        tail.set_pictures(&raw).ok_or("a damaged picture")?;
+    }
+    tail.drop_empty();
+    let audio = size
+        .checked_sub(old_tail.size as u64)
+        .ok_or("damaged APE tag")?;
+    chunks::copy(old, new, 0, audio)?;
+    context("writing", new.write_all(&tail.to_bytes()))?;
+
+    let check = read_tail(new)?;
+    let rest = |t: &Tail| {
+        let mut t = t.without(wanted.fields);
+        if wanted.pictures.is_some() && t.has_ape() {
+            t.set_pictures(&[]);
+        }
+        t.drop_empty();
+        match old_tail.has_ape() {
+            true => t,
+            false => t.without_ape(),
+        }
+    };
+    let end = context("reading the file", new.metadata())?.len();
+    match rest(&check) == rest(&old_tail) && end == audio + check.size as u64 {
+        true => Ok(()),
+        false => Err(MORE.to_owned()),
+    }
 }
 
 fn read_mp3(file: &mut File) -> Result<Mp3> {
@@ -539,16 +1120,7 @@ fn read_mp3(file: &mut File) -> Result<Mp3> {
     };
     let begin = head.as_ref().map_or(0, |h| h.area) as u64;
     let rest = size - begin;
-    // ID3v1 and the APE footer
-    let end = rest.min(160);
-    let end = read_at(file, size - end, end as usize)?;
-    let needed = Tail::needed(&end) as u64;
-    if needed > rest {
-        return Err("damaged APE tag".to_owned());
-    }
-    // the header of the APE tag is not part of its size
-    let length = (needed + 32).min(rest);
-    let tail = Tail::parse(&read_at(file, size - length, length as usize)?)?;
+    let tail = tail_of(file, size, rest)?;
     let audio = rest
         .checked_sub(tail.size as u64)
         .ok_or("damaged APE tag")?;
@@ -559,82 +1131,61 @@ fn read_mp3(file: &mut File) -> Result<Mp3> {
     })
 }
 
-fn mp3(old: &mut File, new: &mut File, track: &Track, wanted: Wanted<'_>) -> Result<()> {
+fn mp3(
+    path: &Path,
+    old: &mut File,
+    new: &mut File,
+    track: &Track,
+    wanted: Wanted<'_>,
+) -> Result<()> {
     let fields = wanted.fields;
     let Mp3 {
         head: old_head,
-        tail: old_tail,
+        tail: mut old_tail,
         audio,
     } = read_mp3(old)?;
-    let mut ids: Vec<_> = fields.keys().map(|f| f.id3v2()).collect();
-    if fields.contains_key(&Field::Date) {
-        ids.extend(id3v2::DATES);
-    }
-    let mut head = match &old_head {
-        Some(h) => h.clone(),
-        // a new tag hides the old ones, so it has to take over what they contain
-        None if old_tail.has_ape() => {
-            return Err("the file only has an APE tag, which cannot be changed yet".to_owned())
-        }
-        None => from_id3v1(track, &old_tail),
-    };
+    // a new tag hides the old ones, so it has to take over what they contain
+    let head = new_head(old_head.as_ref(), wanted, || match old_tail.has_ape() {
+        true => collected(path),
+        false => Ok(from_id3v1(track, &old_tail)),
+    })?;
     let mut tail = old_tail.clone();
     for (field, values) in fields {
-        set_id3(&mut head, *field, values);
-        let old_values: Vec<String> = match field.of(track) {
-            Some(v) => v.split('\0').map(str::to_owned).collect(),
-            None => Vec::new(),
-        };
-        // otherwise the caller decides what ID3v1 says
-        if wanted.id3v1.is_none() {
-            tail.set(*field, &old_values, &fields[field]);
-        }
+        let old = field.of(track);
+        let old = old.map(|v| v.split('\0').map(str::to_owned).collect());
+        tail.set(*field, &old.unwrap_or_else(Vec::new), values);
     }
-    let mut old_tail = old_tail;
     if let Some(tag) = wanted.id3v1 {
-        // the APE tag still follows
-        for (field, values) in fields {
-            let old = field
-                .of(track)
-                .map(|v| v.split('\0').map(str::to_owned).collect());
-            tail.set(*field, &old.unwrap_or_else(Vec::new), values);
-        }
+        // only the APE tag follows, the caller decides what ID3v1 says
         tail.set_id3v1(tag);
         old_tail.set_id3v1(tag);
     }
-    if let Some(p) = wanted.pictures {
-        ids.push(PICTURE);
-        let frames = p.raw.iter().map(|r| picture::to_id3(r));
-        head.set_frames(PICTURE, frames.collect::<Result<_>>()?);
-        head.fit(p.area);
-    }
 
     context("writing", new.write_all(&head.to_bytes()?))?;
-    context("reading the file", old.seek(SeekFrom::Start(audio.0)))?;
-    let copied = context(
-        "copying the audio data",
-        io::copy(&mut old.take(audio.1), new),
-    )?;
+    chunks::copy(old, new, audio.0, audio.1)?;
     context("writing", new.write_all(&tail.to_bytes()))?;
 
     let check = read_mp3(new)?;
-    let frames = |h: &Option<Id3v2>| -> Vec<id3v2::Frame> {
-        let h = h.iter().flat_map(|h| h.without(&ids));
-        h.cloned().collect()
-    };
-    let same = (old_head.is_none() || frames(&check.head) == frames(&old_head))
+    let same = same_head(old_head.as_ref(), check.head.as_ref(), wanted)
         && check.tail.without(fields) == old_tail.without(fields)
-        && copied == audio.1
         && check.audio.1 == audio.1;
-    if !same {
-        return Err(MORE.to_owned());
+    match same {
+        true => Ok(()),
+        false => Err(MORE.to_owned()),
     }
-    Ok(())
 }
 
 fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
     let id = field.id3v2();
     match field {
+        Field::Other(_) => {
+            // v2.3 lacks some of the frames
+            if id != id3v2::NAMED && (head.has(id) || head.version() >= field.since()) {
+                head.set_text(id, values);
+            } else {
+                head.set_named(field.name(), values);
+            }
+        }
         Field::Date => head.set_date(values.first().map(String::as_str)),
         Field::Comment => head.set_comments(values),
         _ => match field.half() {
@@ -685,17 +1236,11 @@ fn pictures(file: &mut File, format: Format) -> Result<Pictures> {
         all.map(|(p, i)| picture::from_flac(p, *i)).collect()
     };
     let raw = match format {
-        Format::Mp3 => {
-            let head = read_mp3(file)?.head;
-            let frames = head.iter().flat_map(|h| &h.frames);
-            let raw = frames
-                .filter(|f| f.id == PICTURE)
-                .map(|f| picture::from_id3(f.flags, &f.data));
-            return Ok(Pictures {
-                raw: raw.collect(),
-                area: Some(head.as_ref().map_or(0, |h| h.area)),
-            });
-        }
+        Format::Ape => read_tail(file)?
+            .pictures()
+            .iter()
+            .map(|p| picture::from_ape(p))
+            .collect(),
         Format::Flac => {
             let f = context("reading tags", FlacFile::read_from(file, options))?;
             if f.vorbis_comments()
@@ -716,6 +1261,26 @@ fn pictures(file: &mut File, format: Format) -> Result<Pictures> {
             let f = context("reading tags", Mp4File::read_from(file, options))?;
             let all = f.ilst().and_then(Ilst::pictures).into_iter().flatten();
             all.map(picture::from_mp4).collect()
+        }
+        _ => {
+            let head = head_in(file, format)?;
+            if head.as_ref().is_some_and(|h| h.version() == 2) {
+                return Err(OLD_VERSION.to_owned());
+            }
+            if head.is_none() && matches!(format, Format::Mp3 | Format::Aac) {
+                return Ok(Pictures {
+                    raw: pictures_of_ape(file)?,
+                    area: Some(0),
+                });
+            }
+            let frames = head.iter().flat_map(|h| &h.frames);
+            let raw = frames
+                .filter(|f| f.id == PICTURE)
+                .map(|f| picture::from_id3(f.flags, &f.data));
+            return Ok(Pictures {
+                raw: raw.collect(),
+                area: Some(head.as_ref().map_or(0, |h| h.area)),
+            });
         }
     };
     Ok(Pictures { raw, area: None })
@@ -761,7 +1326,6 @@ fn change(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<()> {
     context("reading tags", file.rewind())?;
     let parse = as_stored();
     match format {
-        Format::Mp3 => unreachable!("has its own editor"),
         Format::Flac => {
             let mut f = context("reading tags", FlacFile::read_from(file, parse))?;
             if f.id3v2().is_some() {
@@ -806,6 +1370,7 @@ fn change(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<()> {
             context("reading tags", file.rewind())?;
             context("writing tags", f.save_to(file, options))
         }
+        _ => Err(UNSUPPORTED.to_owned()),
     }
 }
 
@@ -813,8 +1378,8 @@ const COVR: AtomIdent<'_> = AtomIdent::Fourcc(*b"covr");
 
 fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
     for (field, values) in fields {
-        if values.len() > 1 {
-            return Err("several values per field in M4A files are not supported".to_owned());
+        if values.len() > 1 && !field.several() {
+            return Err(format!("{} can only have one value", field.name()));
         }
         let value = values.first();
         if field.half().is_some() {
@@ -844,11 +1409,33 @@ fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
             }
             continue;
         }
-        let idents = mp4_idents(*field);
+        let mut idents = mp4_idents(*field);
+        if let Some(name) = field.mp4_name() {
+            // written in another way
+            let same = |i: &&AtomIdent<'_>| {
+                matches!(i, AtomIdent::Freeform { mean, name: n }
+                    if mean == ITUNES && n.eq_ignore_ascii_case(name))
+            };
+            let found: Vec<_> = (&*ilst)
+                .into_iter()
+                .map(|a| a.ident())
+                .filter(same)
+                .collect();
+            let found: Vec<_> = found
+                .into_iter()
+                .cloned()
+                .map(AtomIdent::into_owned)
+                .collect();
+            idents.splice(0..0, found);
+        }
         for ident in &idents {
             ilst.remove(ident).for_each(drop);
         }
-        if let Some(v) = value {
+        if let (true, false) = (field.several(), values.is_empty()) {
+            let data = values.iter().cloned().map(AtomData::UTF8);
+            let new = Atom::from_collection(idents[0].clone(), data.collect());
+            new.into_iter().for_each(|a| ilst.insert(a));
+        } else if let Some(v) = value {
             let data = match field {
                 Field::Bpm => {
                     let n = v
@@ -866,7 +1453,7 @@ fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
 
 fn mp4_idents(field: Field) -> Vec<AtomIdent<'static>> {
     let free = field.mp4_name().map(|name| AtomIdent::Freeform {
-        mean: "com.apple.iTunes".into(),
+        mean: ITUNES.into(),
         name: name.into(),
     });
     let known = field.mp4().iter().map(|id| AtomIdent::Fourcc(**id));
@@ -906,7 +1493,6 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
     context("reading tags", file.rewind())?;
     let options = as_stored();
     Ok(match format {
-        Format::Mp3 => unreachable!("has its own check"),
         Format::Flac => {
             let f = context("reading tags", FlacFile::read_from(file, options))?;
             let mut out = f.vorbis_comments().map(comments).unwrap_or_default();
@@ -950,6 +1536,7 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
             out.push(format!("{:?}", f.properties().duration()).into());
             out
         }
+        _ => return Err(UNSUPPORTED.to_owned()),
     })
 }
 

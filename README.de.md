@@ -92,8 +92,10 @@ bleibt es besser aus.
   dann in einem Schritt. Würde sich mehr als das gewünschte Feld ändern, bleibt das Original.
 - In MP3-Dateien bleibt alles andere Byte für Byte gleich, auch die Daten von Traktor und
   Serato.
-- Mit Begründung abgelehnt werden: Dateien mit Hardlinks, MP3 nur mit APE-Tag oder mit
-  ID3v2.2 und Dateien, die sich inzwischen geändert haben. WAV und AIFF bleiben vorerst außen vor.
+- Alle Formate lassen sich ändern: MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV, AIFF, AAC, APE,
+  Musepack, WavPack, DSF und DFF.
+- Mit Begründung abgelehnt werden: Dateien mit Hardlinks, beschädigte Dateien und solche, die
+  sich inzwischen geändert haben. ID3v2.2 muss erst umgewandelt werden, das macht *ID3 version*.
 
 Das Programm ist noch jung: Halte ein Backup bereit.
 
