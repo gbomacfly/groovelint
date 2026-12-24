@@ -3,6 +3,18 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.4] - 2026-12-24
+
+### Added
+- *Library* shows the flag of the country an artist is from. A click on it lists all artists and albums
+  from there. (#49)
+- *Library → Countries* lists all countries. Where artists come from is known once their page has been
+  opened; a button looks up all the others in the background. (#49)
+
+### Changed
+- The homepage is the first link of an artist. (#49)
+- The list of artists also has those who only appear on compilations. (#49)
+
 ## [0.4.3] - 2026-12-24
 
 ### Added

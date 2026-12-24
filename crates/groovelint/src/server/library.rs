@@ -1,7 +1,8 @@
 //! Pages for artists, albums and genres: what there is, and what the internet knows.
 
 use super::*;
-use crate::online::{album_name, cache_name, musicbrainz, Known};
+use crate::online::{album_name, cache_name, musicbrainz, Known, Progress};
+use groovelint_core::album::key;
 use groovelint_core::db::File;
 use groovelint_core::overview::{albums, Item, Kind, Owned};
 
@@ -13,6 +14,8 @@ pub struct LibraryQuery {
     pub view: Kind,
     pub q: String,
     pub page: usize,
+    /// Such as "GB".
+    pub country: String,
 }
 
 /// An artist, an album or a genre.
@@ -38,10 +41,127 @@ pub struct Stock {
 pub(super) async fn index(State(app): State<Arc<App>>, Query(q): Query<LibraryQuery>) -> Reply {
     let page = blocking(move || {
         let view = app.fresh_view()?;
-        let all: Vec<Item> = lock(&app.db).overview(q.view, &q.q)?;
+        let mut all: Vec<Item> = lock(&app.db).overview(q.view, &q.q)?;
+        if !q.country.is_empty() {
+            let known = app.online.countries().map_err(anyhow::Error::msg)?;
+            let here = known.into_iter().filter(|(_, code)| *code == q.country);
+            let here: BTreeSet<String> = here.map(|(artist, _)| key(&artist)).collect();
+            all.retain(|i| {
+                let artist = if q.view == Kind::Album {
+                    &i.artist
+                } else {
+                    &i.name
+                };
+                here.contains(&key(artist))
+            });
+        }
         Ok(ui::library::index(&app, &view, &q, &all))
     });
     Ok(html(page.await?))
+}
+
+/// How many artists come from where.
+pub struct Countries {
+    /// Code and number, the most frequent first.
+    pub all: Vec<(String, usize)>,
+    pub artists: usize,
+    /// Not looked up yet.
+    pub open: usize,
+    /// Looked up, but MusicBrainz does not say or several are possible.
+    pub unknown: usize,
+}
+
+fn artists_without_country(app: &App) -> Result<(Vec<Item>, Vec<String>)> {
+    let artists = lock(&app.db).overview(Kind::Artist, "")?;
+    let known = app.online.countries().map_err(anyhow::Error::msg)?;
+    let known: BTreeSet<String> = known.keys().map(|a| key(a)).collect();
+    let open = artists.iter().filter(|a| !known.contains(&key(&a.name)));
+    let open = open.map(|a| a.name.clone()).collect();
+    Ok((artists, open))
+}
+
+pub(super) async fn countries(State(app): State<Arc<App>>) -> Reply {
+    let page = blocking(move || {
+        let view = app.fresh_view()?;
+        let (artists, open) = artists_without_country(&app)?;
+        let known = app.online.countries().map_err(anyhow::Error::msg)?;
+        let known: BTreeMap<String, String> =
+            known.into_iter().map(|(a, c)| (key(&a), c)).collect();
+        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+        for code in artists.iter().filter_map(|a| known.get(&key(&a.name))) {
+            *counts.entry(code.clone()).or_default() += 1;
+        }
+        let unknown = counts.remove("").unwrap_or(0);
+        let mut all: Vec<(String, usize)> = counts.into_iter().collect();
+        all.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        let c = Countries {
+            all,
+            artists: artists.len(),
+            open: open.len(),
+            unknown,
+        };
+        let progress = lock(&app.online.progress).clone();
+        Ok(ui::library::countries(&app, &view, &c, &progress))
+    });
+    Ok(html(page.await?))
+}
+
+/// Starts or stops looking up all artists in the background.
+pub(super) async fn look_up(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    let form = fields(&body);
+    let start = field(&form, "action") == Some("start");
+    blocking(move || {
+        if !start {
+            lock(&app.online.progress).stop = true;
+        } else if app.fresh_view()?.config.online.enabled {
+            let (_, open) = artists_without_country(&app)?;
+            let mut p = lock(&app.online.progress);
+            if !p.running && !open.is_empty() {
+                *p = Progress {
+                    running: true,
+                    total: open.len(),
+                    ..Progress::default()
+                };
+                drop(p);
+                let worker = app.clone();
+                std::thread::Builder::new()
+                    .name("countries".into())
+                    .spawn(move || look_up_all(&worker, &open))?;
+            }
+        }
+        Ok(Redirect::to("/library/countries").into_response())
+    })
+    .await
+}
+
+fn look_up_all(app: &App, artists: &[String]) {
+    // a server that is down would be asked in vain for every single artist
+    const FAILURES: usize = 5;
+    let mut failures = 0;
+    for artist in artists {
+        let config = app.view().config.online.clone();
+        if lock(&app.online.progress).stop || !config.enabled {
+            break;
+        }
+        let files = lock(&app.db).files_of_artist(artist);
+        let files = files.unwrap_or_default();
+        let tracks = files.iter().filter_map(|(_, f)| f.track.as_ref().ok());
+        let titles = tracks.flat_map(|t| [t.album.clone(), t.title.clone()]);
+        let titles: BTreeSet<String> = titles.flatten().collect();
+        let titles: Vec<String> = titles.into_iter().collect();
+        let result = app.online.look_up_country(&config, artist, &titles);
+        let mut p = lock(&app.online.progress);
+        p.done += 1;
+        failures = match &result {
+            Ok(()) => 0,
+            Err(_) => failures + 1,
+        };
+        if failures == FAILURES {
+            p.error = result.err();
+            break;
+        }
+    }
+    lock(&app.online.progress).running = false;
 }
 
 fn files(app: &App, s: &Subject) -> Result<Vec<(i64, File)>> {
@@ -196,6 +316,10 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let config = &app.view().config.online;
         let forgotten = app.online.forget(&cache_name(kind, config, &name));
         forgotten.map_err(anyhow::Error::msg)?;
+        if s.kind == Kind::Artist {
+            let forgotten = app.online.forget_country(&name);
+            forgotten.map_err(anyhow::Error::msg)?;
+        }
         Ok(Redirect::to(&to).into_response())
     })
     .await

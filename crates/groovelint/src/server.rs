@@ -528,6 +528,10 @@ fn router(app: Arc<App>) -> Router {
         .route("/library", get(library::index))
         .route("/library/show", get(library::show))
         .route(
+            "/library/countries",
+            get(library::countries).post(library::look_up),
+        )
+        .route(
             "/library/online",
             get(library::online).post(library::change),
         )

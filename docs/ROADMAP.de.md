@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 24.12.2026. v0.4.3: Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.3 (ID3v2.3 ↔ v2.4, freie Felder, WAV/AIFF), dann Playlists und Export (Rest von v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 24.12.2026. v0.4.4: Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.3 (ID3v2.3 ↔ v2.4, freie Felder, WAV/AIFF), dann Playlists und Export (Rest von v0.4). Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -258,6 +258,7 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehltreffer wird ein neuer Testfall.
 
 ### M6: Automatik und Integrationen (v0.6)
+- **Datenbank klein halten:** regelmäßig aufräumen, ohne Undo unbemerkt wegzuwerfen: nie benutzte Vorschauen, alte Undo-Daten samt Bildern nach wählbarer Zeit oder Größe, abgelaufene Antworten aus dem Netz; danach den Platz freigeben. Die Einstellungen zeigen, was wie viel belegt
 - **Eingangsordner:** Neues hineinwerfen, groovelint prüft, ergänzt und sortiert nach dem Standardpfad ein; Unklares bleibt liegen
 - Unklares wandert auf Wunsch in einen eigenen Ordner; Nachricht, wenn eine Entscheidung gebraucht wird
 - **Regeln pro überwachtem Ordner:** eigenes Muster für Dateinamen, Genre-Zuordnung und Sortier-Preset, z. B. `Eingang/Techno` anders als `Eingang/Alben`

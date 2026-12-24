@@ -53,6 +53,7 @@ pub fn artist_candidates(v: &Value) -> Vec<Candidate> {
             id: text(a, "id"),
             name: text(a, "name"),
             about: about.join(", "),
+            country: text(a, "country"),
             aliases: list(a, "aliases").map(|n| text(n, "name")).collect(),
             main: true,
         }
@@ -80,6 +81,7 @@ pub fn album_candidates(v: &Value) -> Vec<(Candidate, String)> {
             id: text(g, "id"),
             name: text(g, "title"),
             about: about.join(", "),
+            country: String::new(),
             aliases: Vec::new(),
             main: second.is_empty(),
         };
@@ -209,6 +211,7 @@ pub fn artist(v: &Value) -> Artist {
         about: text(v, "disambiguation"),
         area: text(&v["area"], "name"),
         begin_area: text(&v["begin-area"], "name"),
+        country: text(v, "country"),
         begin: text(life, "begin"),
         end: text(life, "end"),
         ended: life["ended"].as_bool() == Some(true),

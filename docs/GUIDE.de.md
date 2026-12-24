@@ -85,6 +85,11 @@ anderswo bekannt ist:
 - **Album:** Datum, Label, Katalognummer und die Trackliste, fehlende Tracks grau.
 - **Genre:** ein Kurztext.
 
+Die Flagge eines Künstlers führt zu allen Künstlern und Alben aus diesem Land. *Countries* listet alle
+Länder. Das Land steht nicht in deinen Dateien, groovelint kennt es also nur für Künstler, deren Seite du
+schon geöffnet hast. *Look them up* fragt MusicBrainz nach allen übrigen, im Hintergrund und etwa einen
+pro Sekunde.
+
 Heißen mehrere Künstler gleich, nimmt groovelint den, dessen Alben du hast. Hilft das nicht, fragt es
 einmal. Unter *Not the right one, or out of date?* kannst du die Adresse des richtigen einfügen oder neu
 fragen lassen.
@@ -92,7 +97,7 @@ fragen lassen.
 Gut zu wissen:
 
 - Es ist zunächst aus, weil Namen an MusicBrainz und Wikipedia gehen. Gesendet werden nur die der Seiten,
-  die du öffnest, nie Dateien oder die ganze Liste.
+  die du öffnest, oder alle Künstler, wenn du *Look them up* benutzt; nie Dateien.
 - MusicBrainz erlaubt eine Anfrage pro Sekunde. Der erste Besuch einer Seite dauert ein paar Sekunden,
   danach bleibt die Antwort einen Monat in `groovelint.online.db` neben der Datenbank. Diese Datei darfst
   du löschen.

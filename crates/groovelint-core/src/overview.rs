@@ -46,9 +46,14 @@ impl Db {
     pub fn overview(&self, kind: Kind, search: &str) -> Result<Vec<Item>> {
         // with max(), SQLite takes the other columns from that very row
         let sql = match kind {
-            Kind::Artist => "SELECT coalesce(nullif(album_artist, ''), artist) AS name, '', count(*),
-                library_id, path, max(embedded_pictures > 0) FROM file
-                WHERE name != '' GROUP BY fold(name)"
+            // also who only has tracks on albums of others
+            Kind::Artist => "SELECT name, '', count(*), library_id, path, max(picture) FROM (
+                    SELECT album_artist AS name, library_id, path, embedded_pictures > 0 AS picture
+                    FROM file
+                    UNION ALL
+                    SELECT artist, library_id, path, embedded_pictures > 0 FROM file
+                    WHERE fold(ifnull(artist, '')) != fold(ifnull(album_artist, ''))
+                ) WHERE name != '' GROUP BY fold(name)"
                 .to_owned(),
             Kind::Album => format!(
                 "SELECT album, {ALBUM_ARTIST}, count(*), library_id, path, max(embedded_pictures > 0)

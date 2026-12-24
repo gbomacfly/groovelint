@@ -2144,7 +2144,7 @@ fn internet(path: &str, own: &str) -> Option<Vec<u8>> {
     let has = |parts: &[&str]| parts.iter().all(|p| path.contains(p));
     let namesakes = json!({"artists": [
         {"id": OTHER_ANN, "name": "Ann", "disambiguation": "a singer <b>"},
-        {"id": ANN, "name": "Ann", "disambiguation": "techno"},
+        {"id": ANN, "name": "Ann", "disambiguation": "techno", "country": "DE"},
     ]});
     let v = if has(&["/ws/2/artist?", "query="]) {
         match path {
@@ -2173,7 +2173,7 @@ fn internet(path: &str, own: &str) -> Option<Vec<u8>> {
             "media": [{"format": "CD", "tracks": [
                 {"number": "1", "title": "Song 1", "length": 61000}, {"number": "2", "title": "Hidden Song"}]}]})
     } else if has(&["/ws/2/artist/", "inc="]) {
-        json!({"id": ANN, "name": "Ann", "type": "Person", "area": {"name": "Berlin"},
+        json!({"id": ANN, "name": "Ann", "type": "Person", "area": {"name": "Berlin"}, "country": "DE",
         "life-span": {"begin": "1980"}, "genres": [{"name": "techno", "count": 3}],
         "relations": [
             {"type": "wikidata", "target-type": "url", "url": {"resource": "https://www.wikidata.org/wiki/Q42"}},
@@ -2306,6 +2306,37 @@ fn library_pages() {
     let asked = net.count();
     online(&ann);
     assert_eq!(net.count(), asked, "the answer is kept");
+
+    // the flag leads to everything from there
+    assert!(
+        page.contains("/library?view=artist&amp;country=DE"),
+        "{page}"
+    );
+    for (view, name) in [("artist", "Ann"), ("album", "Aura")] {
+        let page = s.get(&format!("/library?view={view}&country=DE")).body;
+        assert!(page.contains(&format!("<strong>{name}</strong>")), "{page}");
+        assert!(page.contains("From <strong>Germany</strong>"));
+        let page = s.get(&format!("/library?view={view}&country=FR")).body;
+        assert!(page.contains("Nothing found."));
+    }
+    // all the others in the background, one after the other
+    let page = s.get("/library/countries").body;
+    assert!(
+        page.contains("Look them up") && page.contains("Germany"),
+        "{page}"
+    );
+    assert_eq!(s.post("/library/countries", "action=start").status, 303);
+    let end = Instant::now() + Duration::from_secs(20);
+    while s.get("/library/countries").body.contains("id=\"lookup\"") {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let page = s.get("/library/countries").body;
+    assert!(page.contains("without a clear answer"), "{page}");
+    assert!(
+        page.contains("The names of the other 1 artists"),
+        "one server error: {page}"
+    );
 
     // somebody else is meant after all, or nobody
     let choose = |id: &str| {

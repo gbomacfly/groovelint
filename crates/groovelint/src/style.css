@@ -350,3 +350,11 @@ main.wide { max-width: none; }
 .candidates li { display: flex; align-items: baseline; gap: .75rem; padding: .3rem 0; }
 .candidates button { flex: none; }
 .candidates input[type=text] { display: block; width: 100%; max-width: 40rem; margin: .3rem 0 .6rem; }
+.flag { text-decoration: none; font-size: 1.15em; }
+.from { justify-content: flex-start; }
+.countries { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: .4rem 1rem; }
+.countries a { display: flex; align-items: center; gap: .6rem; padding: .35rem .7rem; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--card); color: inherit; text-decoration: none; }
+.countries a:hover { border-color: var(--accent); }
+.countries .big { flex: none; width: 1.8rem; font-size: 1.3rem; line-height: 1; }
+.countries .name { flex: 1; min-width: 0; }

@@ -2,6 +2,7 @@
 //! Wikipedia. Everything is kept, so each question is asked only once a month.
 
 mod client;
+pub mod countries;
 pub mod musicbrainz;
 mod wiki;
 
@@ -12,6 +13,7 @@ use groovelint_core::config::Online;
 use musicbrainz as mb;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -50,6 +52,8 @@ pub struct Artist {
     pub about: String,
     pub area: String,
     pub begin_area: String,
+    /// Such as "GB".
+    pub country: String,
     pub begin: String,
     pub end: String,
     pub ended: bool,
@@ -94,6 +98,7 @@ pub struct Candidate {
     pub id: String,
     pub name: String,
     pub about: String,
+    pub country: String,
     pub aliases: Vec<String>,
     /// No live recording, compilation or the like.
     pub main: bool,
@@ -116,7 +121,18 @@ pub struct Known {
     pub release: Option<String>,
 }
 
+/// Looking up the countries of all artists.
+#[derive(Debug, Clone, Default)]
+pub struct Progress {
+    pub running: bool,
+    pub stop: bool,
+    pub done: usize,
+    pub total: usize,
+    pub error: Option<String>,
+}
+
 pub struct Service {
+    pub progress: Mutex<Progress>,
     client: Client,
     file: PathBuf,
     cache: Mutex<Option<Connection>>,
@@ -138,6 +154,7 @@ impl Service {
     /// The cache lies next to the database and may be deleted at any time.
     pub fn new(db_file: &Path) -> Self {
         Self {
+            progress: Mutex::default(),
             client: Client::new(),
             file: db_file.with_extension("online.db"),
             cache: Mutex::default(),
@@ -157,6 +174,9 @@ impl Service {
                 c.execute_batch(
                     "CREATE TABLE IF NOT EXISTS answer (
                         name TEXT PRIMARY KEY, until INTEGER NOT NULL, data TEXT NOT NULL, picture BLOB
+                     ) WITHOUT ROWID;
+                     CREATE TABLE IF NOT EXISTS country (
+                        artist TEXT PRIMARY KEY, code TEXT NOT NULL, until INTEGER NOT NULL
                      ) WITHOUT ROWID",
                 )?;
                 Ok(c)
@@ -205,6 +225,51 @@ impl Service {
     pub fn forget(&self, name: &str) -> Result<(), String> {
         self.cache(|c| c.execute("DELETE FROM answer WHERE name = ?1", [name]))
             .map(drop)
+    }
+
+    fn keep_country(&self, artist: &str, code: &str) -> Result<(), String> {
+        let until = (now() + 180 * DAY) as i64;
+        self.cache(|c| {
+            c.execute(
+                "INSERT OR REPLACE INTO country VALUES (?1, ?2, ?3)",
+                params![artist, code, until],
+            )
+        })
+        .map(drop)
+    }
+
+    /// The country of each artist that has been looked up; empty if it is unknown.
+    pub fn countries(&self) -> Result<HashMap<String, String>, String> {
+        self.cache(|c| {
+            let mut q = c.prepare("SELECT artist, code FROM country WHERE until > ?1")?;
+            let rows = q.query_map([now() as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })
+    }
+
+    pub fn forget_country(&self, artist: &str) -> Result<(), String> {
+        self.cache(|c| c.execute("DELETE FROM country WHERE artist = ?1", [artist]))
+            .map(drop)
+    }
+
+    /// Only the country, which usually takes a single request.
+    pub fn look_up_country(
+        &self,
+        config: &Online,
+        artist: &str,
+        owned: &[String],
+    ) -> Result<(), String> {
+        let _turn = lock(&self.turn);
+        let code = match config.artists.get(artist) {
+            Some(id) if id.is_empty() => String::new(),
+            Some(id) => mb::text(&self.ask(config, &format!("artist/{id}"), &[])?, "country"),
+            None => match self.choose_artist(config, artist, owned)? {
+                Found::Hit(c) => c.country,
+                // nobody knows which one it is
+                _ => String::new(),
+            },
+        };
+        self.keep_country(artist, &code)
     }
 
     pub fn picture(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
@@ -284,7 +349,7 @@ impl Service {
         config: &Online,
         name: &str,
         owned: &[String],
-    ) -> Result<Found<String>, String> {
+    ) -> Result<Found<Candidate>, String> {
         let q = mb::quoted(name);
         let query = format!("artist:{q} OR alias:{q}");
         let found = self.ask(config, "artist", &[("query", &query), ("limit", "12")])?;
@@ -300,7 +365,7 @@ impl Service {
         match same.as_slice() {
             [] if all.is_empty() => return Ok(Found::Nothing),
             [] => return Ok(Found::Choose(all.into_iter().take(5).collect())),
-            [one] => return Ok(Found::Hit(one.id.clone())),
+            [one] => return Ok(Found::Hit(one.clone())),
             _ => {}
         }
         let owned: Vec<String> = owned.iter().map(|t| key(t)).collect();
@@ -311,7 +376,7 @@ impl Service {
                 .iter()
                 .filter(|g| owned.contains(&key(&g.title)))
                 .count();
-            hits.push((common, c.id.clone()));
+            hits.push((common, c.clone()));
         }
         hits.sort_by_key(|h| std::cmp::Reverse(h.0));
         if hits[0].0 > hits[1].0 {
@@ -331,7 +396,7 @@ impl Service {
                 Some(id) if id.is_empty() => return Ok((Found::Nothing, None)),
                 Some(id) => id.clone(),
                 None => match self.choose_artist(config, name, owned)? {
-                    Found::Hit(id) => id,
+                    Found::Hit(c) => c.id,
                     Found::Choose(c) => return Ok((Found::Choose(c), None)),
                     Found::Nothing => return Ok((Found::Nothing, None)),
                 },
@@ -342,6 +407,7 @@ impl Service {
             if artist.id.is_empty() {
                 return Ok((Found::Nothing, None));
             }
+            self.keep_country(name, &artist.country)?;
             artist.groups = self.groups(config, &artist.id, PAGES)?;
             let (text, picture) = self.about(config, &data);
             artist.text = text;

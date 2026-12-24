@@ -69,3 +69,6 @@ if (online && !online.querySelector("form")) {
     })
     .catch(() => (online.textContent = "The server is not reachable."));
 }
+
+// artists are being looked up in the background
+if (document.getElementById("lookup")) setTimeout(() => location.reload(), 5000);

@@ -219,6 +219,10 @@
     "done": false,
     "issues": [
       {
+        "title": "Keep the database small",
+        "body": "Tidy up regularly: previews that were never used, old undo data and its pictures after a time or size you choose, outdated answers from the internet, then give the space back. Show how large everything is."
+      },
+      {
         "title": "Watch folders",
         "body": "With its own pattern, genre map and preset per folder; unclear files stay or go to a separate folder."
       },

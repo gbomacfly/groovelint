@@ -83,6 +83,10 @@ elsewhere:
 - **Album:** date, label, catalogue number, and the track list with the tracks you do not have in grey.
 - **Genre:** a short text.
 
+The flag of an artist leads to all artists and albums from that country. *Countries* lists them all. The
+country is not in your files, so groovelint only knows it for artists whose page you have opened. *Look
+them up* asks MusicBrainz for all the others, in the background and at about one per second.
+
 If several artists have the same name, groovelint takes the one whose albums you have. If that does not
 help, it asks once. Under *Not the right one, or out of date?* you can paste the address of the right one
 or ask again.
@@ -90,7 +94,7 @@ or ask again.
 Good to know:
 
 - It is off at first, because names are sent to MusicBrainz and Wikipedia. Only those of pages you open
-  are sent, never files or your whole list.
+  are sent, or all artists if you use *Look them up*; never files.
 - MusicBrainz allows one request per second. The first visit to a page takes a few seconds, afterwards the
   answer is kept for a month in `groovelint.online.db` next to the database. You may delete that file.
 - Nothing is written to your files.
