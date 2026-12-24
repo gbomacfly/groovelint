@@ -2179,8 +2179,9 @@ fn internet(path: &str, own: &str) -> Option<Vec<u8>> {
             {"type": "wikidata", "target-type": "url", "url": {"resource": "https://www.wikidata.org/wiki/Q42"}},
             {"type": "bandcamp", "target-type": "url", "url": {"resource": "https://ann.bandcamp.com/"}},
         ]})
-    } else if has(&["wbgetentities", "Q42", "dewiki"]) {
-        json!({"entities": {"Q42": {"sitelinks": {"enwiki": {"title": "Ann (DJ)"}, "dewiki": {"title": "Ann (DJ)"}}}}})
+    } else if has(&["wbgetentities", "Q42"]) {
+        // no article in English
+        json!({"entities": {"Q42": {"sitelinks": {"frwiki": {"title": "Ann"}, "dewiki": {"title": "Ann (DJ)"}}}}})
     } else if has(&["/de.wikipedia.org/", "summary/Ann_%28DJ%29"]) {
         json!({"type": "standard", "title": "Ann (DJ)", "extract": "Ann legt auf <script>.",
             "content_urls": {"desktop": {"page": "https://de.wikipedia.org/wiki/Ann_(DJ)"}},
@@ -2275,14 +2276,15 @@ fn library_pages() {
     assert_eq!(s.get("/library/show?kind=artist&name=Nobody").status, 404);
     assert_eq!(net.count(), 0, "nothing is asked before it is switched on");
 
-    let text = format!(
-        "[online]\nlanguage = \"de\"\nmusicbrainz = {:?}\n",
-        net.address
-    );
+    let text = format!("[online]\nmusicbrainz = {:?}\n", net.address);
     fs::write(&config, text).unwrap();
     let ann = [("kind", "artist"), ("name", "Ann")];
     let on = encode(&[&ann[..], &[("action", "on")]].concat());
-    assert_eq!(s.post("/library/online", &on).status, 303);
+    let german = "Accept-Language: de-DE,de;q=0.9,en;q=0.8\r\n";
+    let a = s.request("POST", "/library/online", german, &on);
+    assert_eq!(a.status, 303);
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("language = \"de\""), "{text}");
     let online = |q: &[(&str, &str)]| s.get(&format!("/library/online?{}", encode(q))).body;
 
     // the namesake is told apart by the album in the library
@@ -2303,6 +2305,16 @@ fn library_pages() {
     );
     let picture = s.get("/library/picture?name=Ann");
     assert!(picture.head.contains("image/jpeg"));
+    // somebody who prefers English gets the German text rather than none
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(
+        &config,
+        text.replace("language = \"de\"", "language = \"en\""),
+    )
+    .unwrap();
+    let page = online(&ann);
+    assert!(page.contains("<p lang=\"de\">Ann legt auf"), "{page}");
+    fs::write(&config, text).unwrap();
     let asked = net.count();
     online(&ann);
     assert_eq!(net.count(), asked, "the answer is kept");

@@ -350,14 +350,18 @@ fn choose(s: &Subject, all: &[Candidate]) -> Html {
     }
 }
 
+fn trouble(t: Option<&String>) -> Html {
+    html! { @if let Some(t) = t { p .muted { "No text from Wikipedia: " (visible(t)) } } }
+}
+
 fn wikipedia(t: &Text) -> Html {
     html! {
-        p { (visible(&t.text)) }
+        p lang=(t.language) { (visible(&t.text)) }
         p .muted {
             "Text: "
             @if t.page.starts_with("https://") || t.page.starts_with("http://") {
-                a href=(t.page) target="_blank" rel="noreferrer" { "Wikipedia, “" (visible(&t.title)) "”" }
-            } @else { "Wikipedia, “" (visible(&t.title)) "”" }
+                a href=(t.page) target="_blank" rel="noreferrer" { "Wikipedia (" (t.language) "), “" (visible(&t.title)) "”" }
+            } @else { "Wikipedia (" (t.language) "), “" (visible(&t.title)) "”" }
             ", " a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" { "CC BY-SA 4.0" }
         }
     }
@@ -521,6 +525,7 @@ pub fn artist(s: &Subject, found: &Found<online::Artist>, owned: &[Owned]) -> Ht
                 div {
                     @if !a.about.is_empty() { p { strong { (visible(&a.about)) } } }
                     @if let Some(t) = &a.text { (wikipedia(t)) }
+                    (trouble(a.trouble.as_ref()))
                     (facts(&[
                         (born, plain(&a.begin)),
                         (died, plain(&ended)),
@@ -608,6 +613,7 @@ pub fn album(s: &Subject, found: &Found<online::Album>, titles: &[String]) -> Ht
     html! {
         section .online {
             @if let Some(t) = &a.text { (wikipedia(t)) }
+            (trouble(a.trouble.as_ref()))
             (facts(&[
                 ("Artist", plain(&a.artist)),
                 ("Released", plain(&a.date)),

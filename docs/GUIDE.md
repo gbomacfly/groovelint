@@ -98,7 +98,8 @@ Good to know:
 - MusicBrainz allows one request per second. The first visit to a page takes a few seconds, afterwards the
   answer is kept for a month in `groovelint.online.db` next to the database. You may delete that file.
 - Nothing is written to your files.
-- Set the language of the texts in the settings, such as `de`. Without a text in it, you get the English one.
+- Set the language of the texts in the settings, such as `de`. Without a text in it, you get
+  the English one, or else one in another language.
 
 ## File browser
 

@@ -103,7 +103,7 @@ Gut zu wissen:
   du löschen.
 - In deine Dateien wird nichts geschrieben.
 - Die Sprache der Texte stellst du in den Einstellungen ein, z. B. `de`. Fehlt ein Text darin, kommt der
-  englische.
+  englische, sonst einer in einer anderen Sprache.
 
 ## Dateibrowser
 

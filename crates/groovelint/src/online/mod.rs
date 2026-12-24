@@ -64,6 +64,8 @@ pub struct Artist {
     pub links: Vec<(String, String)>,
     pub groups: Vec<Group>,
     pub text: Option<Text>,
+    /// Why there is no text, if Wikipedia did not answer.
+    pub trouble: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -90,6 +92,8 @@ pub struct Album {
     pub releases: usize,
     pub tracks: Vec<Track>,
     pub text: Option<Text>,
+    /// Why there is no text, if Wikipedia did not answer.
+    pub trouble: Option<String>,
 }
 
 /// Somebody or something that could be meant.
@@ -110,6 +114,13 @@ pub enum Found<T> {
     /// Somebody has to say which one.
     Choose(Vec<Candidate>),
     Nothing,
+}
+
+#[derive(Default)]
+struct About {
+    text: Option<Text>,
+    picture: Option<Vec<u8>>,
+    trouble: Option<String>,
 }
 
 /// What is known about an album in the library.
@@ -207,11 +218,13 @@ impl Service {
         found: &Found<T>,
         picture: Option<Vec<u8>>,
     ) -> Result<(), String> {
+        let data = serde_json::to_value(found).map_err(|e| e.to_string())?;
         let days = match found {
+            Found::Hit(_) if data["Hit"]["trouble"].is_string() => 1,
             Found::Hit(_) => 30,
             _ => 7,
         };
-        let data = serde_json::to_string(found).map_err(|e| e.to_string())?;
+        let data = data.to_string();
         let until = (now() + days * DAY) as i64;
         self.cache(|c| {
             c.execute(
@@ -320,11 +333,22 @@ impl Service {
     }
 
     /// Text and picture. Without them, the rest is still worth showing.
-    fn about(&self, config: &Online, data: &serde_json::Value) -> (Option<Text>, Option<Vec<u8>>) {
+    fn about(&self, config: &Online, data: &serde_json::Value) -> About {
         let wiki = self.wiki(config);
-        let text = mb::wikidata(data).and_then(|item| wiki.about(&item).ok()?);
-        let picture = text.as_ref().and_then(|t| wiki.picture(&t.picture));
-        (text, picture)
+        let Some(item) = mb::wikidata(data) else {
+            return About::default();
+        };
+        match wiki.about(&item) {
+            Ok(text) => About {
+                picture: text.as_ref().and_then(|t| wiki.picture(&t.picture)),
+                text,
+                trouble: None,
+            },
+            Err(e) => About {
+                trouble: Some(e),
+                ..About::default()
+            },
+        }
     }
 
     fn groups(&self, config: &Online, artist: &str, pages: usize) -> Result<Vec<Group>, String> {
@@ -409,9 +433,9 @@ impl Service {
             }
             self.keep_country(name, &artist.country)?;
             artist.groups = self.groups(config, &artist.id, PAGES)?;
-            let (text, picture) = self.about(config, &data);
-            artist.text = text;
-            Ok((Found::Hit(artist), picture))
+            let about = self.about(config, &data);
+            (artist.text, artist.trouble) = (about.text, about.trouble);
+            Ok((Found::Hit(artist), about.picture))
         })
     }
 
@@ -491,7 +515,8 @@ impl Service {
                 let r = self.ask(config, &format!("release/{release}"), &inc)?;
                 mb::add_release(&mut album, &r);
             }
-            album.text = self.about(config, &data).0;
+            let about = self.about(config, &data);
+            (album.text, album.trouble) = (about.text, about.trouble);
             Ok((Found::Hit(album), None))
         })
     }

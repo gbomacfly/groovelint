@@ -14,6 +14,13 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Changed
 - The homepage is the first link of an artist. (#49)
 - The list of artists also has those who only appear on compilations. (#49)
+- *Switch on* takes the language of the texts from the browser. (#49)
+
+### Fixed
+- The text of artists without an article in English or the chosen language was missing. Now
+  groovelint takes one in another language, and says which. (#49)
+- Pictures from Wikipedia were missing, because they come from another server by now. (#49)
+- If Wikipedia does not answer, the page says so and asks again the next day. (#49)
 
 ## [0.4.3] - 2026-12-24
 

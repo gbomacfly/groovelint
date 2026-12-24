@@ -270,9 +270,18 @@ fn subject(form: &[(String, String)]) -> Subject {
     }
 }
 
+/// The first language of the browser, such as "de" from "de-DE,de;q=0.9,en;q=0.8".
+fn language(headers: &HeaderMap) -> Option<String> {
+    let all = headers.get(header::ACCEPT_LANGUAGE)?.to_str().ok()?;
+    let first = all.split([',', ';', '-']).next()?.trim().to_lowercase();
+    let good = first.len() == 2 && first.bytes().all(|b| b.is_ascii_lowercase());
+    good.then_some(first)
+}
+
 /// Switching on, choosing the right one, asking again.
-pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Reply {
     let form = fields(&body);
+    let language = language(&headers);
     blocking(move || {
         let s = subject(&form);
         let to = ui::library::url(s.kind, &s.name, &s.artist);
@@ -281,7 +290,13 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             _ => s.name.clone(),
         };
         match field(&form, "action") {
-            Some("on") => app.change_config(|c| c.online.enabled = true)?,
+            Some("on") => app.change_config(|c| {
+                c.online.enabled = true;
+                // nobody has chosen one yet
+                if let ("en", Some(l)) = (c.online.language.as_str(), language) {
+                    c.online.language = l;
+                }
+            })?,
             Some("choose") => {
                 let typed = field(&form, "id").unwrap_or_default();
                 // nothing typed means: none of these

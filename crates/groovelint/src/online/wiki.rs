@@ -1,12 +1,17 @@
 //! Short texts and pictures from Wikipedia.
 
-use super::client::{Answer, Client};
+use super::client::{host, Answer, Client};
 use super::musicbrainz::text;
 use super::Text;
 use serde_json::Value;
 
 /// Only for tests: one server that plays all of Wikimedia.
 const TEST_SERVER: &str = "GROOVELINT_TEST_WIKI";
+
+/// Tried in this order if there is no article in the wanted language.
+const OTHERS: [&str; 12] = [
+    "en", "de", "fr", "es", "it", "nl", "pt", "pl", "sv", "ru", "ja", "simple",
+];
 
 pub struct Wiki<'a> {
     pub client: &'a Client,
@@ -28,6 +33,11 @@ fn test_server() -> Option<String> {
     std::env::var(TEST_SERVER).ok().filter(|t| !t.is_empty())
 }
 
+/// Such as upload.wikimedia.org or thumb.wikimedia.org.
+fn of_wikimedia(url: &str) -> bool {
+    url.starts_with("https://") && host(url).ends_with(".wikimedia.org")
+}
+
 fn server(name: &str) -> String {
     match test_server() {
         Some(test) => format!("{test}/{name}"),
@@ -45,26 +55,27 @@ impl Wiki<'_> {
         Ok(page.filter(|p| p["type"] == "standard" && !text(p, "extract").is_empty()))
     }
 
-    /// The titles of an entry in the wanted language and in English.
+    /// The titles of an entry: in the wanted language, in English, then in others. Many
+    /// artists only have an article where they come from or are popular.
     fn titles(&self, item: &str) -> Result<Vec<(String, String)>, String> {
         let server = server("www.wikidata.org");
-        let mut languages = vec![self.language.to_owned()];
-        if self.language != "en" {
-            languages.push("en".to_owned());
-        }
-        let sites: Vec<String> = languages
-            .iter()
-            .map(|l| format!("{}wiki", l.replace('-', "_")))
-            .collect();
         let url = format!(
-            "{server}/w/api.php?action=wbgetentities&format=json&props=sitelinks&ids={item}&sitefilter={}",
-            sites.join("%7C")
+            "{server}/w/api.php?action=wbgetentities&format=json&props=sitelinks&ids={item}"
         );
         let v = self.client.json(&url)?.unwrap_or_default();
-        let links = &v["entities"][item]["sitelinks"];
-        let all = languages.into_iter().zip(&sites);
-        let all = all.map(|(l, s)| (l, text(&links[s.as_str()], "title")));
-        Ok(all.filter(|(_, t)| !t.is_empty()).collect())
+        Ok(self.order(&v["entities"][item]["sitelinks"]))
+    }
+
+    fn order(&self, links: &Value) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for language in [self.language].iter().chain(&OTHERS) {
+            let site = format!("{}wiki", language.replace('-', "_"));
+            let title = text(&links[site.as_str()], "title");
+            if !title.is_empty() && !out.iter().any(|(l, _)| l == language) {
+                out.push(((*language).to_owned(), title));
+            }
+        }
+        out
     }
 
     pub fn about(&self, item: &str) -> Result<Option<Text>, String> {
@@ -109,7 +120,7 @@ impl Wiki<'_> {
     /// Only from Wikimedia's own servers.
     pub fn picture(&self, url: &str) -> Option<Vec<u8>> {
         let test = test_server().is_some_and(|t| url.starts_with(&t));
-        if !test && !url.starts_with("https://upload.wikimedia.org/") {
+        if !test && !of_wikimedia(url) {
             return None;
         }
         match self.client.get(url) {
@@ -126,5 +137,42 @@ fn read(page: &Value, language: String) -> Text {
         title: text(page, "title"),
         language,
         picture: text(&page["thumbnail"], "source"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn languages_in_order() {
+        let client = Client::new();
+        let order = |language: &str, links: Value| -> Vec<String> {
+            let client = &client;
+            let all = Wiki { client, language }.order(&links);
+            all.into_iter().map(|(l, _)| l).collect()
+        };
+        let links = json!({"frwiki": {"title": "A"}, "dewiki": {"title": "A"}, "commonswiki": {"title": "Category:A"}});
+        assert_eq!(order("en", links.clone()), ["de", "fr"]);
+        assert_eq!(order("fr", links), ["fr", "de"]);
+        assert!(order("en", json!(null)).is_empty());
+    }
+
+    #[test]
+    fn pictures_only_from_wikimedia() {
+        assert!(of_wikimedia(
+            "https://thumb.wikimedia.org/wikipedia/commons/a.jpg?x=1"
+        ));
+        assert!(of_wikimedia("https://upload.wikimedia.org/a.jpg"));
+        for bad in [
+            "http://upload.wikimedia.org/a.jpg",
+            "https://evil.org/.wikimedia.org/",
+            "https://evilwikimedia.org/a.jpg",
+            "https://x@evil.org?.wikimedia.org",
+            "",
+        ] {
+            assert!(!of_wikimedia(bad), "{bad}");
+        }
     }
 }
