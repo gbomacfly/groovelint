@@ -324,16 +324,28 @@ pub struct Online {
     pub refresh_days: u32,
     /// Not only when a page is opened, but also in the background.
     pub refresh: bool,
+    /// Of AcoustID, which recognizes music by its sound. This one is for the program,
+    pub acoustid_key: String,
+    /// and this one for the user. Without both, nobody is asked.
+    pub acoustid_user: String,
     /// Chosen by hand: name = MusicBrainz ID, empty for "none of them".
     pub artists: BTreeMap<String, String>,
     /// The same for "artist / title".
     pub albums: BTreeMap<String, String>,
 }
 
+impl Online {
+    pub fn can_listen(&self) -> bool {
+        !self.acoustid_key.is_empty() && !self.acoustid_user.is_empty()
+    }
+}
+
 impl Default for Online {
     fn default() -> Self {
         Self {
             covers: Vec::new(),
+            acoustid_key: String::new(),
+            acoustid_user: String::new(),
             refresh_days: 30,
             refresh: false,
             enabled: false,

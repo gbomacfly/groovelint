@@ -18,6 +18,7 @@ pub mod overview;
 pub mod playlist;
 pub mod scan;
 pub mod sort;
+pub mod sound;
 pub mod steps;
 pub mod text;
 mod track;

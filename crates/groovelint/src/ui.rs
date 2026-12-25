@@ -13,6 +13,7 @@ pub mod playlists;
 pub mod setup;
 pub mod smart;
 pub mod sort;
+pub mod sound;
 pub mod tools;
 
 use crate::report::AlbumReport;
@@ -386,6 +387,9 @@ pub fn folder(
                                     }
                                 }
                             }
+                            @if c.has(Feature::Matching) && album.files.iter().all(|f| f.sheet.is_none()) {
+                                p { a href=(sound::url(lib.id, folder)) { "Recognize by sound" } }
+                            }
                             @if c.has(Feature::Matching) && matching::possible(album) {
                                 p { a href=(matching::url(lib.id, folder, album.title.as_deref().unwrap_or_default())) { "Compare with MusicBrainz" } }
                             }
@@ -682,6 +686,17 @@ pub fn settings(app: &App, view: &View) -> Html {
                         @for s in CoverSource::ALL {
                             label .check { input type="checkbox" name="covers" value=(s.id()) checked[c.online.covers.contains(&s)]; span { (s.title()) } }
                         }
+                    }
+                    fieldset #acoustid {
+                        legend { "Recognize music by its sound" }
+                        p .muted { "With AcoustID, for files without usable tags. Asked only when you want it. Fingerprints and lengths of the files are sent there, never the music itself, names or tags." }
+                        p { "Both keys are free: " a href="https://acoustid.org/new-application" target="_blank" rel="noreferrer" { "one for the program" } " and " a href="https://acoustid.org/api-key" target="_blank" rel="noreferrer" { "one of your own" } ". They are kept in the configuration file." }
+                        @for (name, title, set) in [("acoustid_key", "Key of the application", !c.online.acoustid_key.is_empty()), ("acoustid_user", "Your own key", !c.online.acoustid_user.is_empty())] {
+                            label { (title)
+                                input type="password" name=(name) placeholder=(if set { "saved; enter a new one to change it" } else { "not set" }) autocomplete="new-password";
+                            }
+                        }
+                        @if c.online.can_listen() { label .check { input type="checkbox" name="acoustid_off" value="on"; span { "Remove both keys" } } }
                     }
                     fieldset {
                         legend { "ID3v1 in MP3 files" }

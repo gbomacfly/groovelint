@@ -2520,9 +2520,23 @@ impl Internet {
                     head.contains("groovelint/") && head.contains("github.com"),
                     "{head}"
                 );
-                log.lock().unwrap().push(path.to_owned());
-                let (status, data) = match answer(path, &own) {
+                // a packed form; it goes on where the address ends
+                let length = head
+                    .to_lowercase()
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: ")?.parse::<usize>().ok());
+                let mut form = vec![0; length.unwrap_or(0)];
+                reader.read_exact(&mut form).unwrap();
+                let mut path = path.to_owned();
+                if length.is_some() {
+                    path.push('?');
+                    let mut plain = flate2::read::GzDecoder::new(&form[..]);
+                    plain.read_to_string(&mut path).unwrap();
+                }
+                log.lock().unwrap().push(path.clone());
+                let (status, data) = match answer(&path, &own) {
                     Some(d) if d == b"busy" => ("500 Oh", d),
+                    Some(d) if d.starts_with(b"{\"error\"") => ("400 Bad Request", d),
                     Some(d) => ("200 OK", d),
                     None => ("404 Not Found", Vec::new()),
                 };
@@ -3021,6 +3035,180 @@ fn covers_from_the_internet() {
 
 fn imagesize(data: &[u8]) -> u32 {
     image::load_from_memory(data).unwrap().width()
+}
+
+/// Seconds of a tone, 8 kHz.
+fn tone(path: &Path, seconds: u32) {
+    let samples = seconds * 8000;
+    let mut w = b"RIFF".to_vec();
+    w.extend((36 + samples * 2).to_le_bytes());
+    w.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    w.extend(8000u32.to_le_bytes());
+    w.extend(16000u32.to_le_bytes());
+    w.extend(b"\x02\0\x10\0data");
+    w.extend((samples * 2).to_le_bytes());
+    for i in 0..samples {
+        let pitch = f64::from(200 + 40 * (i / 4000 % 7));
+        let v = (f64::from(i) * pitch / 8000.0 * std::f64::consts::TAU).sin();
+        w.extend(((v * 9000.0) as i16).to_le_bytes());
+    }
+    fs::write(path, w).unwrap();
+}
+
+/// Three files without tags, known only by their sound.
+#[test]
+fn recognized_by_sound() {
+    use serde_json::json;
+    const SONGS: [(&str, u32); 3] = [("Sun <b>", 14), ("Moon", 12), ("Stars", 13)];
+    let dir = tempfile::tempdir().unwrap();
+    let rip = dir.path().join("music/Rip");
+    fs::create_dir_all(&rip).unwrap();
+    for (name, seconds) in [
+        ("x1.wav", 12),
+        ("x2.wav", 13),
+        ("x3.wav", 14),
+        ("short.wav", 3),
+    ] {
+        tone(&rip.join(name), seconds);
+    }
+    let net = Internet::start(|path, _| {
+        let group = json!([{"id": uuid(2, 1), "title": "Aura", "type": "Album", "artists": [{"id": ANN, "name": "Ann"}]}]);
+        let v = if path.contains("/api.acoustid.org/v2/lookup") {
+            if !path.contains("client=program") || !path.contains("user=mine") {
+                let e =
+                    json!({"error": {"code": 4, "message": "invalid API key"}, "status": "error"});
+                return Some(e.to_string().into_bytes());
+            }
+            assert!(
+                path.contains("fingerprint=AQ") && !path.contains("x1"),
+                "{path}"
+            );
+            let song = SONGS
+                .iter()
+                .position(|(_, s)| path.contains(&format!("duration={s}&")))
+                .unwrap();
+            json!({"status": "ok", "results": [{"id": "x", "score": 0.97, "recordings": [
+                {"id": uuid(4, 9), "title": "Something Else", "sources": 1},
+                {"id": uuid(4, song), "title": SONGS[song].0, "sources": 30, "releasegroups": group,
+                    "artists": [{"id": ANN, "name": "Ann"}]}]}]})
+        } else if path.contains("/ws/2/release") {
+            let track = |(i, (t, s)): (usize, &(&str, u32))| {
+                json!({"id": uuid(3, i), "title": t, "length": s * 1000, "recording": {"id": uuid(4, i)},
+                    "artist-credit": [{"name": "Ann", "artist": {"id": ANN}}]})
+            };
+            let tracks: Vec<_> = SONGS.iter().enumerate().map(track).collect();
+            let one = json!({"id": uuid(1, 1), "title": "Aura", "status": "Official", "date": "2003",
+                "artist-credit": [{"name": "Ann", "artist": {"id": ANN}}],
+                "release-group": {"id": uuid(2, 1), "first-release-date": "2003"},
+                "media": [{"format": "CD", "track-count": 3, "tracks": tracks}]});
+            match path {
+                p if p.contains(&format!("/release/{}", uuid(1, 1))) => one,
+                p if p.contains(&format!("release-group={}", uuid(2, 1))) => {
+                    json!({"releases": [one]})
+                }
+                p if p.contains("/release/") => return None,
+                _ => json!({"releases": []}),
+            }
+        } else {
+            return None;
+        };
+        Some(v.to_string().into_bytes())
+    });
+    let config = dir.path().join("groovelint.toml");
+    let s = Server::start_with(dir, &net.address);
+    s.allow_changes();
+    let set = |key: &str| {
+        let text = fs::read_to_string(&config).unwrap();
+        let text = text.split("\n[online]").next().unwrap().to_owned();
+        let online = format!(
+            "\n[online]\nenabled = true\nmusicbrainz = {:?}\nacoustid_key = \"program\"\nacoustid_user = {key:?}\n",
+            net.address
+        );
+        fs::write(&config, text + &online).unwrap();
+    };
+    let here = encode(&[("lib", "1"), ("folder", "Rip")]);
+    let page = || s.get(&format!("/sound?{here}")).body;
+    let wait = || {
+        let end = Instant::now() + Duration::from_secs(30);
+        while page().contains("id=\"lookup\"") {
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    // nothing happens without keys
+    assert!(page().contains("two free keys"));
+    s.post("/sound", &format!("{here}&action=listen"));
+    assert_eq!(net.count(), 0);
+    // a wrong key: said once, not tried for every file, and never shown
+    set("wrong-key");
+    s.post("/sound", &format!("{here}&action=listen"));
+    wait();
+    assert!(page().contains("invalid API key"), "{}", page());
+    let settings = s.get("/settings").body;
+    assert!(settings.contains("acoustid_user") && !settings.contains("wrong-key"));
+    set("mine");
+    s.post("/sound", &format!("{here}&action=listen"));
+    wait();
+    let found = page();
+    assert!(
+        found.contains("Ann – Sun &lt;b&gt; (97 %, 30 people)"),
+        "{found}"
+    );
+    assert!(found.contains("short.wav: too short"), "{found}");
+    assert!(found.contains("3 of 4 files are on"), "{found}");
+    let asked = net.count();
+    page();
+    assert_eq!(net.count(), asked, "the answers are kept");
+
+    // title and artist of single tracks
+    let before = tags(&s.music());
+    let mut form = format!("{here}&action=plan&mode=fill");
+    for part in found.split("<select name=\"").skip(1) {
+        let name = part.split('"').next().unwrap();
+        let chosen = part.split("</select>").next().unwrap();
+        let chosen = chosen
+            .split("<option")
+            .find(|o| o.contains("selected") && !o.contains("value=\"\""));
+        let id = chosen
+            .unwrap()
+            .split("value=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        form += &format!("&{name}={id}");
+    }
+    let a = s.post("/sound", &form);
+    let run = a
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("location: "))
+        .unwrap_or_else(|| panic!("{}", a.body));
+    s.post(run, "action=apply");
+    s.wait_until_idle();
+    let t = groovelint_core::read_track(&s.music().join("Rip/x3.wav")).unwrap();
+    assert_eq!(
+        (t.title.as_deref(), t.artist.as_deref()),
+        (Some("Sun <b>"), Some("Ann"))
+    );
+    assert!(page().contains("Your tags fit"));
+    s.post(run, "action=undo");
+    s.wait_until_idle();
+    assert!(tags(&s.music()) == before);
+
+    // the whole album: only the sound says which one it is, and which file is which track
+    fs::remove_file(s.music().join("Rip/short.wav")).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let part = s.get(&format!("/match/part?{here}&album=")).body;
+    assert!(
+        part.contains("3 of 3 files recognized by their sound"),
+        "{part}"
+    );
+    assert!(part.contains("Hardly any doubt"), "{part}");
+    let first = part.find("x3.wav").unwrap();
+    assert!(first < part.find("x1.wav").unwrap(), "{part}");
 }
 
 /// Three of eight tracks, and a single of the same name that the search names first.

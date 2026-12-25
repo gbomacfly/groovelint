@@ -409,7 +409,14 @@ fn assign(cost: &[Vec<f64>]) -> Vec<usize> {
     out
 }
 
-fn pairs(files: &[&File], release: &Release) -> Vec<Pair> {
+/// What AcoustID said about a file: the recordings that sound like it. Empty: nothing.
+pub type Heard = Vec<String>;
+
+fn sounds(heard: &[Heard], file: usize, song: &Song) -> bool {
+    heard.get(file).is_some_and(|h| h.contains(&song.recording))
+}
+
+fn pairs(files: &[&File], release: &Release, heard: &[Heard]) -> Vec<Pair> {
     let own: Vec<Own> = files.iter().map(|f| own(f)).collect();
     let songs: Vec<_> = release.songs().enumerate().collect();
     if own.is_empty() || songs.is_empty() || own.len().max(songs.len()) > MOST {
@@ -418,9 +425,15 @@ fn pairs(files: &[&File], release: &Release) -> Vec<Pair> {
     let titles: Vec<Name> = songs.iter().map(|(_, s)| Name::new(&s.2.title)).collect();
     let fits: Vec<Vec<f64>> = own
         .iter()
-        .map(|o| {
+        .enumerate()
+        .map(|(file, o)| {
             let one = |(&(i, (d, n, s)), t): (&(usize, (usize, usize, &Song)), &Name)| {
-                fit(o, (i, d, n, s), t)
+                match fit(o, (i, d, n, s), t) {
+                    // the sound says more than any tag, but not against the length
+                    f if f > 0.0 && sounds(heard, file, s) => 0.9 + f * 0.1,
+                    f if heard.get(file).is_some_and(|h| !h.is_empty()) => f * 0.85,
+                    f => f,
+                }
             };
             songs.iter().zip(&titles).map(one).collect()
         })
@@ -518,11 +531,28 @@ pub fn size(album: &Album<'_>) -> Size {
     Size { tracks, least }
 }
 
-pub fn compare(album: &Album<'_>, release: &Release) -> Match {
-    let pairs = pairs(&album.files, release);
+pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
+    let pairs = pairs(&album.files, release, heard);
     let songs: Vec<_> = release.songs().collect();
     let mut reasons = Vec::new();
     let mut say = |tone, text: String| reasons.push((tone, text));
+
+    let known = heard.iter().filter(|h| !h.is_empty()).count();
+    let same = pairs
+        .iter()
+        .filter(|p| sounds(heard, p.file, songs[p.song].2));
+    let same = same.count();
+    if known > 0 {
+        let tone = match same {
+            0 => Tone::Bad,
+            n if n == album.files.len() => Tone::Good,
+            _ => Tone::Doubt,
+        };
+        let files = many(album.files.len(), "file");
+        say(tone, format!("{same} of {files} recognized by their sound"));
+    }
+    // enough to do without any tags
+    let sound = same >= 3 && same == album.files.len();
 
     let titled: Vec<f64> = pairs
         .iter()
@@ -708,8 +738,8 @@ pub fn compare(album: &Album<'_>, release: &Release) -> Match {
 
     let score = (100.0 * sum / weight).round() as u32;
     let whole = largest.is_some_and(|l| l <= NEAR_LENGTH_MS)
-        && title.is_some_and(|t| t > 0.8)
-        && artist.is_some_and(|a| a > 0.8);
+        && title.map_or(sound, |t| t > 0.8)
+        && artist.map_or(sound, |a| a > 0.8);
     // fewer files prove less, so each of them has to fit in every way
     let part = || {
         let enough = total == Some(true) || pairs.len() >= 3;
@@ -761,11 +791,11 @@ pub struct Ranked {
     pub editions: bool,
 }
 
-pub fn rank(album: &Album<'_>, releases: &[Release]) -> Ranked {
+pub fn rank(album: &Album<'_>, releases: &[Release], heard: &[Heard]) -> Ranked {
     let mut order: Vec<(usize, Match)> = releases
         .iter()
         .enumerate()
-        .map(|(i, r)| (i, compare(album, r)))
+        .map(|(i, r)| (i, compare(album, r, heard)))
         .collect();
     let tagged = tagged_release(album);
     let years: BTreeSet<&str> = album
@@ -1089,6 +1119,58 @@ pub fn plan(
         }
     }
     out
+}
+
+/// A track that was recognized by its sound.
+#[derive(Debug, Clone, Default)]
+pub struct Single {
+    pub recording: String,
+    pub title: String,
+    pub artist: String,
+    pub artists: Vec<(String, String)>,
+}
+
+/// Title and artist of a single track; without `replace`, only where there is nothing.
+pub fn plan_single(
+    library: &Path,
+    path: &Path,
+    new: &Single,
+    replace: bool,
+) -> Result<Option<Plan>, String> {
+    if !edit::supported(path) {
+        return Err("this file type cannot be changed yet".to_owned());
+    }
+    let mut wanted = vec![
+        (Field::Title, vec![new.title.clone()]),
+        (Field::Artist, vec![new.artist.clone()]),
+    ];
+    let long = long_names(path);
+    let artists = new.artists.iter().map(|(_, id)| id.clone()).collect();
+    let name = if long { IDS[3].0 } else { IDS[3].1 };
+    wanted.extend(Field::other(name).map(|f| (f, artists)));
+    if !long {
+        let id = vec![new.recording.clone()];
+        wanted.extend(Field::other(IDS[5].1).map(|f| (f, id)));
+    }
+    wanted.retain(|(_, v)| v.iter().all(|v| !v.is_empty()) && !v.is_empty());
+    let present = edit::read(&library.join(path), wanted.iter().map(|w| w.0))?;
+    let (mut before, mut after) = (Fields::new(), Fields::new());
+    for (field, values) in wanted {
+        let old = present.get(&field).cloned().unwrap_or_default();
+        let empty = old.iter().all(|v| v.trim().is_empty());
+        // IDs of somebody else would be wrong beside the new names
+        let id = matches!(field, Field::Other(_));
+        if (empty || replace || id) && !says(field, &old, &values, &new.artists) {
+            before.insert(field, old);
+            after.insert(field, values);
+        }
+    }
+    Ok((!after.is_empty()).then(|| Plan {
+        library: library.to_path_buf(),
+        path: path.to_path_buf(),
+        before: Values::Tags(before),
+        after: Values::Tags(after),
+    }))
 }
 
 #[cfg(test)]

@@ -22,6 +22,8 @@ pub struct Sought {
     pub year: String,
     /// From the tags, or an address that somebody pasted.
     pub release: Option<String>,
+    /// Albums that the sound points to.
+    pub groups: Vec<String>,
 }
 
 impl Service {
@@ -119,10 +121,21 @@ impl Service {
         if hits.is_empty() && !s.title.trim().is_empty() {
             hits = self.hits(config, s)?;
         }
+        for group in s.groups.iter().filter(|g| !wrong(g)) {
+            let found = self.answer(&format!("match/group/{group}"), 0, || {
+                Ok((Found::Hit(self.editions(config, group)?), None))
+            })?;
+            if let Found::Hit(all) = found {
+                hits.extend(all);
+            }
+        }
         hits.retain(|h| !wrong(&h.id) && !wrong(&h.group));
         hits.sort_by_cached_key(|h| {
             let points = |a: f64| (a * 20.0) as u32;
             let mut n = points(alike(&h.title, &s.title));
+            if s.groups.contains(&h.group) {
+                n += 40;
+            }
             if !s.artist.is_empty() && !is_various(&s.artist) {
                 n += points(alike(&h.artist, &s.artist));
             }

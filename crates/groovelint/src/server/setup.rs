@@ -210,7 +210,7 @@ fn feature_of(path: &str) -> Option<Feature> {
         "listen" => Some(Feature::Listen),
         "genres" => Some(Feature::Genres),
         "filenames" => Some(Feature::FileNames),
-        "match" => Some(Feature::Matching),
+        "match" | "sound" => Some(Feature::Matching),
         "covers" => Some(Feature::Covers),
         "sort" => Some(Feature::Sort),
         "playlists" => Some(Feature::Playlists),

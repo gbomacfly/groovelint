@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 25.12.2026. v0.5.2: Matching mit MusicBrainz, auch für unvollständige Alben, Cover aus dem Netz, gespeicherte Netz-Infos mit Refresh, Alben als eine Datei mit Cue-Sheet, neue Dateien automatisch einsortieren, DJ-Laufwerk mit festen Pfaden, Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. v0.4 ist damit fertig. Als Nächstes v0.5. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 25.12.2026. v0.5.3: Erkennen am Klang, Matching mit MusicBrainz, auch für unvollständige Alben, Cover aus dem Netz, gespeicherte Netz-Infos mit Refresh, Alben als eine Datei mit Cue-Sheet, neue Dateien automatisch einsortieren, DJ-Laufwerk mit festen Pfaden, Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. v0.4 ist damit fertig. Als Nächstes v0.5. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -227,14 +227,14 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 ### M5: Cover und Daten aus dem Netz (v0.5)
 **Fertig in v0.5.0: Cover.** Suche nach Künstler und Album bei Cover Art Archive, Deezer und iTunes. Vorschläge nebeneinander, ein Klick übernimmt, auch für Einzeltracks; dazu ein Lauf über alle Alben ohne Cover. Jeder Dienst hat einen eigenen Schalter.
 
-**Fertig in v0.5.1: Matching ganzer Alben**, über dieselbe Vorschau und dasselbe Journal wie jede andere Änderung: IDs aus den Tags, Textsuche, eingefügte Adresse, Bewertung mit Gründen, gemerkte Ablehnungen, Wahl je Feld, Lauf über alle Alben. Offen: Lidarr-IDs, Barcode/Katalognummer/ISRC, AcoustID, Namen in gewünschter Sprache.
+**Fertig in v0.5.1: Matching ganzer Alben**, über dieselbe Vorschau und dasselbe Journal wie jede andere Änderung: IDs aus den Tags, Textsuche, eingefügte Adresse, Bewertung mit Gründen, gemerkte Ablehnungen, Wahl je Feld, Lauf über alle Alben. Offen: Lidarr-IDs, Barcode/Katalognummer/ISRC, Namen in gewünschter Sprache.
 
 **Finden, von sicher nach unsicher:**
 1. Vorhandene MusicBrainz-IDs in den Tags
 2. IDs aus Lidarr per API: Was Lidarr verwaltet, ist schon zugeordnet
 3. Barcode, Katalognummer, ISRC
 4. Textsuche mit bereinigten Namen (ohne „Deluxe“, „Remastered“, „feat.“, Umlaut- und Schreibvarianten)
-5. Fingerprint über AcoustID, auch bei einzelnen Tracks
+5. Fingerprint über AcoustID, auch bei einzelnen Tracks (fertig in v0.5.3)
 6. Weitere Quellen als Provider: Discogs, Deezer, iTunes (Cover, Datenlücken)
 7. Handzuordnung: MusicBrainz-URL einfügen, wird dauerhaft gemerkt
 

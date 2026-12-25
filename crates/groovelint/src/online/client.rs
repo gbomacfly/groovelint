@@ -43,6 +43,8 @@ fn pause(host: &str) -> Duration {
         // about 20 in a minute
         () if of("itunes.apple.com") => 3100,
         () if of("coverartarchive.org") => 300,
+        // 3 per second
+        () if of("acoustid.org") => 350,
         // MusicBrainz allows one per second and blocks who asks more often
         () => 1100,
     })
@@ -90,10 +92,38 @@ impl Client {
     }
 
     pub fn get(&self, url: &str) -> Result<Answer, String> {
+        self.send(url, None)
+    }
+
+    /// A form, packed. The keys in it are never part of an address or a message.
+    pub fn post(&self, url: &str, form: &[(&str, &str)]) -> Result<serde_json::Value, String> {
+        let mut q = form_urlencoded::Serializer::new(String::new());
+        let body = q.extend_pairs(form).finish();
+        let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let packed = std::io::Write::write_all(&mut packed, body.as_bytes())
+            .and_then(|()| packed.finish())
+            .map_err(|e| e.to_string())?;
+        match self.send(url, Some(&packed))? {
+            Answer::Data(d) => serde_json::from_slice(&d)
+                .map_err(|_| format!("{} sent something unexpected", host(url))),
+            Answer::Missing => Err(format!("{} does not know this question", host(url))),
+        }
+    }
+
+    fn send(&self, url: &str, form: Option<&[u8]>) -> Result<Answer, String> {
         let host = host(url).to_owned();
         for attempt in 1.. {
             self.wait(&host);
-            let mut r = match self.agent.get(url).call() {
+            let answer = match form {
+                None => self.agent.get(url).call(),
+                Some(form) => self
+                    .agent
+                    .post(url)
+                    .header("content-type", "application/x-www-form-urlencoded")
+                    .header("content-encoding", "gzip")
+                    .send(form),
+            };
+            let mut r = match answer {
                 Ok(r) => r,
                 Err(e) => return Err(format!("{host} cannot be reached: {e}")),
             };
@@ -103,7 +133,8 @@ impl Client {
                 s => s,
             };
             match status {
-                200 => {
+                // a refused form says why
+                200 | 400 | 401 | 403 if status == 200 || form.is_some() => {
                     let body = r.body_mut().with_config().limit(LARGEST);
                     let data = body.read_to_vec();
                     return data

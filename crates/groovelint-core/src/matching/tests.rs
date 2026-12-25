@@ -2,6 +2,14 @@ use super::*;
 use crate::album::group;
 use crate::Track;
 
+fn cmp(album: &Album<'_>, release: &Release) -> Match {
+    compare(album, release, &[])
+}
+
+fn ranked(album: &Album<'_>, releases: &[Release]) -> Ranked {
+    rank(album, releases, &[])
+}
+
 fn file(path: &str, title: &str, number: u32, seconds: i64) -> File {
     let text = |s: &str| (!s.is_empty()).then(|| s.to_owned());
     File {
@@ -64,7 +72,7 @@ fn a_clean_album_is_sure() {
     let files = album_files();
     let albums = group(&files);
     let right = release("r1", "g1", &SONGS);
-    let m = compare(&albums[0], &right);
+    let m = cmp(&albums[0], &right);
     assert!(m.good && m.score >= 98, "{m:?}");
     assert!(
         m.reasons.iter().all(|(t, _)| *t == Tone::Good),
@@ -76,17 +84,17 @@ fn a_clean_album_is_sure() {
 
     // another album of the same name, but other music
     let other = release("r2", "g2", &[("A", 300), ("B", 90), ("C", 10), ("D", 500)]);
-    let r = rank(&albums[0], &[other.clone(), right.clone()]);
+    let r = ranked(&albums[0], &[other.clone(), right.clone()]);
     assert_eq!(r.order[0].0, 1);
     assert!(r.sure && !r.editions);
-    assert!(!compare(&albums[0], &other).good);
+    assert!(!cmp(&albums[0], &other).good);
     // two editions: the album is sure, the edition is not
-    let r = rank(&albums[0], &[right.clone(), release("r3", "g1", &SONGS)]);
+    let r = ranked(&albums[0], &[right.clone(), release("r3", "g1", &SONGS)]);
     assert!(r.sure && r.editions);
     // two different albums that fit equally well: somebody has to look
-    let r = rank(&albums[0], &[right, release("r3", "g3", &SONGS)]);
+    let r = ranked(&albums[0], &[right, release("r3", "g3", &SONGS)]);
     assert!(!r.sure);
-    assert!(!rank(&albums[0], &[]).sure);
+    assert!(!ranked(&albums[0], &[]).sure);
 }
 
 #[test]
@@ -98,7 +106,7 @@ fn wrong_order_and_spelling() {
         .map(|(n, (t, s))| file(&format!("A/{n}.mp3"), t, 0, s))
         .collect();
     let albums = group(&files);
-    let m = compare(&albums[0], &release("r1", "g1", &SONGS));
+    let m = cmp(&albums[0], &release("r1", "g1", &SONGS));
     let pairs: Vec<_> = m.pairs.iter().map(|p| (p.file, p.song)).collect();
     assert_eq!(pairs, [(3, 0), (2, 1), (1, 2), (0, 3)]);
     // somebody should look at that
@@ -114,12 +122,12 @@ fn other_recordings_and_missing_tracks_are_not_sure() {
     // the live version is a minute longer
     files[1].track.as_mut().unwrap().duration_ms += 60_000;
     let albums = group(&files);
-    let m = compare(&albums[0], &right);
+    let m = cmp(&albums[0], &right);
     assert!(!m.good && m.of_file(1).is_none() && m.of_song(1).is_none());
     let files = album_files();
     // more files than tracks
     let albums = group(&files);
-    let m = compare(&albums[0], &release("r1", "g1", &SONGS[..2]));
+    let m = cmp(&albums[0], &release("r1", "g1", &SONGS[..2]));
     assert!(!m.good && m.pairs.len() == 2);
 }
 
@@ -130,7 +138,7 @@ fn untagged_files_by_name_and_discs() {
         .map(|(n, (t, s))| file(&format!("A/{n:02} - Ann - {t}.mp3"), "", 0, s))
         .collect();
     let albums = group(&files);
-    let m = compare(&albums[0], &release("r1", "g1", &SONGS));
+    let m = cmp(&albums[0], &release("r1", "g1", &SONGS));
     assert_eq!(m.pairs.len(), 4);
     assert!(m.score > 95, "{m:?}");
 
@@ -144,7 +152,7 @@ fn untagged_files_by_name_and_discs() {
         }
     }
     let albums = group(&files);
-    let m = compare(&albums[0], &two);
+    let m = cmp(&albums[0], &two);
     for p in &m.pairs {
         let path = albums[0].files[p.file].path.to_string_lossy().into_owned();
         let disc = if p.song < 2 { "CD 1" } else { "CD 2" };
@@ -280,23 +288,23 @@ fn incomplete_albums() {
             least: 7
         }
     );
-    let m = compare(&albums[0], &right);
+    let m = cmp(&albums[0], &right);
     assert!(m.good && m.score >= 90 && m.score < 100, "{m:?}");
     assert!(has(&m, "5 tracks of 8 missing here"), "{:?}", m.reasons);
     // a single with two of them is something else
     let single = release("r2", "g2", &songs[1..3]);
-    let r = rank(&albums[0], &[single, right.clone()]);
+    let r = ranked(&albums[0], &[single, right.clone()]);
     assert!(r.sure && r.order[0].0 == 1);
     // a whole EP, or the first three of the album?
     let files = some(&[1, 2, 3], "");
     let albums = group(&files);
     let ep = &songs[..3];
-    assert!(!rank(&albums[0], &[release("r3", "g3", ep), right.clone()]).sure);
+    assert!(!ranked(&albums[0], &[release("r3", "g3", ep), right.clone()]).sure);
 
     // two or one only if the tags know how many there are
     for numbers in [&[2, 5][..], &[5]] {
         let files = some(numbers, "");
-        assert!(!compare(&group(&files)[0], &right).good);
+        assert!(!cmp(&group(&files)[0], &right).good);
         let files = some(numbers, "8");
         let albums = group(&files);
         assert_eq!(
@@ -306,7 +314,7 @@ fn incomplete_albums() {
                 least: *numbers.last().unwrap()
             }
         );
-        let m = compare(&albums[0], &right);
+        let m = cmp(&albums[0], &right);
         assert!(
             m.good && has(&m, "number of tracks in your tags is the same"),
             "{m:?}"
@@ -314,7 +322,7 @@ fn incomplete_albums() {
         // with a bonus track it is another edition
         let mut more = songs.clone();
         more.push(("Bonus", 99));
-        let m = compare(&albums[0], &release("r4", "g1", &more));
+        let m = cmp(&albums[0], &release("r4", "g1", &more));
         assert!(
             !m.good && has(&m, "Your tags say 8 tracks, this release has 9"),
             "{m:?}"
@@ -324,7 +332,7 @@ fn incomplete_albums() {
     let files = some(&[1], "8");
     let albums = group(&files);
     let single = release("r5", "g5", &songs[..1]);
-    let r = rank(&albums[0], &[single, right.clone()]);
+    let r = ranked(&albums[0], &[single, right.clone()]);
     assert!(r.sure && r.order[0].0 == 1, "{:?}", r.order);
 
     // one wrong length, title or place, and somebody has to look
@@ -336,7 +344,7 @@ fn incomplete_albums() {
     for c in change {
         let mut files = some(&[2, 5, 7], "8");
         c(files[0].track.as_mut().unwrap());
-        assert!(!compare(&group(&files)[0], &right).good);
+        assert!(!cmp(&group(&files)[0], &right).good);
     }
 }
 
@@ -374,4 +382,39 @@ fn sizes() {
         ("CD 2/", 4, ""),
     ];
     assert_eq!(size(&through), (4, 4));
+}
+
+#[test]
+fn recognized_by_sound() {
+    // no tags, and names that say nothing
+    let mut files = album_files();
+    for (i, f) in files.iter_mut().enumerate() {
+        f.path = format!("Rip/track_{}.mp3", ["c", "a", "d", "b"][i]).into();
+        f.track = Ok(Track {
+            duration_ms: SONGS[i].1 * 1000,
+            ..Track::default()
+        });
+    }
+    let right = release("r1", "g1", &SONGS);
+    let albums = group(&files);
+    let album = &albums[0];
+    assert!(!cmp(album, &right).good);
+    let of = |f: &&File| {
+        let i = files.iter().position(|x| x.path == f.path).unwrap();
+        vec!["other".to_owned(), format!("r-{}", SONGS[i].0)]
+    };
+    let heard: Vec<Heard> = album.files.iter().map(of).collect();
+    let m = compare(album, &right, &heard);
+    assert!(m.good && m.pairs.len() == 4, "{m:?}");
+    for p in &m.pairs {
+        assert!(heard[p.file][1] == format!("r-{}", SONGS[p.song].0));
+    }
+    // one that sounds like something else
+    let mut wrong = heard.clone();
+    wrong[0] = vec!["other".into()];
+    assert!(!compare(album, &right, &wrong).good);
+    // the live version of a track is another length
+    let mut live = right.clone();
+    live.media[0].tracks[0].length_ms += 90_000;
+    assert!(!compare(album, &live, &heard).good);
 }

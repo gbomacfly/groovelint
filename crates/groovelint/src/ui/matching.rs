@@ -15,6 +15,27 @@ pub fn url(library: i64, folder: &str, album: &str) -> String {
     q.finish()
 }
 
+/// To the comparison with an album that the sound pointed to.
+pub fn sound_url(
+    library: i64,
+    folder: &str,
+    rows: &[crate::server::sound::Row],
+    group: &str,
+) -> String {
+    // the same title as the group of these files has
+    let files: Vec<_> = rows.iter().map(|r| r.file.clone()).collect();
+    let albums = groovelint_core::album::group(&files);
+    let title = albums
+        .first()
+        .and_then(|a| a.title.clone())
+        .unwrap_or_default();
+    format!(
+        "{}&{}",
+        url(library, folder, &title),
+        query(&[("id", group)])
+    )
+}
+
 /// The address with everything that was asked for.
 fn full(s: &Subject, path: &str, release: Option<&str>) -> String {
     let mut q = form_urlencoded::Serializer::new(format!("{path}?lib={}", s.lib));
@@ -72,9 +93,15 @@ pub fn album(app: &App, view: &View, s: &Subject) -> Html {
                 p { a href=(folder_url(s.lib, &s.folder)) { "Back to the album" } " · " a href="/match" { "All albums" } }
                 h1 { @if s.album.is_empty() { (visible(&folder_name(&s.folder))) } @else { (visible(&s.album)) } }
                 p .path { (visible(&folder_name(&s.folder))) }
+                @let job = lock(&app.online.sound_job).clone();
+                @if job.progress.running && job.place == (s.lib, s.folder.clone()) {
+                    div #lookup .notice { "Listening: " (job.progress.done) " of " (job.progress.total) " files" }
+                } @else {
+                @if let (true, Some(e)) = (job.place == (s.lib, s.folder.clone()), &job.progress.error) { p .notice { "Last problem: " (visible(e)) } }
                 section #online data-src=(part) aria-live="polite" {
                     p .muted { "Comparing with MusicBrainz … This can take a few seconds, because it answers only one question per second." }
                     noscript { p { a href=(part) { "Show the comparison" } } }
+                }
                 }
             }
         },
@@ -203,6 +230,17 @@ pub fn part(f: &Found<'_>) -> Html {
             } @else if !m.pairs.is_empty() { (take(f, r)) }
         } @else {
             p { "Nothing found on MusicBrainz." }
+        }
+        @if f.new > 0 && !f.ranked.sure {
+            @if f.can_listen {
+                form method="post" action="/match/album" .actions {
+                    (hidden(f.subject))
+                    button name="action" value="listen" { "Recognize by sound" }
+                    span .muted { "Files to listen to: " (f.new) ", about half a second each" }
+                }
+            } @else {
+                p .muted { "groovelint can also recognize music by its sound. " a href="/settings#acoustid" { "Set it up" } }
+            }
         }
         (search(f))
         @if !f.rejected.is_empty() {
@@ -338,6 +376,9 @@ pub fn overview(app: &App, view: &View, o: &Overview) -> Html {
                                     p { "In the background, about 15 albums per minute. What has been found stays, even if you stop." }
                                     (folder_input(""))
                                     label .check { input type="checkbox" name="again" value="1"; span { "Also those that have been compared before" } }
+                                    @if view.config.online.can_listen() {
+                                        label .check { input type="checkbox" name="listen" value="1"; span { "Listen to the files where the tags are not enough" br; span .muted { "About half a second more per file" } } }
+                                    }
                                     div .actions { button .primary name="action" value="start" { "Start" } }
                                 }
                             }

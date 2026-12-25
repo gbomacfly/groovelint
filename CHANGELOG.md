@@ -3,6 +3,17 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.3] - 2026-12-25
+
+### Added
+- *Recognize by sound* finds out what a file without usable tags is, with a fingerprint and AcoustID. It is
+  in the file browser and on the page of each folder. You choose the right hit for each file; title and
+  artist are filled in after a preview. (#25)
+- Matching uses the sound as well: albums without any tags can be recognized, and it is clear which file is
+  which track. When comparing all albums, it can listen where the tags are not enough. (#25)
+- It is off until you enter two free keys of AcoustID in the settings. Only fingerprints and lengths are
+  sent, never the music itself, names or tags. (#25)
+
 ## [0.5.2] - 2026-12-25
 
 ### Added

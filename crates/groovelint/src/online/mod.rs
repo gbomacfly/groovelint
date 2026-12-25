@@ -6,6 +6,7 @@ pub mod countries;
 pub mod covers;
 pub mod matching;
 pub mod musicbrainz;
+pub mod sound;
 mod wiki;
 
 use crate::server::lock;
@@ -143,6 +144,16 @@ pub struct CoversJob {
     pub run: Option<i64>,
 }
 
+/// Recognizing files by their sound.
+#[derive(Debug, Clone, Default)]
+pub struct SoundJob {
+    pub progress: Progress,
+    /// Library and folder.
+    pub place: (i64, String),
+    /// Files whose sound cannot be read, and why.
+    pub skipped: Vec<(String, String)>,
+}
+
 /// What is in the cache about something, and from when.
 #[derive(Debug, Clone)]
 pub struct State {
@@ -152,7 +163,7 @@ pub struct State {
 }
 
 /// Only for choosing; not shown later.
-const TEMPORARY: [&str; 3] = ["covers/", "match/", "release/"];
+const TEMPORARY: [&str; 4] = ["covers/", "match/", "release/", "sound/"];
 
 /// Goes by its age, not by a fixed date.
 const BY_AGE: i64 = -1;
@@ -181,6 +192,8 @@ pub struct Service {
     pub covers_job: Mutex<CoversJob>,
     /// Of comparing all albums.
     pub match_job: Mutex<Progress>,
+    /// Of listening to files.
+    pub sound_job: Mutex<SoundJob>,
     client: Client,
     file: PathBuf,
     cache: Mutex<Option<Connection>>,
@@ -206,6 +219,7 @@ impl Service {
             refresh: Mutex::default(),
             covers_job: Mutex::default(),
             match_job: Mutex::default(),
+            sound_job: Mutex::default(),
             client: Client::new(),
             file: db_file.with_extension("online.db"),
             cache: Mutex::default(),
@@ -242,7 +256,8 @@ impl Service {
                 // covers to choose from are of no use any more after some time
                 let old = "DELETE FROM answer WHERE until < ?1
                            AND (name LIKE 'covers/%' OR name LIKE 'picture/%'
-                             OR name LIKE 'match/%' OR name LIKE 'release/%')";
+                             OR name LIKE 'match/%' OR name LIKE 'release/%'
+                             OR name LIKE 'sound/%')";
                 c.execute(old, [now() as i64])?;
                 Ok(c)
             };

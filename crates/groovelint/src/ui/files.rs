@@ -404,6 +404,9 @@ pub fn panel(p: &Panel) -> Html {
                         span .muted { "No cover" }
                     }
                     @if let Some((lib, f, c)) = &p.listen { (play_button(c, *lib, f)) }
+                    @if let (true, Ok(lib)) = (p.sound, lib.parse()) {
+                        a href=(sound::url(lib, path.rsplit_once('/').map_or("", |(f, _)| f))) { "Recognize by sound" }
+                    }
                     @if let (true, Ok(lib)) = (p.covers, lib.parse()) {
                         a href=(covers::track_url(lib, path)) { "Change cover" }
                     }

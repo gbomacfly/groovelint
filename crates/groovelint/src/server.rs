@@ -16,6 +16,7 @@ pub mod playlists;
 pub mod setup;
 pub mod smart;
 pub mod sort;
+pub mod sound;
 mod thumbs;
 
 use crate::backup::Paths;
@@ -580,6 +581,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/match", get(matching::overview).post(matching::change))
         .route("/match/album", get(matching::album).post(matching::decide))
         .route("/match/part", get(matching::part))
+        .route("/sound", get(sound::show).post(sound::change))
         .route("/cover/online", get(online_covers::picture))
         .route(
             "/cover/edit",
@@ -929,7 +931,21 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let covers = CoverSource::ALL.into_iter();
         let covers: Vec<_> = covers.filter(|s| has("covers", s.id())).collect();
         let (language, server) = (language.trim().to_lowercase(), server.trim().to_owned());
+        let forget = has("acoustid_off", "on");
+        // an empty field means: as it was
+        let key = |name| {
+            let new = field(&form, name).unwrap_or_default().trim();
+            (!new.is_empty()).then(|| new.to_owned())
+        };
+        let (program, user) = (key("acoustid_key"), key("acoustid_user"));
         move |o: &mut Online| {
+            for (to, new) in [(&mut o.acoustid_key, program), (&mut o.acoustid_user, user)] {
+                match new {
+                    _ if forget => to.clear(),
+                    Some(new) => *to = new,
+                    None => {}
+                }
+            }
             o.enabled = on;
             o.language = language;
             o.musicbrainz = server;

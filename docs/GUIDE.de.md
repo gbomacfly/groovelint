@@ -12,6 +12,7 @@ deren Tag.
 - [Genres](#genres)
 - [Tags aus Dateinamen](#tags-aus-dateinamen)
 - [Matching](#matching)
+- [Am Klang erkennen](#am-klang-erkennen)
 - [Cover](#cover)
 - [Dateien sortieren](#dateien-sortieren)
 - [Playlists](#playlists)
@@ -238,6 +239,33 @@ Gut zu wissen:
 - Genres bleiben, wie sie sind. Die von MusicBrainz sind oft zu grob oder fehlen.
 - Ordner mit losen Tracks und Alben als eine Datei mit Cue-Sheet lassen sich noch nicht vergleichen.
 - Die IDs heißen wie bei Picard. In MP3-Dateien fehlt die ID der Aufnahme.
+
+## Am Klang erkennen
+
+Für Dateien, deren Tags und Namen nichts verraten. groovelint hört sich die ersten zwei Minuten an, bildet
+daraus einen Fingerabdruck und fragt [AcoustID](https://acoustid.org), welche Aufnahme das ist.
+
+**Einmal einrichten:** Du brauchst zwei kostenlose Keys. Registrier
+[eine Anwendung](https://acoustid.org/new-application), hol dir [deinen eigenen Key](https://acoustid.org/api-key)
+und trag beide unter *Settings → Recognize music by its sound* ein. Ab 2027 antwortet AcoustID nur noch mit
+beiden. Der Dienst ist für nicht-kommerzielle Nutzung kostenlos.
+
+**Einzelne Tracks:** *Recognize by sound* im Dateibrowser (beim Bild) oder auf der Seite eines Ordners.
+*Listen* braucht etwa eine halbe Sekunde pro Datei. Danach wählst du, was jede Datei ist: Die Prozentzahl sagt,
+wie ähnlich es klingt, die Zahl der Leute, wie viele es bestätigt haben. Bei Dateien ohne Titel oder Künstler
+ist ein klarer Treffer schon ausgewählt. *Preview* trägt Titel und Künstler ein, normalerweise nur dort, wo
+noch nichts steht.
+
+**Alben:** Liegen mehrere Dateien auf demselben Album, nennt die Seite es, und *Compare as an album* führt zum
+[Matching](#matching). Das weiß dann am Klang, welche Datei welcher Track ist, auch ganz ohne Tags. *Matching →
+Listen to the files where the tags are not enough* macht das für alle Alben.
+
+Gut zu wissen:
+
+- Geht mit MP3, FLAC, Ogg Vorbis, WAV, AIFF, AAC und M4A, noch nicht mit Opus, WMA, APE, Musepack, WavPack und DSD.
+- Dateien unter 10 Sekunden sind zu kurz. DJ-Mixe und sehr neue oder seltene Tracks sind oft unbekannt.
+- Verschiedene Versionen können gleich klingen. Schau dir Mixe und Edits in der Vorschau genau an.
+- Gesendet werden Fingerabdruck und Länge der Datei und deine IP-Adresse, nie Musik, Namen oder Tags.
 
 ## Cover
 

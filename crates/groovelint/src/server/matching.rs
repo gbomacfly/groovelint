@@ -54,11 +54,21 @@ pub fn possible(album: &Album<'_>) -> bool {
         && album.files.iter().all(|f| f.sheet.is_none())
 }
 
+/// Also a folder in which no file names an album: the sound may tell which one it is.
+pub fn findable(album: &Album<'_>) -> bool {
+    let names =
+        |t: &groovelint_core::Track| t.album.as_deref().is_some_and(|a| !a.trim().is_empty());
+    let nameless = album.files.len() <= MOST
+        && album.files.iter().all(|f| f.sheet.is_none())
+        && !album.tracks().any(|(_, t)| names(t));
+    possible(album) || nameless
+}
+
 fn find<'a>(files: &'a [File], folder: &str, title: &str) -> Option<Album<'a>> {
     let is = |a: &Album<'_>| {
         a.folder == Path::new(folder) && a.title.as_deref().unwrap_or_default() == title
     };
-    group(files).into_iter().filter(possible).find(is)
+    group(files).into_iter().filter(findable).find(is)
 }
 
 fn uids(album: &Album<'_>) -> Vec<i64> {
@@ -87,6 +97,7 @@ fn sought(album: &Album<'_>) -> Sought {
             .find_map(|(_, t)| year(t.date.as_deref()?))
             .unwrap_or_default(),
         release: matching::tagged_release(album).map(str::to_owned),
+        groups: Vec::new(),
     };
     if s.title.trim().is_empty() {
         let (artist, title) = name.split_once(" - ").unwrap_or(("", &name));
@@ -112,6 +123,17 @@ pub struct Found<'a> {
     pub rejected: Vec<String>,
     pub take: Take,
     pub locked: bool,
+    pub can_listen: bool,
+    /// Files that nobody has listened to.
+    pub new: usize,
+}
+
+fn heard_count(app: &App, album: &Album<'_>) -> usize {
+    let known = |f: &&&File| {
+        let length = f.track.as_ref().map_or(0, |t| t.duration_ms);
+        app.online.heard(f.uid, length).is_some()
+    };
+    album.files.iter().filter(known).count()
 }
 
 fn about(r: &Release, m: &Match) -> String {
@@ -171,6 +193,10 @@ pub(super) async fn part(State(app): State<Arc<App>>, Query(s): Query<Subject>) 
             sought.artist = typed(&s.artist).unwrap_or_default();
             sought.title = typed(&s.title).unwrap_or_default();
         }
+        let (heard, groups) = sound::known(&app, &album);
+        if !s.typed() {
+            sought.groups = groups;
+        }
         let ask = Sought {
             // a pasted address means exactly that
             title: match s.id {
@@ -193,7 +219,7 @@ pub(super) async fn part(State(app): State<Arc<App>>, Query(s): Query<Subject>) 
                 releases.push(r);
             }
         }
-        let ranked = matching::rank(&album, &releases);
+        let ranked = matching::rank(&album, &releases, &heard);
         if !s.typed() && s.release.is_none() {
             remember(&app, &s, &result_of(&releases, &ranked))?;
         }
@@ -211,6 +237,8 @@ pub(super) async fn part(State(app): State<Arc<App>>, Query(s): Query<Subject>) 
             rejected,
             locked: !config.may_write(&all.library.path),
             take: config.matching,
+            can_listen: config.online.can_listen(),
+            new: album.files.len() - heard_count(&app, &album),
         }))
     });
     Ok(html(part.await?))
@@ -275,6 +303,11 @@ pub(super) async fn decide(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                     lock(&app.db).reject(&uids(&album), &id, action == "allow")?;
                 }
             }
+            "listen" => {
+                let files = album.files.iter().map(|f| (*f).clone()).collect();
+                let place = (s.lib, s.folder.clone());
+                sound::start(&app, place, &all.library.path, files)?;
+            }
             "plan" => {
                 if !config.may_write(&all.library.path) {
                     return bad(
@@ -291,7 +324,8 @@ pub(super) async fn decide(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 if field(&form, "remember").is_some() && take != config.matching {
                     app.change_config(|c| c.matching = take.clone())?;
                 }
-                let found = matching::compare(&album, &release);
+                let (heard, _) = sound::known(&app, &album);
+                let found = matching::compare(&album, &release, &heard);
                 let root = &all.library.path;
                 let (plans, left) = matching::plan(root, &album, &release, &found, &take, true);
                 let title = format!(
@@ -429,7 +463,10 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 app.change_config(|c| c.online.enabled = true)?;
             }
             "stop" => lock(&app.online.match_job).stop = true,
-            "start" => start(&app, &folder, field(&form, "again").is_some())?,
+            "start" => {
+                let has = |name| field(&form, name).is_some();
+                start(&app, &folder, has("again"), has("listen"))?;
+            }
             "plan" => return plan_sure(&app, &folder, field(&form, "incomplete").is_some()),
             _ => return Ok(StatusCode::BAD_REQUEST.into_response()),
         }
@@ -438,7 +475,7 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     .await
 }
 
-fn start(app: &Arc<App>, folder: &str, again: bool) -> Result<()> {
+fn start(app: &Arc<App>, folder: &str, again: bool, listen: bool) -> Result<()> {
     if !app.fresh_view()?.config.online.enabled {
         return Ok(());
     }
@@ -471,7 +508,7 @@ fn start(app: &Arc<App>, folder: &str, again: bool) -> Result<()> {
         .name("matching".into())
         .spawn(move || {
             let _end = End(&app);
-            compare_all(&app, open);
+            compare_all(&app, open, listen);
         })?;
     Ok(())
 }
@@ -484,7 +521,7 @@ impl Drop for End<'_> {
     }
 }
 
-fn compare_all(app: &App, open: Vec<(i64, String, String)>) {
+fn compare_all(app: &App, open: Vec<(i64, String, String)>, listen: bool) {
     let mut failures = 0;
     for (lib, folder, album) in open {
         if lock(&app.online.match_job).stop || !app.view().config.online.enabled {
@@ -496,7 +533,7 @@ fn compare_all(app: &App, open: Vec<(i64, String, String)>) {
             album,
             ..Subject::default()
         };
-        let result = compare_one(app, &s);
+        let result = compare_one(app, &s, listen);
         let mut p = lock(&app.online.match_job);
         p.done += 1;
         match result {
@@ -512,7 +549,7 @@ fn compare_all(app: &App, open: Vec<(i64, String, String)>) {
     }
 }
 
-fn compare_one(app: &App, s: &Subject) -> std::result::Result<(), String> {
+fn compare_one(app: &App, s: &Subject, listen: bool) -> std::result::Result<(), String> {
     let error = |e: anyhow::Error| format!("{e:#}");
     let Some(all) = load(app, s.lib, &s.folder).map_err(error)? else {
         return Ok(());
@@ -523,10 +560,20 @@ fn compare_one(app: &App, s: &Subject) -> std::result::Result<(), String> {
     let rejected = lock(&app.db).rejected(&uids(&album));
     let rejected = rejected.map_err(|e| e.to_string())?;
     let config = app.view().config.online.clone();
-    let releases = app
-        .online
-        .releases(&config, &sought(&album), &rejected, true)?;
-    let ranked = matching::rank(&album, &releases);
+    let look = || {
+        let (heard, groups) = sound::known(app, &album);
+        let mut sought = sought(&album);
+        sought.groups = groups;
+        let releases = app.online.releases(&config, &sought, &rejected, true)?;
+        let ranked = matching::rank(&album, &releases, &heard);
+        Ok::<_, String>((releases, ranked))
+    };
+    let (mut releases, mut ranked) = look()?;
+    // it takes longer, so only where the tags are not enough
+    if listen && !ranked.sure && config.can_listen() {
+        sound::listen_now(app, &all.library.path, &album)?;
+        (releases, ranked) = look()?;
+    }
     remember(app, s, &result_of(&releases, &ranked)).map_err(error)
 }
 
@@ -560,7 +607,8 @@ fn plan_sure(app: &App, folder: &str, incomplete: bool) -> Result<Response> {
         let Ok(Some(release)) = release else {
             continue;
         };
-        let found: Match = matching::compare(&album, &release);
+        let (heard, _) = sound::known(app, &album);
+        let found: Match = matching::compare(&album, &release, &heard);
         // the tags may have changed since
         if !found.good || (!incomplete && found.pairs.len() < release.tracks()) {
             continue;

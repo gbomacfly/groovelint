@@ -186,6 +186,8 @@ musicbrainz = "https://musicbrainz.org"   # oder ein eigener Mirror
 refresh_days = 30                 # nach dieser Zeit neu fragen; 0: nur von Hand
 refresh = false                   # true: auch im Hintergrund
 covers = []                       # wer nach Covern gefragt wird: "musicbrainz", "deezer", "itunes"
+acoustid_key = ""                 # um Musik am Klang zu erkennen: Key des Programms
+acoustid_user = ""                # und dein eigener, beide kostenlos von acoustid.org
 
 [matching]                        # was beim Matching von MusicBrainz kommt
 replace = ["title", "artist", "album", "album_artist", "numbers", "date", "ids"]   # ersetzt deine Tags
@@ -284,3 +286,8 @@ cargo run --release -p groovelint-core --example corpus -- /tmp/corpus "$(mktemp
 
 Die Testdateien enthalten drei Sekunden Stille und sind damit viel kleiner als echte
 Musik. Damit gemessene Geschwindigkeiten sind eine Obergrenze.
+
+## Lizenz
+
+[Apache-2.0](LICENSE). Das Programm enthält [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL-2.0) zum
+Dekodieren von Musik, unverändert; der Quellcode liegt dort.

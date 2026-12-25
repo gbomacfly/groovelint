@@ -222,7 +222,8 @@
       },
       {
         "title": "Fingerprints with AcoustID",
-        "body": "For files without usable tags."
+        "body": "For files without usable tags.",
+        "done": true
       },
       {
         "title": "Names in the preferred language or script",

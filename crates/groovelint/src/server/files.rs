@@ -80,6 +80,7 @@ pub struct Panel {
     pub songs: Vec<Song>,
     /// The page for changing it.
     pub covers: bool,
+    pub sound: bool,
     pub locked: bool,
     pub problem: Option<String>,
     pub mp3: bool,
@@ -308,6 +309,7 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
         let picture = thumbs::picture_of_file(&lock(&app.db), library.id, &file.path)?;
         panel.picture = picture.map(|(p, own)| (p.to_string_lossy().into_owned(), own));
         panel.covers = config.config.has(Feature::Covers);
+        panel.sound = config.config.has(Feature::Matching);
         panel.listen = Some((library.id, file.clone(), config.config.clone()));
         panel.songs = ui::songs_of(&library.path, file);
         panel.details = edit::details(&library.path.join(&file.path)).ok();

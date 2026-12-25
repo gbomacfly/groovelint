@@ -12,6 +12,7 @@ GitHub.
 - [Genres](#genres)
 - [Tags from file names](#tags-from-file-names)
 - [Matching](#matching)
+- [Recognize by sound](#recognize-by-sound)
 - [Covers](#covers)
 - [Sorting files](#sorting-files)
 - [Playlists](#playlists)
@@ -234,6 +235,31 @@ Good to know:
 - Genres stay as they are. Genres of MusicBrainz are often too rough or missing.
 - Folders with loose tracks and albums in a single file with a cue sheet cannot be compared yet.
 - The IDs have the names that Picard uses. In MP3 files, the ID of the recording is left out.
+
+## Recognize by sound
+
+For files whose tags and names say nothing. groovelint listens to the first two minutes, makes a fingerprint
+of them and asks [AcoustID](https://acoustid.org) which recording it is.
+
+**Set it up once:** You need two free keys. Register [an application](https://acoustid.org/new-application)
+and get [your own key](https://acoustid.org/api-key), then enter both under *Settings → Recognize music by its
+sound*. From 2027, AcoustID answers only with both. The service is free for non-commercial use.
+
+**Single tracks:** *Recognize by sound* in the file browser (next to the picture) or on the page of a folder.
+*Listen* takes about half a second per file. Then choose what each file is; the percentage says how similar it
+sounds, the number of people how many have confirmed it. For files without title or artist, a clear hit is
+already chosen. *Preview* fills in title and artist, by default only where there is nothing.
+
+**Albums:** If several files are on the same album, the page names it, and *Compare as an album* leads to the
+[matching](#matching), which then knows by the sound which file is which track. This also works without any
+tags. *Matching → Listen to the files where the tags are not enough* does it for all albums.
+
+Good to know:
+
+- Works with MP3, FLAC, Ogg Vorbis, WAV, AIFF, AAC and M4A, not yet with Opus, WMA, APE, Musepack, WavPack and DSD.
+- Files under 10 seconds are too short. DJ mixes and very new or rare tracks are often unknown.
+- Different versions can sound the same to it. Check mixes and edits in the preview.
+- Sent are fingerprint and length of the file, and your IP address, never the music itself, names or tags.
 
 ## Covers
 
