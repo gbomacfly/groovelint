@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 25.12.2026. v0.4.10: Alben als eine Datei mit Cue-Sheet, neue Dateien automatisch einsortieren, DJ-Laufwerk mit festen Pfaden, Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. v0.4 ist damit fertig. Als Nächstes v0.5. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 25.12.2026. v0.5.0: Cover aus dem Netz, gespeicherte Netz-Infos mit Refresh, Alben als eine Datei mit Cue-Sheet, neue Dateien automatisch einsortieren, DJ-Laufwerk mit festen Pfaden, Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. v0.4 ist damit fertig. Als Nächstes v0.5. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -225,7 +225,7 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 **Fertig, wenn:** eine komplette Umsortierung samt Undo wieder exakt den Ausgangszustand ergibt und Traktor nach einem Sync alle Tracks samt Cue-Punkten findet
 
 ### M5: Cover und Daten aus dem Netz (v0.5)
-**Zuerst Cover:** Suche nach Künstler und Album bei Cover Art Archive, Deezer und iTunes. Vorschläge mit Größe nebeneinander, ein Klick übernimmt. Braucht noch kein automatisches Matching.
+**Fertig in v0.5.0: Cover.** Suche nach Künstler und Album bei Cover Art Archive, Deezer und iTunes. Vorschläge nebeneinander, ein Klick übernimmt, auch für Einzeltracks; dazu ein Lauf über alle Alben ohne Cover. Jeder Dienst hat einen eigenen Schalter.
 
 **Dann das Matching**, über dieselbe Vorschau und dasselbe Journal wie jede andere Änderung.
 
@@ -247,7 +247,6 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 - „Meine Tags haben Vorrang“ pro Feld
 - **Unvollständige Alben** zuordnen, auch wenn nur 3 von 12 Tracks da sind
 - Namen in gewünschter Sprache oder Schrift (Alias aus MusicBrainz), z. B. lateinisch statt kyrillisch
-- Cover auch für Einzeltracks
 
 **Seiten für Künstler, Alben und Genres** (fertig in v0.4.3; offen: Pressungen einzeln, verwandte Genres):
 - Oben Infos aus dem Netz: beim Künstler Herkunft, Jahre, Mitglieder, Kurztext, Bild und verwandte Künstler; beim Album Datum, Label, Katalognummer, Pressungen und Trackliste; beim Genre Kurztext und verwandte Genres
@@ -255,7 +254,7 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 - Darunter der eigene Bestand: Alben mit Cover, Einzeltracks, Genres, Jahre, Probleme, jeweils mit Link in den Dateibrowser
 - Alben, die im Bestand fehlen, auf Wunsch ausgegraut dazu
 - Bei gleichnamigen Künstlern einmal wählen, die Wahl wird gemerkt
-- Der eigene Bestand ist sofort da, die Netz-Infos kommen nach und bleiben im Cache
+- Der eigene Bestand ist sofort da, die Netz-Infos kommen nach und bleiben gespeichert, mit Datum und Refresh von Hand oder automatisch (fertig in v0.5.0)
 - Abschaltbar, denn dafür gehen Namen aus der Sammlung an die Quellen; Texte aus Wikipedia nur mit Quellenangabe
 
 **Technik:** zentraler Rate-Limiter je Quelle, dauerhafter Cache, Backoff, eigener MusicBrainz-Mirror per URL.
@@ -361,7 +360,7 @@ Durchgesehen am 23.12.2026, sortiert nach Daumen hoch auf GitHub. Die Zahlen sin
 | Unvollständige Alben zuordnen | [wrtag #84](https://github.com/sentriz/wrtag/issues/84) | 19 | M5 |
 | Warnung bei Hardlinks und Taggen | [Lidarr #1016](https://github.com/Lidarr/Lidarr/issues/1016) | 13 | vorhanden |
 | Doppelte in verschiedenen Formaten | [beets #791](https://github.com/beetbox/beets/issues/791) | 13 | M7 |
-| Cover für Einzeltracks | [beets #132](https://github.com/beetbox/beets/issues/132) | 9 | von Hand vorhanden, Suche in M5 |
+| Cover für Einzeltracks | [beets #132](https://github.com/beetbox/beets/issues/132) | 9 | fertig in v0.5.0 |
 | Suchen und Ersetzen in Tags | [metadata-remote #6](https://github.com/wow-signal-dev/metadata-remote/issues/6) | 7 | M3 |
 | Rechte und Besitzer nicht ändern | [metadata-remote #51](https://github.com/wow-signal-dev/metadata-remote/issues/51) | 5 | vorhanden |
 | Login | [metadata-remote #46](https://github.com/wow-signal-dev/metadata-remote/issues/46) | 4 | M3 |

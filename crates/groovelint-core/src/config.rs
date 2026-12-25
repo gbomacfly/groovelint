@@ -270,16 +270,52 @@ impl Playlists {
     }
 }
 
+/// Where covers can come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CoverSource {
+    /// Its Cover Art Archive.
+    MusicBrainz,
+    Deezer,
+    Itunes,
+}
+
+impl CoverSource {
+    pub const ALL: [Self; 3] = [Self::MusicBrainz, Self::Deezer, Self::Itunes];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::MusicBrainz => "musicbrainz",
+            Self::Deezer => "deezer",
+            Self::Itunes => "itunes",
+        }
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::MusicBrainz => "Cover Art Archive (MusicBrainz)",
+            Self::Deezer => "Deezer",
+            Self::Itunes => "iTunes (Apple)",
+        }
+    }
+}
+
 /// Information from the internet. Names from the library are sent there, so it is off
 /// until somebody switches it on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Online {
+    /// Who is asked for covers; nobody at first.
+    pub covers: Vec<CoverSource>,
     pub enabled: bool,
     /// Of texts from Wikipedia, such as "de"; English if there is none.
     pub language: String,
     /// Or a mirror of your own.
     pub musicbrainz: String,
+    /// After how many days information is asked for again; 0: only by hand.
+    pub refresh_days: u32,
+    /// Not only when a page is opened, but also in the background.
+    pub refresh: bool,
     /// Chosen by hand: name = MusicBrainz ID, empty for "none of them".
     pub artists: BTreeMap<String, String>,
     /// The same for "artist / title".
@@ -289,6 +325,9 @@ pub struct Online {
 impl Default for Online {
     fn default() -> Self {
         Self {
+            covers: Vec::new(),
+            refresh_days: 30,
+            refresh: false,
             enabled: false,
             language: "en".to_owned(),
             musicbrainz: "https://musicbrainz.org".to_owned(),

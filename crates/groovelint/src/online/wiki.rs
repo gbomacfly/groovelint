@@ -1,12 +1,9 @@
 //! Short texts and pictures from Wikipedia.
 
-use super::client::{host, Answer, Client};
+use super::client::{host, server, test_server, Answer, Client};
 use super::musicbrainz::text;
 use super::Text;
 use serde_json::Value;
-
-/// Only for tests: one server that plays all of Wikimedia.
-const TEST_SERVER: &str = "GROOVELINT_TEST_WIKI";
 
 /// Tried in this order if there is no article in the wanted language.
 const OTHERS: [&str; 12] = [
@@ -29,20 +26,9 @@ fn encode(text: &str) -> String {
     out
 }
 
-fn test_server() -> Option<String> {
-    std::env::var(TEST_SERVER).ok().filter(|t| !t.is_empty())
-}
-
 /// Such as upload.wikimedia.org or thumb.wikimedia.org.
 fn of_wikimedia(url: &str) -> bool {
     url.starts_with("https://") && host(url).ends_with(".wikimedia.org")
-}
-
-fn server(name: &str) -> String {
-    match test_server() {
-        Some(test) => format!("{test}/{name}"),
-        None => format!("https://{name}"),
-    }
 }
 
 impl Wiki<'_> {

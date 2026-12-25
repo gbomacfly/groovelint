@@ -207,7 +207,8 @@
     "issues": [
       {
         "title": "Find covers online",
-        "body": "Cover Art Archive, Deezer, iTunes; also for single tracks."
+        "body": "Cover Art Archive, Deezer, iTunes; also for single tracks.",
+        "done": true
       },
       {
         "title": "Matching with MusicBrainz",

@@ -1,8 +1,9 @@
 //! Information from the internet about what is in the library: MusicBrainz and
-//! Wikipedia. Everything is kept, so each question is asked only once a month.
+//! Wikipedia. Everything is kept, and asked for again after some time.
 
 mod client;
 pub mod countries;
+pub mod covers;
 pub mod musicbrainz;
 mod wiki;
 
@@ -132,6 +133,26 @@ pub struct Known {
     pub release: Option<String>,
 }
 
+/// Looking for the covers of all albums without one.
+#[derive(Debug, Clone, Default)]
+pub struct CoversJob {
+    pub progress: Progress,
+    pub found: usize,
+    /// The preview with what has been found.
+    pub run: Option<i64>,
+}
+
+/// What is in the cache about something, and from when.
+#[derive(Debug, Clone)]
+pub struct State {
+    pub made: i64,
+    /// Why it could not be renewed.
+    pub error: Option<String>,
+}
+
+/// Goes by its age, not by a fixed date.
+const BY_AGE: i64 = -1;
+
 /// Looking up the countries of all artists.
 #[derive(Debug, Clone, Default)]
 pub struct Progress {
@@ -142,8 +163,18 @@ pub struct Progress {
     pub error: Option<String>,
 }
 
+/// What is missing because a server did not answer.
+fn trouble<T: Serialize>(found: &Found<T>) -> Option<String> {
+    let data = serde_json::to_value(found).ok()?;
+    data["Hit"]["trouble"].as_str().map(str::to_owned)
+}
+
 pub struct Service {
     pub progress: Mutex<Progress>,
+    /// Of asking again for everything that is old.
+    pub refresh: Mutex<Progress>,
+    /// Of looking for covers.
+    pub covers_job: Mutex<CoversJob>,
     client: Client,
     file: PathBuf,
     cache: Mutex<Option<Connection>>,
@@ -166,6 +197,8 @@ impl Service {
     pub fn new(db_file: &Path) -> Self {
         Self {
             progress: Mutex::default(),
+            refresh: Mutex::default(),
+            covers_job: Mutex::default(),
             client: Client::new(),
             file: db_file.with_extension("online.db"),
             cache: Mutex::default(),
@@ -190,6 +223,19 @@ impl Service {
                         artist TEXT PRIMARY KEY, code TEXT NOT NULL, until INTEGER NOT NULL
                      ) WITHOUT ROWID",
                 )?;
+                let columns =
+                    "SELECT count(*) FROM pragma_table_info('answer') WHERE name = 'made'";
+                if c.query_row(columns, [], |r| r.get::<_, i64>(0))? == 0 {
+                    c.execute_batch(
+                        "ALTER TABLE answer ADD COLUMN made INTEGER NOT NULL DEFAULT 0;
+                         ALTER TABLE answer ADD COLUMN error TEXT;
+                         UPDATE answer SET made = until - 30 * 86400;",
+                    )?;
+                }
+                // covers to choose from are of no use any more after some time
+                let old = "DELETE FROM answer WHERE until < ?1
+                           AND (name LIKE 'covers/%' OR name LIKE 'picture/%')";
+                c.execute(old, [now() as i64])?;
                 Ok(c)
             };
             *cache =
@@ -199,17 +245,26 @@ impl Service {
         work(c).map_err(|e| format!("{}: {e}", self.file.display()))
     }
 
-    fn known<T: for<'a> Deserialize<'a>>(&self, name: &str) -> Result<Option<Found<T>>, String> {
-        let data: Option<String> = self.cache(|c| {
-            c.query_row(
-                "SELECT data FROM answer WHERE name = ?1 AND until > ?2",
-                params![name, now() as i64],
-                |r| r.get(0),
-            )
-            .optional()
+    /// What is in the cache, and whether that is still new enough.
+    fn stored<T: for<'a> Deserialize<'a>>(
+        &self,
+        name: &str,
+        days: u32,
+    ) -> Result<Option<(Found<T>, bool)>, String> {
+        let row: Option<(String, i64, i64)> = self.cache(|c| {
+            let sql = "SELECT data, until, made FROM answer WHERE name = ?1";
+            c.query_row(sql, [name], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                .optional()
         })?;
+        let now = now() as i64;
         // from another version: ask again
-        Ok(data.and_then(|d| serde_json::from_str(&d).ok()))
+        Ok(row.and_then(|(data, until, made)| {
+            let fresh = match until {
+                BY_AGE => days == 0 || made + i64::from(days) * DAY as i64 > now,
+                until => until > now,
+            };
+            Some((serde_json::from_str(&data).ok()?, fresh))
+        }))
     }
 
     fn keep<T: Serialize>(
@@ -219,20 +274,82 @@ impl Service {
         picture: Option<Vec<u8>>,
     ) -> Result<(), String> {
         let data = serde_json::to_value(found).map_err(|e| e.to_string())?;
-        let days = match found {
-            Found::Hit(_) if data["Hit"]["trouble"].is_string() => 1,
-            Found::Hit(_) => 30,
-            _ => 7,
+        let made = now() as i64;
+        let after = |days: u64| made + (days * DAY) as i64;
+        let until = match found {
+            Found::Hit(_) if data["Hit"]["trouble"].is_string() => after(1),
+            // somebody did not answer: only for looking at the page and choosing
+            Found::Hit(_) if data["Hit"]["trouble"].get(0).is_some() => made + 600,
+            Found::Hit(_) if name.starts_with("covers/") => after(30),
+            Found::Hit(_) => BY_AGE,
+            _ => after(7),
         };
         let data = data.to_string();
-        let until = (now() + days * DAY) as i64;
         self.cache(|c| {
             c.execute(
-                "INSERT OR REPLACE INTO answer VALUES (?1, ?2, ?3, ?4)",
-                params![name, until, data, picture],
+                "INSERT OR REPLACE INTO answer (name, until, data, picture, made)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![name, until, data, picture, made],
             )
         })?;
         Ok(())
+    }
+
+    /// Only for something that has been found.
+    pub fn state(&self, name: &str) -> Result<Option<State>, String> {
+        self.cache(|c| {
+            let sql = "SELECT made, error FROM answer WHERE name = ?1 AND data LIKE '{\"Hit\"%'";
+            let state = |r: &rusqlite::Row<'_>| {
+                Ok(State {
+                    made: r.get(0)?,
+                    error: r.get(1)?,
+                })
+            };
+            c.query_row(sql, [name], state).optional()
+        })
+    }
+
+    /// The next one who wants it has to ask again; until then, the old answer stays.
+    pub fn expire(&self, name: &str) -> Result<(), String> {
+        self.cache(|c| c.execute("UPDATE answer SET until = 0 WHERE name = ?1", [name]))
+            .map(drop)
+    }
+
+    /// Kinds and names of everything that is too old, or of `all`; and how much there is.
+    pub fn old(
+        &self,
+        config: &Online,
+        all: bool,
+    ) -> Result<(Vec<(String, String)>, usize), String> {
+        let before = match config.refresh_days {
+            0 => 0,
+            days => now() as i64 - i64::from(days) * DAY as i64,
+        };
+        let now = now() as i64;
+        let mut out = Vec::new();
+        let mut count = 0;
+        let rows: Vec<(String, bool)> = self.cache(|c| {
+            let sql = "SELECT name, (until = ?1 AND made < ?2) OR (until != ?1 AND until < ?3)
+                       FROM answer WHERE data LIKE '{\"Hit\"%' ORDER BY made";
+            let mut q = c.prepare(sql)?;
+            let rows = q.query_map([BY_AGE, before, now], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            rows.collect()
+        })?;
+        for (name, old) in rows {
+            let mut parts = name.splitn(3, '/');
+            let (Some(kind), Some(language), Some(rest)) =
+                (parts.next(), parts.next(), parts.next())
+            else {
+                continue;
+            };
+            if matches!(kind, "artist" | "album" | "genre") && language == config.language {
+                count += 1;
+                if old || all {
+                    out.push((kind.to_owned(), rest.to_owned()));
+                }
+            }
+        }
+        Ok((out, count))
     }
 
     pub fn forget(&self, name: &str) -> Result<(), String> {
@@ -294,22 +411,44 @@ impl Service {
         })
     }
 
-    /// From the cache, or by asking; mistakes are not kept.
+    /// From the cache, or by asking. If that fails, an old answer is better than none.
     fn answer<T: Serialize + for<'a> Deserialize<'a>>(
         &self,
         name: &str,
+        days: u32,
         ask: impl Fn() -> Result<(Found<T>, Option<Vec<u8>>), String>,
     ) -> Result<Found<T>, String> {
-        if let Some(found) = self.known(name)? {
+        if let Some((found, true)) = self.stored(name, days)? {
             return Ok(found);
         }
         let _turn = lock(&self.turn);
-        if let Some(found) = self.known(name)? {
-            return Ok(found);
+        let old = match self.stored(name, days)? {
+            Some((found, true)) => return Ok(found),
+            Some((old @ Found::Hit(_), false)) => Some(old),
+            _ => None,
+        };
+        match (ask(), old) {
+            (Ok((found, picture)), old) => {
+                // half of it is no improvement if everything was there before
+                if let (Some(e), Some(old)) = (trouble(&found), old) {
+                    if trouble(&old).is_none() {
+                        return self.postpone(name, old, &e);
+                    }
+                }
+                self.keep(name, &found, picture)?;
+                Ok(found)
+            }
+            (Err(e), None) => Err(e),
+            (Err(e), Some(old)) => self.postpone(name, old, &e),
         }
-        let (found, picture) = ask()?;
-        self.keep(name, &found, picture)?;
-        Ok(found)
+    }
+
+    /// The old answer stays for another day.
+    fn postpone<T>(&self, name: &str, old: Found<T>, error: &str) -> Result<Found<T>, String> {
+        let again = (now() + DAY) as i64;
+        let sql = "UPDATE answer SET until = ?2, error = ?3 WHERE name = ?1";
+        self.cache(|c| c.execute(sql, params![name, again, error]))?;
+        Ok(old)
     }
 
     fn ask(
@@ -415,28 +554,32 @@ impl Service {
         name: &str,
         owned: &[String],
     ) -> Result<Found<Artist>, String> {
-        self.answer(&cache_name("artist", config, name), || {
-            let id = match config.artists.get(name) {
-                Some(id) if id.is_empty() => return Ok((Found::Nothing, None)),
-                Some(id) => id.clone(),
-                None => match self.choose_artist(config, name, owned)? {
-                    Found::Hit(c) => c.id,
-                    Found::Choose(c) => return Ok((Found::Choose(c), None)),
-                    Found::Nothing => return Ok((Found::Nothing, None)),
-                },
-            };
-            let inc = [("inc", "url-rels artist-rels genres")];
-            let data = self.ask(config, &format!("artist/{id}"), &inc)?;
-            let mut artist = mb::artist(&data);
-            if artist.id.is_empty() {
-                return Ok((Found::Nothing, None));
-            }
-            self.keep_country(name, &artist.country)?;
-            artist.groups = self.groups(config, &artist.id, PAGES)?;
-            let about = self.about(config, &data);
-            (artist.text, artist.trouble) = (about.text, about.trouble);
-            Ok((Found::Hit(artist), about.picture))
-        })
+        self.answer(
+            &cache_name("artist", config, name),
+            config.refresh_days,
+            || {
+                let id = match config.artists.get(name) {
+                    Some(id) if id.is_empty() => return Ok((Found::Nothing, None)),
+                    Some(id) => id.clone(),
+                    None => match self.choose_artist(config, name, owned)? {
+                        Found::Hit(c) => c.id,
+                        Found::Choose(c) => return Ok((Found::Choose(c), None)),
+                        Found::Nothing => return Ok((Found::Nothing, None)),
+                    },
+                };
+                let inc = [("inc", "url-rels artist-rels genres")];
+                let data = self.ask(config, &format!("artist/{id}"), &inc)?;
+                let mut artist = mb::artist(&data);
+                if artist.id.is_empty() {
+                    return Ok((Found::Nothing, None));
+                }
+                self.keep_country(name, &artist.country)?;
+                artist.groups = self.groups(config, &artist.id, PAGES)?;
+                let about = self.about(config, &data);
+                (artist.text, artist.trouble) = (about.text, about.trouble);
+                Ok((Found::Hit(artist), about.picture))
+            },
+        )
     }
 
     fn choose_album(&self, config: &Online, known: &Known) -> Result<Found<String>, String> {
@@ -492,42 +635,50 @@ impl Service {
 
     pub fn album(&self, config: &Online, known: &Known) -> Result<Found<Album>, String> {
         let name = album_name(&known.artist, &known.title);
-        self.answer(&cache_name("album", config, &name), || {
-            let id = match config.albums.get(&name) {
-                Some(id) if id.is_empty() => return Ok((Found::Nothing, None)),
-                Some(id) => id.clone(),
-                None => match self.choose_album(config, known)? {
-                    Found::Hit(id) => id,
-                    Found::Choose(c) => return Ok((Found::Choose(c), None)),
-                    Found::Nothing => return Ok((Found::Nothing, None)),
-                },
-            };
-            let inc = [("inc", "artist-credits releases url-rels genres")];
-            let data = self.ask(config, &format!("release-group/{id}"), &inc)?;
-            let mut album = mb::album(&data);
-            if album.id.is_empty() {
-                return Ok((Found::Nothing, None));
-            }
-            // the tags may name the very release
-            let own = known.release.as_deref().and_then(mb::id);
-            if let Some(release) = own.or_else(|| mb::first_release(&data)) {
-                let inc = [("inc", "labels recordings")];
-                let r = self.ask(config, &format!("release/{release}"), &inc)?;
-                mb::add_release(&mut album, &r);
-            }
-            let about = self.about(config, &data);
-            (album.text, album.trouble) = (about.text, about.trouble);
-            Ok((Found::Hit(album), None))
-        })
+        self.answer(
+            &cache_name("album", config, &name),
+            config.refresh_days,
+            || {
+                let id = match config.albums.get(&name) {
+                    Some(id) if id.is_empty() => return Ok((Found::Nothing, None)),
+                    Some(id) => id.clone(),
+                    None => match self.choose_album(config, known)? {
+                        Found::Hit(id) => id,
+                        Found::Choose(c) => return Ok((Found::Choose(c), None)),
+                        Found::Nothing => return Ok((Found::Nothing, None)),
+                    },
+                };
+                let inc = [("inc", "artist-credits releases url-rels genres")];
+                let data = self.ask(config, &format!("release-group/{id}"), &inc)?;
+                let mut album = mb::album(&data);
+                if album.id.is_empty() {
+                    return Ok((Found::Nothing, None));
+                }
+                // the tags may name the very release
+                let own = known.release.as_deref().and_then(mb::id);
+                if let Some(release) = own.or_else(|| mb::first_release(&data)) {
+                    let inc = [("inc", "labels recordings")];
+                    let r = self.ask(config, &format!("release/{release}"), &inc)?;
+                    mb::add_release(&mut album, &r);
+                }
+                let about = self.about(config, &data);
+                (album.text, album.trouble) = (about.text, about.trouble);
+                Ok((Found::Hit(album), None))
+            },
+        )
     }
 
     pub fn genre(&self, config: &Online, name: &str) -> Result<Found<Text>, String> {
-        self.answer(&cache_name("genre", config, name), || {
-            Ok(match self.wiki(config).genre(name)? {
-                Some(t) => (Found::Hit(t), None),
-                None => (Found::Nothing, None),
-            })
-        })
+        self.answer(
+            &cache_name("genre", config, name),
+            config.refresh_days,
+            || {
+                Ok(match self.wiki(config).genre(name)? {
+                    Some(t) => (Found::Hit(t), None),
+                    None => (Found::Nothing, None),
+                })
+            },
+        )
     }
 }
 

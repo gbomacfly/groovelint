@@ -276,3 +276,18 @@ pub fn add_release(album: &mut Album, v: &Value) {
         }
     }
 }
+
+/// Release groups on which found recordings are: id, title of the recording and artist.
+pub fn groups_of_recordings(v: &Value, most: usize) -> Vec<(String, String, String)> {
+    let mut out: Vec<(String, String, String)> = Vec::new();
+    for r in list(v, "recordings") {
+        for release in list(r, "releases") {
+            let group = text(&release["release-group"], "id");
+            if id(&group).is_some() && !out.iter().any(|(g, ..)| *g == group) {
+                out.push((group, text(r, "title"), credit(r)));
+            }
+        }
+    }
+    out.truncate(most);
+    out
+}

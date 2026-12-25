@@ -98,7 +98,10 @@ Good to know:
 - It is off at first, because names are sent to MusicBrainz and Wikipedia. Only those of pages you open
   are sent, or all artists if you use *Look them up*; never files.
 - MusicBrainz allows one request per second. The first visit to a page takes a few seconds, afterwards the
-  answer is kept for a month in `groovelint.online.db` next to the database. You may delete that file.
+  answer is stored in `groovelint.online.db` next to the database. You may delete that file.
+- Below the information you see from when it is, and *Refresh* gets it anew. After 30 days, opening the
+  page does that by itself. In the settings you can change the number of days, refresh everything at once,
+  or switch on the refresh in the background. If nobody answers, the old information stays.
 - Nothing is written to your files.
 - Set the language of the texts in the settings, such as `de`. Without a text in it, you get
   the English one, or else one in another language.
@@ -202,6 +205,19 @@ for chosen tracks or both.
 
 For a folder or the whole library, groovelint embeds cover files into tracks that have no picture,
 or saves embedded covers as files.
+
+**Covers from the internet:** *Search online* on the page of the cover asks the Cover Art Archive of
+MusicBrainz, Deezer and iTunes. Correct artist and title there if nothing is found. *fits* marks a cover
+that hardly leaves any doubt. For a track that belongs to no album, choose *Change cover* in the file
+browser, and groovelint looks for that track.
+
+*Covers → Find covers online* does it for all albums without a cover, on request also for those with a small
+one. It runs in the background and ends with one preview. Only covers beyond doubt are in it; for the rest,
+open the album from the list below and choose yourself. iTunes allows about 20 requests per minute, so many
+albums take a while. Results are kept for 30 days, so a second run is quick.
+
+At first, nobody is asked. You switch on each service, on the page or in the settings. They get artist and
+title and see your IP address.
 
 Old covers stay in the database so that they can be restored. It grows with every changed cover.
 

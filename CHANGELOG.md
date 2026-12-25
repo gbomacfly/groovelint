@@ -3,6 +3,24 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-25
+
+### Added
+- Find covers online at the Cover Art Archive, Deezer and iTunes, on the page *Change cover*. The best
+  one is preselected if there is hardly any doubt. Also for single tracks. (#22)
+- *Covers → Find covers online* looks for all albums without a cover in the background, on request also
+  for those with a small one. It takes only covers beyond doubt and makes one preview of them. (#22)
+- Each of the three services has its own switch, and all are off at first: artist and title are sent
+  there. (#22)
+- Information about artists, albums and genres shows from when it is, and *Refresh* gets it anew. The
+  settings have *Refresh all now*, the number of days until it is renewed, and a refresh in the
+  background, which is off at first. (#49)
+
+### Changed
+- Information from the internet stays stored until there is something newer. If it cannot be renewed, you
+  see the old one instead of an error. (#49)
+- *Change cover* below a file that belongs to no album is about this one track. (#22)
+
 ## [0.4.10] - 2026-12-25
 
 ### Added

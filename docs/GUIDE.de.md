@@ -101,8 +101,11 @@ Gut zu wissen:
 - Es ist zunächst aus, weil Namen an MusicBrainz und Wikipedia gehen. Gesendet werden nur die der Seiten,
   die du öffnest, oder alle Künstler, wenn du *Look them up* benutzt; nie Dateien.
 - MusicBrainz erlaubt eine Anfrage pro Sekunde. Der erste Besuch einer Seite dauert ein paar Sekunden,
-  danach bleibt die Antwort einen Monat in `groovelint.online.db` neben der Datenbank. Diese Datei darfst
-  du löschen.
+  danach ist die Antwort in `groovelint.online.db` neben der Datenbank gespeichert. Diese Datei darfst du
+  löschen.
+- Unter den Infos steht, von wann sie sind, und *Refresh* holt sie neu. Nach 30 Tagen passiert das beim
+  Öffnen der Seite von selbst. In den Einstellungen änderst du die Zahl der Tage, frischst alles auf einmal
+  auf oder schaltest das Auffrischen im Hintergrund ein. Antwortet niemand, bleiben die alten Infos.
 - In deine Dateien wird nichts geschrieben.
 - Die Sprache der Texte stellst du in den Einstellungen ein, z. B. `de`. Fehlt ein Text darin, kommt der
   englische, sonst einer in einer anderen Sprache.
@@ -206,6 +209,20 @@ gewählte Tracks oder beides.
 
 Für einen Ordner oder die ganze Bibliothek bettet groovelint Cover-Dateien in Tracks ohne Bild ein oder
 legt eingebettete Cover als Datei ab.
+
+**Cover aus dem Netz:** *Search online* auf der Cover-Seite fragt das Cover Art Archive von MusicBrainz,
+Deezer und iTunes. Findet sich nichts, korrigier dort Künstler und Titel. *fits* steht an Covern, bei denen
+es kaum Zweifel gibt. Bei einem Track ohne Album wähl *Change cover* im Dateibrowser, dann sucht groovelint
+nach diesem Track.
+
+*Covers → Find covers online* erledigt das für alle Alben ohne Cover, auf Wunsch auch für die mit einem zu
+kleinen. Das läuft im Hintergrund und endet mit einer gemeinsamen Vorschau. Darin sind nur zweifelsfreie
+Cover; für den Rest öffnest du das Album aus der Liste darunter und wählst selbst. iTunes erlaubt etwa 20
+Anfragen pro Minute, viele Alben brauchen also eine Weile. Ergebnisse bleiben 30 Tage gespeichert, ein
+zweiter Lauf geht daher schnell.
+
+Zunächst wird niemand gefragt. Du schaltest jeden Dienst einzeln ein, auf der Seite oder in den
+Einstellungen. Die Dienste bekommen Künstler und Titel und sehen deine IP-Adresse.
 
 Alte Cover bleiben in der Datenbank, damit sie sich wiederherstellen lassen. Sie wächst also mit jedem
 geänderten Cover.

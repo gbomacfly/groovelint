@@ -47,6 +47,9 @@ pub struct EditPage {
     pub q: String,
     /// Library, folder and name.
     pub hits: Vec<(i64, String, String)>,
+    /// The only track it is wanted for.
+    pub only: Option<String>,
+    pub online: online_covers::Part,
 }
 
 #[derive(Deserialize)]
@@ -58,16 +61,18 @@ pub struct EditQuery {
     from_lib: Option<i64>,
     #[serde(default)]
     from: String,
+    #[serde(flatten)]
+    pub(super) online: online_covers::Question,
 }
 
 /// What the scan knows about a folder and everything below.
-struct Folder {
-    library: Library,
-    files: Vec<File>,
-    covers: Vec<groovelint_core::db::Cover>,
+pub(super) struct Folder {
+    pub library: Library,
+    pub files: Vec<File>,
+    pub covers: Vec<groovelint_core::db::Cover>,
 }
 
-fn load(app: &App, library: i64, folder: &str) -> Result<Option<Folder>> {
+pub(super) fn load(app: &App, library: i64, folder: &str) -> Result<Option<Folder>> {
     let Some(library) = app.libraries.iter().find(|l| l.id == library) else {
         return Ok(None);
     };
@@ -146,6 +151,7 @@ pub(super) async fn edit(State(app): State<Arc<App>>, Query(q): Query<EditQuery>
                 others = sources(&other, &own(&other.files, Path::new(&q.from)).0);
             }
         }
+        let (only, online) = online_covers::part(&app, &view.config, &files, loose, &q.online);
         let track = |f: &&File| TrackChoice {
             path: f.path.to_string_lossy().into_owned(),
             name: f
@@ -169,6 +175,8 @@ pub(super) async fn edit(State(app): State<Arc<App>>, Query(q): Query<EditQuery>
             sources: sources(&folder, &files),
             others,
             hits: search(&app, &q.q)?,
+            only,
+            online,
             q: q.q,
             folder: q.folder,
         };
@@ -241,9 +249,18 @@ pub(super) async fn plan(State(app): State<Arc<App>>, body: Multipart) -> Reply 
         let Some(folder) = load(&app, library, name)? else {
             return Ok(bad_request("This music folder is unknown."));
         };
-        let image = match chosen(&app, get("source"), form.upload.as_deref())? {
-            Some(i) => i,
-            None => return Ok(bad_request("Choose a picture first.")),
+        let (files, loose) = own(&folder.files, Path::new(name));
+        let image = match get("source").strip_prefix("online:") {
+            Some(id) => {
+                let question = online_covers::Question::from_form(&form.values);
+                online_covers::chosen(&app, &files, loose, &question, id)
+            }
+            None => Ok(chosen(&app, get("source"), form.upload.as_deref())?),
+        };
+        let image = match image {
+            Ok(Some(i)) => i,
+            Err(e) => return Ok(bad_request(&e)),
+            Ok(None) => return Ok(bad_request("Choose a picture first.")),
         };
         let max = get("size")
             .parse()
@@ -253,7 +270,6 @@ pub(super) async fn plan(State(app): State<Arc<App>>, body: Multipart) -> Reply 
             Ok(t) => t,
             Err(e) => return Ok(bad_request(&e)),
         };
-        let (files, _) = own(&folder.files, Path::new(name));
         let wanted: BTreeSet<&str> = form
             .values
             .iter()
@@ -339,6 +355,9 @@ pub struct Todo {
     pub save: usize,
     /// Library, folder and name of albums without any cover.
     pub without: Vec<(i64, String, String)>,
+    /// Albums whose cover is too small.
+    pub small: usize,
+    pub job: crate::online::CoversJob,
 }
 
 fn has_picture(f: &File) -> bool {
@@ -404,6 +423,10 @@ fn to_save<'a>(
         .collect()
 }
 
+pub(super) fn has_finding(a: &crate::report::AlbumReport, rule: &str) -> bool {
+    a.findings.iter().any(|f| f.rule == rule)
+}
+
 pub(super) async fn overview(State(app): State<Arc<App>>) -> Reply {
     blocking(move || {
         let view = app.fresh_view()?;
@@ -418,12 +441,15 @@ pub(super) async fn overview(State(app): State<Arc<App>>) -> Reply {
             todo.save += to_save(&files, &covers).len();
         }
         for a in &view.report.albums {
-            if a.findings.iter().any(|f| f.rule == "cover-missing") {
+            if has_finding(a, "cover-missing") {
                 let name = [a.artist.as_deref(), a.title.as_deref()];
                 let name = name.into_iter().flatten().collect::<Vec<_>>().join(" – ");
                 todo.without.push((a.library_id, a.folder.clone(), name));
             }
         }
+        let small = |a: &&crate::report::AlbumReport| has_finding(a, "cover-small");
+        todo.small = view.report.albums.iter().filter(small).count();
+        todo.job = lock(&app.online.covers_job).clone();
         Ok(html(ui::covers::overview(&app, &view, &todo)))
     })
     .await

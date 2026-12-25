@@ -201,7 +201,7 @@ fn store(app: &App, step: Step, form: &[(String, String)]) -> Result<()> {
 
 /// Which feature a page belongs to.
 fn feature_of(path: &str) -> Option<Feature> {
-    if path == "/cover/edit" {
+    if path == "/cover/edit" || path == "/cover/online" {
         return Some(Feature::Covers);
     }
     match path.split('/').nth(1)? {

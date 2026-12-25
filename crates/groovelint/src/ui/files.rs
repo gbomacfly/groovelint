@@ -340,7 +340,7 @@ fn table(c: &Config, l: &Listing, start: &Place) -> Html {
 }
 
 /// The date where the server is.
-fn day(seconds: i64) -> String {
+pub(super) fn day(seconds: i64) -> String {
     let time = jiff::Timestamp::from_second(seconds).unwrap_or_default();
     let time = time.to_zoned_datetime(jiff::tz::TimeZone::system());
     time.strftime("%Y-%m-%d").to_string()
@@ -405,7 +405,7 @@ pub fn panel(p: &Panel) -> Html {
                     }
                     @if let Some((lib, f, c)) = &p.listen { (play_button(c, *lib, f)) }
                     @if let (true, Ok(lib)) = (p.covers, lib.parse()) {
-                        a href=(covers::edit_url(lib, path.rsplit_once('/').map_or("", |(f, _)| f))) { "Change cover" }
+                        a href=(covers::track_url(lib, path)) { "Change cover" }
                     }
                 }
             }

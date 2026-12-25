@@ -183,6 +183,9 @@ id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both
 enabled = false                   # true: MusicBrainz und Wikipedia fragen
 language = "en"                   # Sprache der Texte, z. B. "de"
 musicbrainz = "https://musicbrainz.org"   # oder ein eigener Mirror
+refresh_days = 30                 # nach dieser Zeit neu fragen; 0: nur von Hand
+refresh = false                   # true: auch im Hintergrund
+covers = []                       # wer nach Covern gefragt wird: "musicbrainz", "deezer", "itunes"
 
 [sort]                            # was in [ ] steht, fällt weg, wenn das Feld leer ist
 album = "<genre>/<album artist>/<album>[ (<year>)]/<track> - <title>"

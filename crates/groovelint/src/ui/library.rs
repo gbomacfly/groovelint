@@ -298,6 +298,18 @@ pub fn switched_off(s: &Subject) -> Html {
     }
 }
 
+/// From when the information is, and a button for new information.
+pub fn age(s: &Subject, state: &online::State) -> Html {
+    html! {
+        div .age .muted {
+            span { "Information from " (files::day(state.made))
+                @if let Some(e) = &state.error { ". It could not be renewed: " (visible(e)) }
+            }
+            (again(s, "Refresh"))
+        }
+    }
+}
+
 fn again(s: &Subject, text: &str) -> Html {
     html! {
         form method="post" action="/library/online" { (hidden(s)) button name="action" value="again" { (text) } }

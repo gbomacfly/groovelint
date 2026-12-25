@@ -12,9 +12,41 @@ const AGENT: &str = concat!(
     env!("CARGO_PKG_REPOSITORY"),
     " )"
 );
-const LARGEST: u64 = 8 << 20;
+const LARGEST: u64 = 12 << 20;
 /// How often a busy server is asked again.
 const TRIES: u32 = 3;
+
+/// Only for tests: one server that plays all the others.
+const TEST_SERVER: &str = "GROOVELINT_TEST_WIKI";
+
+pub fn test_server() -> Option<String> {
+    std::env::var(TEST_SERVER).ok().filter(|t| !t.is_empty())
+}
+
+pub fn server(name: &str) -> String {
+    match test_server() {
+        Some(test) => format!("{test}/{name}"),
+        None => format!("https://{name}"),
+    }
+}
+
+/// How long to wait between two requests.
+fn pause(host: &str) -> Duration {
+    let of = |name: &str| host.ends_with(name);
+    Duration::from_millis(match () {
+        () if host.starts_with("127.0.0.1") => 0,
+        () if of("wikipedia.org") || of("wikimedia.org") => 100,
+        // servers for pictures
+        () if of(".dzcdn.net") || of(".mzstatic.com") => 50,
+        // 50 in 5 seconds
+        () if of("deezer.com") => 120,
+        // about 20 in a minute
+        () if of("itunes.apple.com") => 3100,
+        () if of("coverartarchive.org") => 300,
+        // MusicBrainz allows one per second and blocks who asks more often
+        () => 1100,
+    })
+}
 
 pub struct Client {
     agent: ureq::Agent,
@@ -45,13 +77,8 @@ impl Client {
         }
     }
 
-    /// MusicBrainz allows one request per second and blocks who asks more often.
     fn wait(&self, host: &str) {
-        let pause = match host.contains("wikipedia.org") || host.contains("wikimedia.org") {
-            true => Duration::from_millis(100),
-            false if host.starts_with("127.0.0.1") => Duration::ZERO,
-            false => Duration::from_millis(1100),
-        };
+        let pause = pause(host);
         let until = {
             let mut next = crate::server::lock(&self.next);
             let now = Instant::now();
@@ -70,7 +97,12 @@ impl Client {
                 Ok(r) => r,
                 Err(e) => return Err(format!("{host} cannot be reached: {e}")),
             };
-            match r.status().as_u16() {
+            // Apple says "forbidden" for "too often"
+            let status = match r.status().as_u16() {
+                403 if host == "itunes.apple.com" => 429,
+                s => s,
+            };
+            match status {
                 200 => {
                     let body = r.body_mut().with_config().limit(LARGEST);
                     let data = body.read_to_vec();

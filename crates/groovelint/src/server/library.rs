@@ -3,6 +3,7 @@
 use super::*;
 use crate::online::{album_name, cache_name, musicbrainz, Known, Progress};
 use groovelint_core::album::key;
+use groovelint_core::config::Online;
 use groovelint_core::db::File;
 use groovelint_core::overview::{albums, Item, Kind, Owned};
 
@@ -222,34 +223,169 @@ pub(super) async fn online(State(app): State<Arc<App>>, Query(s): Query<Subject>
         if files.is_empty() {
             return Ok(maud::html! {});
         }
-        let tracks = || files.iter().filter_map(|(_, f)| f.track.as_ref().ok());
-        let part = match s.kind {
-            Kind::Artist => {
-                let titles = tracks().flat_map(|t| [t.album.clone(), t.title.clone()]);
-                let titles: BTreeSet<String> = titles.flatten().collect();
-                let titles: Vec<String> = titles.into_iter().collect();
-                let found = app.online.artist(&config, &s.name, &titles);
-                found.map(|f| ui::library::artist(&s, &f, &albums(&files).0))
+        Ok(match ask(&app, &config, &s, &files) {
+            Err(e) => ui::library::failed(&s, &e),
+            Ok(part) => {
+                let state = app.online.state(&stored_name(&config, &s));
+                let state = state.map_err(anyhow::Error::msg)?;
+                maud::html! { (part) @if let Some(state) = state { (ui::library::age(&s, &state)) } }
             }
-            Kind::Album => {
-                let known = Known {
-                    title: s.name.clone(),
-                    artist: s.artist.clone(),
-                    release: tracks().find_map(|t| t.mb_release_id.clone()),
-                };
-                let titles = tracks().filter_map(|t| t.title.clone());
-                let titles: Vec<String> = titles.collect();
-                let found = app.online.album(&config, &known);
-                found.map(|f| ui::library::album(&s, &f, &titles))
-            }
-            Kind::Genre => {
-                let found = app.online.genre(&config, &s.name);
-                found.map(|f| ui::library::genre(&s, &f))
-            }
-        };
-        Ok(part.unwrap_or_else(|e| ui::library::failed(&s, &e)))
+        })
     });
     Ok(html(part.await?))
+}
+
+/// Under which name the cache knows it.
+fn stored_name(config: &Online, s: &Subject) -> String {
+    match s.kind {
+        Kind::Artist => cache_name("artist", config, &s.name),
+        Kind::Album => cache_name("album", config, &album_name(&s.artist, &s.name)),
+        Kind::Genre => cache_name("genre", config, &s.name),
+    }
+}
+
+/// What the internet knows, from the cache or by asking.
+fn ask(
+    app: &App,
+    config: &Online,
+    s: &Subject,
+    files: &[(i64, File)],
+) -> std::result::Result<maud::Html, String> {
+    let tracks = || files.iter().filter_map(|(_, f)| f.track.as_ref().ok());
+    match s.kind {
+        Kind::Artist => {
+            let titles = tracks().flat_map(|t| [t.album.clone(), t.title.clone()]);
+            let titles: BTreeSet<String> = titles.flatten().collect();
+            let titles: Vec<String> = titles.into_iter().collect();
+            let found = app.online.artist(config, &s.name, &titles);
+            found.map(|f| ui::library::artist(s, &f, &albums(files).0))
+        }
+        Kind::Album => {
+            let known = Known {
+                title: s.name.clone(),
+                artist: s.artist.clone(),
+                release: tracks().find_map(|t| t.mb_release_id.clone()),
+            };
+            let titles = tracks().filter_map(|t| t.title.clone());
+            let titles: Vec<String> = titles.collect();
+            let found = app.online.album(config, &known);
+            found.map(|f| ui::library::album(s, &f, &titles))
+        }
+        Kind::Genre => {
+            let found = app.online.genre(config, &s.name);
+            found.map(|f| ui::library::genre(s, &f))
+        }
+    }
+}
+
+/// Asks again for everything, or switches off what is running.
+pub(super) async fn refresh(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    let stop = field(&fields(&body), "action") == Some("stop");
+    blocking(move || {
+        if stop {
+            lock(&app.online.refresh).stop = true;
+        } else if app.fresh_view()?.config.online.enabled {
+            start_refresh(&app, true)?;
+        }
+        Ok(Redirect::to("/settings#online").into_response())
+    })
+    .await
+}
+
+fn start_refresh(app: &Arc<App>, all: bool) -> Result<()> {
+    let config = app.view().config.online.clone();
+    let (old, _) = app.online.old(&config, all).map_err(anyhow::Error::msg)?;
+    {
+        let mut p = lock(&app.online.refresh);
+        if p.running || old.is_empty() {
+            return Ok(());
+        }
+        *p = Progress {
+            running: true,
+            total: old.len(),
+            ..Progress::default()
+        };
+    }
+    let app = app.clone();
+    std::thread::Builder::new()
+        .name("refresh".into())
+        .spawn(move || renew(&app, &old))?;
+    Ok(())
+}
+
+/// Every hour, if the user wants that.
+pub(super) fn keep_fresh(app: &Arc<App>) {
+    const HOUR: Duration = Duration::from_secs(3600);
+    std::thread::sleep(HOUR / 12);
+    loop {
+        let online = app.view().config.online.clone();
+        if online.enabled && online.refresh && online.refresh_days > 0 {
+            if let Err(e) = start_refresh(app, false) {
+                eprintln!("groovelint: refreshing: {}", visible(&format!("{e:#}")));
+            }
+        }
+        std::thread::sleep(HOUR);
+    }
+}
+
+fn renew(app: &App, all: &[(String, String)]) {
+    let mut failed = 0;
+    for (kind, name) in all {
+        let config = app.view().config.online.clone();
+        if lock(&app.online.refresh).stop || !config.enabled {
+            break;
+        }
+        let result = renew_one(app, &config, kind, name);
+        let mut p = lock(&app.online.refresh);
+        p.done += 1;
+        if let Err(e) = result {
+            p.error = Some(e);
+            failed += 1;
+            // without the internet there is no point in going on
+            if failed == 5 {
+                break;
+            }
+        } else {
+            failed = 0;
+        }
+    }
+    lock(&app.online.refresh).running = false;
+}
+
+fn renew_one(
+    app: &App,
+    config: &Online,
+    kind: &str,
+    name: &str,
+) -> std::result::Result<(), String> {
+    let new = |kind, name: &str, artist: &str| Subject {
+        kind,
+        name: name.to_owned(),
+        artist: artist.to_owned(),
+    };
+    let possible: Vec<Subject> = match kind {
+        "artist" => vec![new(Kind::Artist, name, "")],
+        "genre" => vec![new(Kind::Genre, name, "")],
+        // "AC / DC / Live": only one of them is in the library
+        _ => name
+            .match_indices(" / ")
+            .map(|(i, m)| new(Kind::Album, &name[i + m.len()..], &name[..i]))
+            .collect(),
+    };
+    let error = |e: anyhow::Error| format!("{e:#}");
+    for s in &possible {
+        let files = files(app, s).map_err(error)?;
+        if files.is_empty() {
+            continue;
+        }
+        let stored = stored_name(config, s);
+        app.online.expire(&stored)?;
+        ask(app, config, s, &files)?;
+        let state = app.online.state(&stored)?;
+        return state.and_then(|s| s.error).map_or(Ok(()), Err);
+    }
+    // it is not in the library any more
+    app.online.forget(&cache_name(kind, config, name))
 }
 
 pub(super) async fn picture(State(app): State<Arc<App>>, Query(s): Query<Subject>) -> Reply {
@@ -321,18 +457,17 @@ pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body
                     };
                 })?;
             }
-            _ => {}
+            // the old answer stays until there is a new one
+            _ => {
+                let name = stored_name(&app.view().config.online, &s);
+                app.online.expire(&name).map_err(anyhow::Error::msg)?;
+                return Ok(Redirect::to(&to).into_response());
+            }
         }
-        let kind = match s.kind {
-            Kind::Artist => "artist",
-            Kind::Album => "album",
-            Kind::Genre => "genre",
-        };
-        let config = &app.view().config.online;
-        let forgotten = app.online.forget(&cache_name(kind, config, &name));
-        forgotten.map_err(anyhow::Error::msg)?;
+        let name = stored_name(&app.view().config.online, &s);
+        app.online.forget(&name).map_err(anyhow::Error::msg)?;
         if s.kind == Kind::Artist {
-            let forgotten = app.online.forget_country(&name);
+            let forgotten = app.online.forget_country(&s.name);
             forgotten.map_err(anyhow::Error::msg)?;
         }
         Ok(Redirect::to(&to).into_response())

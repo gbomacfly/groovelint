@@ -10,6 +10,7 @@ pub mod groups;
 pub mod library;
 mod listen;
 mod mapping;
+pub mod online_covers;
 pub mod playlists;
 pub mod setup;
 pub mod smart;
@@ -30,7 +31,7 @@ use axum::routing::{get, post};
 use axum::Router;
 use groovelint_core::album::group;
 use groovelint_core::check::{check, Covers, REQUIRED, RULES};
-use groovelint_core::config::{Config, Feature, Ignore};
+use groovelint_core::config::{Config, CoverSource, Feature, Ignore, Online};
 use groovelint_core::cover::image_type;
 use groovelint_core::db::{Db, Library};
 use groovelint_core::journal::Plan;
@@ -94,7 +95,7 @@ pub struct App {
     /// Found by the last scan or created since; some may be gone.
     playlists: Mutex<Vec<playlists::Name>>,
     exports: Mutex<export::Exports>,
-    online: crate::online::Service,
+    pub(crate) online: crate::online::Service,
     /// Several requests for a scan are one.
     scan_queued: AtomicBool,
     /// Only one change of the configuration or the view at a time.
@@ -273,6 +274,11 @@ pub fn serve(o: Options) -> Result<()> {
     std::thread::Builder::new()
         .name("scan".into())
         .spawn(move || work(&scanner, scan_db, &queue, pause, settle))?;
+
+    let fresh = app.clone();
+    std::thread::Builder::new()
+        .name("fresh".into())
+        .spawn(move || library::keep_fresh(&fresh))?;
 
     let backup_db = Db::open(&o.db_file)?;
     let keeper = app.clone();
@@ -569,6 +575,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/folder", get(folder))
         .route("/cover", get(cover))
         .route("/covers", get(covers::overview).post(covers::plan_all))
+        .route("/covers/online", post(online_covers::change))
+        .route("/cover/online", get(online_covers::picture))
         .route(
             "/cover/edit",
             get(covers::edit)
@@ -589,6 +597,7 @@ fn router(app: Arc<App>) -> Router {
             get(library::online).post(library::change),
         )
         .route("/library/picture", get(library::picture))
+        .route("/library/refresh", post(library::refresh))
         .route("/files", get(files::browse))
         .route("/files/show", post(files::show))
         .route("/files/change", post(files::change))
@@ -911,7 +920,19 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let online = field(&form, "online_language").map(|language| {
         let server = field(&form, "online_server").unwrap_or("https://musicbrainz.org");
         let on = has("online", "on");
-        (on, language.trim().to_lowercase(), server.trim().to_owned())
+        let days = field(&form, "refresh_days").and_then(|d| d.trim().parse().ok());
+        let refresh = has("refresh", "on");
+        let covers = CoverSource::ALL.into_iter();
+        let covers: Vec<_> = covers.filter(|s| has("covers", s.id())).collect();
+        let (language, server) = (language.trim().to_lowercase(), server.trim().to_owned());
+        move |o: &mut Online| {
+            o.enabled = on;
+            o.language = language;
+            o.musicbrainz = server;
+            o.refresh_days = days.unwrap_or(o.refresh_days).min(3650);
+            o.refresh = refresh;
+            o.covers = covers;
+        }
     });
     let sync = field(&form, "id3v1").unwrap_or("off").to_owned();
     let sync = serde_json::from_value(sync.into()).unwrap_or_default();
@@ -925,10 +946,8 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             if let Some(off) = features {
                 c.features_off = off;
             }
-            if let Some((on, language, server)) = online {
-                c.online.enabled = on;
-                c.online.language = language;
-                c.online.musicbrainz = server;
+            if let Some(set) = online {
+                set(&mut c.online);
             }
             c.disabled = disabled;
             c.required_tags = required_tags;
@@ -1239,6 +1258,12 @@ async fn run_action(State(app): State<Arc<App>>, UrlPath(id): UrlPath<i64>, body
     let form = fields(&body);
     let change = field(&form, "change").and_then(|c| c.parse().ok());
     let here = format!("/changes/{id}");
+    if online_covers::fills(&app, id) {
+        let text = "groovelint is still looking for covers for this preview. Wait until it is \
+                    done, or stop it on the page “Covers”.";
+        let page = html(ui::message("Not finished yet", text));
+        return Ok((StatusCode::CONFLICT, page).into_response());
+    }
     let to = match (field(&form, "action"), change) {
         (Some("apply"), _) => {
             // a double click is one request

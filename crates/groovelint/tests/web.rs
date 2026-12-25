@@ -2728,6 +2728,34 @@ fn library_pages() {
     online(&ann);
     assert_eq!(net.count(), asked, "the answer is kept");
 
+    // when it is from, and new information if somebody wants that
+    assert!(online(&ann).contains("Information from 20"));
+    let again = encode(&ann);
+    assert_eq!(s.post("/library/online", &again).status, 303);
+    online(&ann);
+    assert!(net.count() > asked);
+    // the old one is better than none
+    let with = fs::read_to_string(&config).unwrap();
+    fs::write(&config, with.replace(&net.address, "http://127.0.0.1:9")).unwrap();
+    assert_eq!(s.post("/library/online", &again).status, 303);
+    let old = online(&ann);
+    assert!(
+        old.contains("Ann legt auf") && old.contains("could not be renewed"),
+        "{old}"
+    );
+    fs::write(&config, with).unwrap();
+    let settings = || s.get("/settings").body;
+    assert!(settings().contains("Refresh all now"));
+    let asked = net.count();
+    assert_eq!(s.post("/library/refresh", "").status, 303);
+    let end = Instant::now() + Duration::from_secs(20);
+    while settings().contains("id=\"refreshing\"") {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(net.count() > asked);
+    assert!(!online(&ann).contains("could not be renewed"));
+
     // the flag leads to everything from there
     assert!(
         page.contains("/library?view=artist&amp;country=DE"),
@@ -2815,6 +2843,184 @@ fn library_pages() {
         text.contains("language = \"fr\"") && text.contains("enabled = false"),
         "{text}"
     );
+}
+
+/// Deezer knows Ann, Apple only something else, and the archive nothing.
+fn cover_shops(path: &str, own: &str) -> Option<Vec<u8>> {
+    use serde_json::json;
+    let has = |parts: &[&str]| parts.iter().all(|p| path.contains(p));
+    let v = if has(&["/api.deezer.com/search/album", "Aura"]) {
+        let album = |title: &str, artist: &str, tracks: u32, picture: &str| {
+            json!({"title": title, "artist": {"name": artist}, "nb_tracks": tracks,
+                "link": "https://www.deezer.com/album/1", "cover_medium": format!("{own}/{picture}"),
+                "cover_xl": format!("{own}/{picture}?xl")})
+        };
+        json!({"data": [
+            album("Aura <b>", "Somebody", 2, "red.jpg"),
+            album("Aura", "Ann", 2, "blue.jpg"),
+            {"title": "Aura", "artist": {"name": "Ann"}, "nb_tracks": 2,
+                "cover_medium": "http://169.254.169.254/x", "cover_xl": "http://169.254.169.254/x"},
+        ]})
+    } else if has(&["/api.deezer.com/search/track", "Loose"]) {
+        json!({"data": [{"title": "Loose Song", "artist": {"name": "Bob"}, "link": "https://www.deezer.com/track/1",
+            "album": {"cover_medium": format!("{own}/red.jpg"), "cover_xl": format!("{own}/red.jpg?xl")}}]})
+    } else if has(&["/api.deezer.com/"]) {
+        json!({"data": []})
+    } else if has(&["/itunes.apple.com/", "Broken"]) {
+        return Some(b"busy".to_vec());
+    } else if has(&["/itunes.apple.com/"]) {
+        json!({"results": [{"collectionName": "Else", "artistName": "Ann", "trackCount": 9,
+            "artworkUrl100": format!("{own}/red.jpg/100x100bb.jpg")}]})
+    } else if has(&["/ws/2/"]) {
+        json!({"release-groups": [], "recordings": []})
+    } else if has(&["/red.jpg"]) {
+        return Some(jpeg(700, 250));
+    } else if has(&["/blue.jpg"]) {
+        return Some(jpeg(1100, 3));
+    } else {
+        return None;
+    };
+    Some(v.to_string().into_bytes())
+}
+
+#[test]
+fn covers_from_the_internet() {
+    let net = Internet::start(cover_shops);
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    let add = |file: &str, artist: &str, album: &str, title: &str| {
+        let path = music.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, SILENCE).unwrap();
+        let mut tags = vec![(Field::Artist, artist), (Field::Title, title)];
+        if !album.is_empty() {
+            tags.push((Field::Album, album));
+        }
+        let tags = tags.iter().map(|(f, v)| (*f, vec![(*v).to_owned()]));
+        edit::write(&path, 1, &tags.collect()).unwrap();
+    };
+    for n in ["1", "2"] {
+        add(&format!("Ann/Aura/{n}.mp3"), "Ann", "Aura", n);
+        add(&format!("Ann/Unknown/{n}.mp3"), "Ann", "Nobody Knows", n);
+        add(&format!("Ann/Broken/{n}.mp3"), "Ann", "Broken", n);
+    }
+    add("Mix/a.mp3", "Bob", "", "Loose Song");
+    add("Mix/b.mp3", "Cat", "", "Other Song");
+    let config = dir.path().join("groovelint.toml");
+    let s = Server::start_with(dir, &net.address);
+    s.allow_changes();
+    // nothing in a test may ask the real servers
+    let text = fs::read_to_string(&config).unwrap();
+    let test = format!("{text}\n[online]\nmusicbrainz = {:?}\n", net.address);
+    fs::write(&config, test).unwrap();
+
+    let page = |q: &[(&str, &str)]| {
+        let all = [&[("lib", "1")], q].concat();
+        s.get(&format!("/cover/edit?{}", encode(&all)))
+    };
+    let aura = [("folder", "Ann/Aura"), ("online", "1")];
+    assert!(page(&aura).body.contains("Switch on"));
+    assert!(s.get("/covers").body.contains("Switch on"));
+    assert_eq!(s.post("/covers/online", "action=start").status, 303);
+    assert_eq!(net.count(), 0, "nobody is asked before that");
+    let on = "action=on&covers=deezer&covers=itunes&covers=musicbrainz&back=https://evil.example/";
+    let a = s.post("/covers/online", on);
+    assert!(a.head.contains("location: /covers\r\n"), "{}", a.head);
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(
+        text.contains("\"deezer\"") && text.contains(&net.address),
+        "{text}"
+    );
+
+    // the right one is already chosen
+    let found = page(&aura).body;
+    assert!(found.contains("Aura &lt;b&gt;"), "{found}");
+    assert!(!found.contains("169.254"), "only known servers");
+    let ids = |page: &str| -> Vec<String> {
+        let all = page.split("value=\"online:").skip(1);
+        all.map(|p| p.split('"').next().unwrap().to_owned())
+            .collect()
+    };
+    let all = ids(&found);
+    assert_eq!(all.len(), 3, "{found}");
+    assert!(found.contains(&format!("value=\"online:{}\" checked", all[0])));
+    let asked = net.count();
+    page(&aura);
+    assert_eq!(net.count(), asked, "the answer is kept");
+    let small = found.split("src=\"/cover/online?").nth(1).unwrap();
+    let small = small.split('"').next().unwrap().replace("&amp;", "&");
+    let small = s.get(&format!("/cover/online?{small}"));
+    assert!(small.head.contains("image/jpeg"), "{}", small.head);
+
+    let source = format!("online:{}", all[0]);
+    let form = [
+        ("lib", "1"),
+        ("folder", "Ann/Aura"),
+        ("artist", "Ann"),
+        ("title", "Aura"),
+        ("source", &source),
+        ("file", "1"),
+        ("size", "600"),
+        ("track", "Ann/Aura/1.mp3"),
+    ];
+    let (status, url, body) = upload(&s, &form, b"");
+    assert_eq!(status, 303, "{body}");
+    assert!(s.get(&url).body.contains("Preview for 2 files"));
+    assert_eq!(s.post(&url, "action=discard").status, 303);
+    let mut wrong = form;
+    wrong[4].1 = "online:http://127.0.0.1/";
+    assert_eq!(upload(&s, &wrong, b"").0, 400);
+
+    // one track among others
+    let loose = [("folder", "Mix"), ("track", "Mix/a.mp3"), ("online", "1")];
+    let found = page(&loose).body;
+    assert!(
+        found.contains("value=\"Loose Song\"") && found.contains("fits"),
+        "{found}"
+    );
+    assert!(found.contains("value=\"Mix/a.mp3\" checked"), "{found}");
+    assert!(!found.contains("value=\"Mix/b.mp3\" checked"));
+    // somebody does not answer: the others count, and it is said
+    let broken = page(&[("folder", "Ann/Broken"), ("online", "1")]).body;
+    assert!(
+        broken.contains("itunes.apple.com") || broken.contains("127.0.0.1"),
+        "{broken}"
+    );
+
+    // all at once, but only what is beyond doubt
+    let before = contents(&s.music());
+    assert_eq!(
+        s.post("/covers/online", "action=start&embed=1&size=600")
+            .status,
+        303
+    );
+    let end = Instant::now() + Duration::from_secs(60);
+    while s.get("/covers").body.contains("id=\"lookup\"") {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let page = s.get("/covers").body;
+    assert!(
+        page.contains("Albums looked up: 3. Covers found: 1."),
+        "{page}"
+    );
+    assert_eq!(contents(&s.music()), before, "a preview changes nothing");
+    let run = page.split("href=\"/changes/").nth(1).unwrap();
+    let run = format!("/changes/{}", run.split('"').next().unwrap());
+    assert!(s.get(&run).body.contains("Preview for 3 files"));
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    let cover = fs::read(s.music().join("Ann/Aura/cover.jpg")).unwrap();
+    assert_eq!(imagesize(&cover), 1100);
+    let track = groovelint_core::embedded_cover(&s.music().join("Ann/Aura/2.mp3")).unwrap();
+    assert_eq!(imagesize(&track), 600);
+    s.post(&run, "action=undo");
+    s.wait_until_idle();
+    assert_eq!(contents(&s.music()), before);
+}
+
+fn imagesize(data: &[u8]) -> u32 {
+    image::load_from_memory(data).unwrap().width()
 }
 
 const SILENCE: &[u8] = include_bytes!("../../testlib/fixtures/silence.mp3");

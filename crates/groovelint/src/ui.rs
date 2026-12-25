@@ -15,10 +15,10 @@ pub mod sort;
 pub mod tools;
 
 use crate::report::AlbumReport;
-use crate::server::{App, Filter, ScanState, View};
+use crate::server::{lock, App, Filter, ScanState, View};
 use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
-use groovelint_core::config::{Config, Feature, Ignore};
+use groovelint_core::config::{Config, CoverSource, Feature, Ignore};
 use groovelint_core::cue::{self, Song};
 use groovelint_core::db::{File, Library};
 use groovelint_core::edit::id3v1::{self, Sync};
@@ -639,7 +639,7 @@ pub fn settings(app: &App, view: &View) -> Html {
                     (writable_fields(app, c))
                     input type="hidden" name="features" value="1";
                     (feature_fields(c))
-                    fieldset {
+                    fieldset #online {
                         legend { "Information from the internet" }
                         label .check {
                             input type="checkbox" name="online" checked[c.online.enabled];
@@ -653,6 +653,29 @@ pub fn settings(app: &App, view: &View) -> Html {
                         }
                         label { "MusicBrainz server"
                             input type="text" name="online_server" value=(c.online.musicbrainz) required autocomplete="off";
+                        }
+                        label { "Ask again after this many days (0: only with the Refresh button)"
+                            input type="number" name="refresh_days" value=(c.online.refresh_days) min="0" max="3650" required;
+                        }
+                        label .check {
+                            input type="checkbox" name="refresh" checked[c.online.refresh];
+                            span {
+                                "Refresh in the background" br;
+                                span .muted { "Otherwise, old information is renewed when you open its page. Until there is something new, the old information stays." }
+                            }
+                        }
+                        @let refresh = lock(&app.online.refresh).clone();
+                        @let stored = app.online.old(&c.online, false).map_or(0, |o| o.1);
+                        @if refresh.running {
+                            p #refreshing { "Refreshing: " (refresh.done) " of " (refresh.total) ". You can leave this page. " }
+                            button name="action" value="stop" formaction="/library/refresh" formnovalidate { "Stop" }
+                        } @else if stored > 0 {
+                            p .muted { (stored) " artists, albums and genres are stored." @if let Some(e) = &refresh.error { " Last problem: " (visible(e)) } }
+                            button formaction="/library/refresh" formnovalidate disabled[!c.online.enabled] { "Refresh all now" }
+                        }
+                        p { strong { "Covers" } br; span .muted { "Asked only when you look for covers. Artist and title are sent there." } }
+                        @for s in CoverSource::ALL {
+                            label .check { input type="checkbox" name="covers" value=(s.id()) checked[c.online.covers.contains(&s)]; span { (s.title()) } }
                         }
                     }
                     fieldset {
