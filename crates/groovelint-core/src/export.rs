@@ -5,11 +5,11 @@
 use crate::cover::for_tags;
 use crate::db::{Browse, Db, File, Group, Library};
 use crate::edit::{self, Field, Fields};
-use crate::embedded_cover;
 use crate::playlist::auto::Automatic;
 use crate::playlist::{self, Entry, Format, Place, Playlist};
 use crate::sort::{self, Sort, Template};
 use crate::walk::Stamp;
+use crate::{cue, embedded_cover};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
@@ -774,6 +774,27 @@ pub fn plan(
         .values()
         .map(|p| p.to_string_lossy().into_owned())
         .collect();
+    // small files that are written whole: source, target and contents
+    let mut texts: Vec<(PathBuf, PathBuf, Vec<u8>)> = Vec::new();
+    for (l, f) in &files {
+        let sheet = f.sheet.as_ref().zip(went.get(&(*l, f.path.clone())));
+        let library = libraries.iter().find(|lib| lib.id == *l);
+        let (Some((sheet, to)), Some(library)) = (sheet, library) else {
+            continue;
+        };
+        let name = to.file_name().unwrap_or_default().to_string_lossy();
+        let data = fs::read(library.path.join(&sheet.path)).ok();
+        let to = to.with_extension("cue");
+        match data.and_then(|d| cue::renamed(&d, &name)) {
+            Some(data) if taken.insert(to.to_string_lossy().to_lowercase()) => {
+                texts.push((sheet.path.clone(), to, data));
+            }
+            _ => {
+                let text = "the cue sheet cannot be copied".to_owned();
+                out.notes.push((sheet.path.clone(), text));
+            }
+        }
+    }
     if let Some(format) = profile.playlists {
         let chosen: Vec<(i64, PathBuf)> = match profile.what.kind {
             Kind::Playlist => {
@@ -805,21 +826,21 @@ pub fn plan(
         }
         for (path, entries) in wanted {
             let new = list_for(&path, &entries, profile, format, &went, &mut taken);
-            let Some((to, data)) = new else {
-                continue;
-            };
-            let name = to.to_string_lossy().into_owned();
-            let old = fs::read(folder.join(&to)).ok();
-            if old.is_some() && !own.contains_key(&name) {
-                let text = "there is another playlist in the target, which stays".to_owned();
-                out.notes.push((path, text));
-                continue;
-            }
-            if old.as_ref() != Some(&data) {
-                out.lists.push((to, data));
-            }
-            keep.insert(name);
+            texts.extend(new.map(|(to, data)| (path, to, data)));
         }
+    }
+    for (path, to, data) in texts {
+        let name = to.to_string_lossy().into_owned();
+        let old = fs::read(folder.join(&to)).ok();
+        if old.is_some() && !own.contains_key(&name) {
+            let text = "there is another one in the target, which stays".to_owned();
+            out.notes.push((path, text));
+            continue;
+        }
+        if old.as_ref() != Some(&data) {
+            out.lists.push((to, data));
+        }
+        keep.insert(name);
     }
     let old = own.keys().filter(|k| !keep.contains(*k));
     let old = old.map(PathBuf::from);

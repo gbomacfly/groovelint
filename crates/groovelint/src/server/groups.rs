@@ -1,6 +1,7 @@
 //! Action groups, and steps from forms.
 
 use super::files::store_plans;
+use super::playlists::Changes;
 use super::*;
 use groovelint_core::album::Album;
 use groovelint_core::db::File;
@@ -247,6 +248,7 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let config = &view.config;
         let (mut plans, mut left_out) = (Vec::new(), Vec::new());
         let mut allowed = false;
+        let mut sheets = Changes::new();
         for lib in &app.libraries {
             if library.is_some_and(|id| id != lib.id) || !config.may_write(&lib.path) {
                 continue;
@@ -262,6 +264,16 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 .filter(here)
                 .map(|a| (a, check(a, &covers, config)))
                 .collect();
+            if rule == "cue-wrong" {
+                let here = albums
+                    .iter()
+                    .filter(|(_, f)| f.iter().any(|f| f.rule == rule));
+                let here: Vec<_> = here.flat_map(|(a, _)| a.files.iter().copied()).collect();
+                for (path, old, new) in fixes::cue_sheets(&lib.path, &here) {
+                    sheets.add(lib, &path, Some(&old), Some(new));
+                }
+                continue;
+            }
             let found = fixes::plan(&lib.path, &albums, rule, config, library.is_none());
             plans.extend(found.0);
             left_out.extend(found.1);
@@ -270,6 +282,13 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             let text = "There are no files here that groovelint may change.";
             return Ok(Err(text.to_owned()));
         }
+        let mut title = title.to_owned();
+        if !folder.is_empty() {
+            title += &format!(" in {folder}");
+        }
+        if let Some(run) = sheets.store(&app, &title, false)? {
+            return Ok(Ok(run));
+        }
         if plans.is_empty() && left_out.is_empty() {
             let text = "Nothing can be fixed for sure here. Open an album to edit its files.";
             return Ok(Err(text.to_owned()));
@@ -277,10 +296,6 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         // that WAV files are not supported is no news in a whole folder
         if !plans.is_empty() {
             left_out.retain(|m| !m.ends_with("cannot be changed yet"));
-        }
-        let mut title = title.to_owned();
-        if !folder.is_empty() {
-            title += &format!(" in {folder}");
         }
         store_plans(&app, title, &plans, &left_out)
     });
@@ -299,6 +314,7 @@ fn fix_title(rule: &str) -> Option<&'static str> {
         "genre-merged" => "Genres merged before",
         "disc-missing" => "Fill in disc numbers",
         "track-duplicate" => "Track numbers from the file names",
+        "cue-wrong" => "Right file names in cue sheets",
         _ => return None,
     })
 }

@@ -169,7 +169,13 @@ fn disc_of(file: &File, track: &Track) -> Option<String> {
         let dir = file.path.parent()?.file_name()?;
         disc_folder(&dir.to_string_lossy()).map(|n| n.to_string())
     };
-    track.disc_number.clone().or_else(folder)
+    // "CD1.flac" with "CD1.cue"
+    let name = || {
+        file.sheet.as_ref()?;
+        let name = file.path.file_stem()?.to_string_lossy();
+        disc_folder(&name).map(|n| n.to_string())
+    };
+    track.disc_number.clone().or_else(folder).or_else(name)
 }
 
 /// "3" becomes "03"; vinyl sides such as "A1" stay.
@@ -268,8 +274,25 @@ impl Common {
     }
 }
 
+impl Common {
+    /// An album in one file: in the folder of the album, with the name of the album.
+    fn image(&self, template: &Template, file: &File, mut t: Track) -> Place {
+        const NAME: &str = "[<album artist> - ]<title>[ (CD <disc>)]";
+        t.title.clone_from(&self.album);
+        let name = Template::parse(NAME)?;
+        let name = self.fill(&name, file, &t)?;
+        // only the folders matter now
+        t.artist = t.artist.or_else(|| self.artist.clone());
+        t.track_number = Some("1".to_owned());
+        Ok(self.fill(template, file, &t)?.with_file_name(name))
+    }
+}
+
 /// How much of the album is there, in percent.
 fn share(a: &Album<'_>) -> usize {
+    if a.files.iter().any(|f| f.sheet.is_some()) {
+        return 100;
+    }
     let mut discs: BTreeMap<u32, (u32, u32)> = BTreeMap::new();
     let mut count = 0;
     for (_, t) in a.tracks() {
@@ -333,7 +356,10 @@ fn places<'a>(files: &'a [File], sort: &Sort) -> Result<Places<'a>, String> {
                         true => disc_of(file, &t),
                         false => None,
                     };
-                    common.fill(template, file, &t)
+                    match file.sheet {
+                        Some(_) => common.image(template, file, t),
+                        None => common.fill(template, file, &t),
+                    }
                 }
             };
             out.files.push((file, place));
@@ -405,7 +431,7 @@ impl Places<'_> {
                 if self.albums[i].is_none() {
                     late.push((i, t));
                 }
-            } else if self.albums[i].is_some() {
+            } else if self.albums[i].is_some() && f.sheet.is_none() {
                 let folder = f.path.parent().unwrap_or(Path::new(""));
                 for name in names(t) {
                     folders.entry(name).or_default().insert(folder);
@@ -755,6 +781,20 @@ fn companions(
         let dir = from.parent().unwrap_or(Path::new(""));
         by_folder.entry(dir).or_default().push((from, to));
     }
+    // a cue sheet gets the name of its file
+    for (f, s) in files.iter().filter_map(|f| Some((f, f.sheet.as_ref()?))) {
+        let Some(to) = moves.get(f.path.as_path()) else {
+            continue;
+        };
+        let to = to.with_extension("cue");
+        let free = library.join(&to).symlink_metadata().is_err();
+        let there = library.join(&s.path).symlink_metadata().is_ok();
+        if free && there && s.path.to_str().is_some() && taken.insert(lower(&to)) {
+            leaving.insert(s.path.clone());
+            out.push((s.path.clone(), to));
+        }
+    }
+    let sheets: HashSet<PathBuf> = out.iter().map(|(from, _)| from.clone()).collect();
     for (dir, to) in &target {
         // the music folder itself is no album
         let to = to
@@ -777,6 +817,9 @@ fn companions(
         };
         for (name, kind) in list(&library.join(dir)) {
             let path = dir.join(&name);
+            if sheets.contains(&path) {
+                continue;
+            }
             if kind.is_file() && !is_audio(&path) {
                 match (beside(&name, stems), to) {
                     (Some(new), _) => add(path, new),

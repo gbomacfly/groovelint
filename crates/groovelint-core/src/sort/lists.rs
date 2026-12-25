@@ -1,5 +1,7 @@
 //! Playlists and cue sheets name files by their path. When files move, they follow.
 
+use crate::cue::{self, Sheet};
+use crate::is_audio;
 use crate::playlist::{Format, Playlist, LARGEST};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -34,6 +36,11 @@ pub fn adapt(
 ) -> Vec<(PathBuf, Vec<u8>, Vec<u8>)> {
     let mut out = Vec::new();
     let before: HashMap<&PathBuf, &PathBuf> = moves.iter().map(|(a, b)| (b, a)).collect();
+    let mut audio: HashMap<&Path, Vec<&Path>> = HashMap::new();
+    for p in moves.keys().filter(|p| is_audio(p)) {
+        let folder = p.parent().unwrap_or(Path::new(""));
+        audio.entry(folder).or_default().push(p);
+    }
     let shown =
         |e: &walkdir::DirEntry| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.');
     let all = WalkDir::new(library).sort_by_file_name().into_iter();
@@ -53,7 +60,14 @@ pub fn adapt(
         let path = path.to_path_buf();
         let old_path = before.get(&path).copied().unwrap_or(&path);
         let parent = |p: &Path| p.parent().unwrap_or(Path::new("")).to_path_buf();
+        // "Album.wav" in the sheet can mean "Album.flac"
+        let sheet = (kind == Kind::Cue).then(|| Sheet {
+            path: old_path.clone(),
+            ..cue::parse(&old).0
+        });
         let place = Place {
+            sheet,
+            audio: &audio,
             library,
             from: parent(old_path),
             to: parent(&path),
@@ -68,6 +82,10 @@ pub fn adapt(
 }
 
 struct Place<'a> {
+    /// Of a cue sheet, where it was before.
+    sheet: Option<Sheet>,
+    /// Moved music by its old folder.
+    audio: &'a HashMap<&'a Path, Vec<&'a Path>>,
     library: &'a Path,
     /// Folder of the list, before and after.
     from: PathBuf,
@@ -175,7 +193,14 @@ impl Place<'_> {
             true => path.strip_prefix(self.library).ok()?.to_path_buf(),
             false => plain(&self.from.join(path))?,
         };
-        let new = self.moves.get(&old).unwrap_or(&old);
+        let meant = self.sheet.as_ref().filter(|_| {
+            !self.moves.contains_key(&old) && self.library.join(&old).symlink_metadata().is_err()
+        });
+        let meant = meant.and_then(|s| {
+            s.find(|dir| self.audio.get(dir).cloned().unwrap_or_default())
+                .and_then(|p| self.moves.get(p))
+        });
+        let new = meant.or_else(|| self.moves.get(&old)).unwrap_or(&old);
         if *new == old && (absolute || self.from == self.to) {
             return None;
         }
@@ -228,7 +253,15 @@ mod tests {
     fn run(text: &[u8], kind: Kind, from: &str, to: &str) -> Vec<u8> {
         let moves = [("Old/a.mp3", "New/Ä/b.mp3"), ("Old/x.mp3", "Old/y.mp3")];
         let moves = moves.map(|(a, b)| (a.into(), b.into())).into();
+        let sheet = (kind == Kind::Cue).then(|| Sheet {
+            path: Path::new(from).join("list.cue"),
+            ..cue::parse(text).0
+        });
+        let old = [Path::new("Old/a.mp3"), Path::new("Old/x.mp3")];
+        let audio = [(Path::new("Old"), old.to_vec())].into();
         let place = Place {
+            sheet,
+            audio: &audio,
             library: Path::new("/music"),
             from: from.into(),
             to: to.into(),
@@ -284,5 +317,9 @@ mod tests {
         let old = b"TITLE \"a.mp3\"\r\nFILE \"a.mp3\" MP3\r\n  TRACK 01 AUDIO\r\n";
         let new = b"TITLE \"a.mp3\"\r\nFILE \"b.mp3\" MP3\r\n  TRACK 01 AUDIO\r\n";
         assert_eq!(run(old, Kind::Cue, "Old", "New/Ä"), new);
+        // it was a WAV file once
+        let old = b"FILE \"A.wav\" WAVE\n";
+        let new = b"FILE \"b.mp3\" WAVE\n";
+        assert_eq!(run(old, Kind::Cue, "Old", "New/\u{c4}"), new);
     }
 }

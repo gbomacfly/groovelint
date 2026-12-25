@@ -409,6 +409,7 @@ pub fn panel(p: &Panel) -> Html {
                     }
                 }
             }
+            @if let Some((lib, f, c)) = &p.listen { (songs(c, *lib, f, &p.songs)) }
             h2 { @if one { (visible(&p.files[0].1)) } @else { (p.files.len()) " files" } }
             @if let Some(d) = &p.details { p .muted { (d.sound) } }
             @if let Some(e) = &p.problem { p .notice { (visible(e)) } }

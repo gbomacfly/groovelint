@@ -5,6 +5,7 @@ pub mod apply;
 pub mod check;
 pub mod config;
 pub mod cover;
+pub mod cue;
 pub mod db;
 pub mod edit;
 pub mod export;

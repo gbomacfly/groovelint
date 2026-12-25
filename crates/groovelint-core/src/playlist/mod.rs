@@ -152,7 +152,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// Text of a file, and whether it was Latin-1.
-fn decode(data: &[u8]) -> (String, bool) {
+pub(crate) fn decode(data: &[u8]) -> (String, bool) {
     match std::str::from_utf8(data) {
         Ok(t) => (t.to_owned(), false),
         Err(_) => (data.iter().map(|b| char::from(*b)).collect(), true),

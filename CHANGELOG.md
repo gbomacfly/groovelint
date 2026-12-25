@@ -3,6 +3,22 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.10] - 2026-12-25
+
+### Added
+- Albums and mixes in a single file with a cue sheet are recognised as whole albums: no complaints about a
+  missing title or track number, and *Sort* puts them into the folder of the album. (#21)
+- File and cue sheet stay together when sorting, exporting and undoing, and the sheet gets the new name
+  of the file. (#21)
+- The tracks of a cue sheet are shown with the album and in the file browser. The player can start each of
+  them, and its buttons for the previous and next track go through them. (#21)
+- New rule `cue-wrong` with a fix: the cue sheet still names, for example, the WAV file from which the FLAC
+  file was made. (#21)
+- Missing album, artist, genre and date can be filled in from the cue sheet. (#21)
+
+### Changed
+- Undoing the move of a single file also takes back its lyrics and its cue sheet. (#21)
+
 ## [0.4.9] - 2026-12-25
 
 ### Added

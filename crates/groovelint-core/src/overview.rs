@@ -170,7 +170,7 @@ pub fn albums(files: &[(i64, File)]) -> (Vec<Owned>, Vec<&(i64, File)>) {
             library: *library,
             path: f.path.clone(),
         });
-        album.files += 1;
+        album.files += f.sheet.as_ref().map_or(1, |s| s.tracks);
         if album.year.is_empty() || (!year.is_empty() && *year < *album.year) {
             year.clone_into(&mut album.year);
         }
@@ -200,6 +200,7 @@ mod tests {
                     size: 0,
                     added: 0,
                     uid: 0,
+                    sheet: None,
                     path,
                     track: Ok(track),
                 },

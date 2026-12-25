@@ -455,3 +455,6 @@ fieldset textarea { font: .9rem ui-monospace, monospace; }
 @media (max-width: 75rem) { .playing main > form > .save { bottom: 9rem; } }
 .add label > select { margin-left: .5rem; }
 .keep label > select { display: block; margin: .3rem 0 0; }
+.songs { margin: 1rem 0; }
+.songs summary { overflow-wrap: anywhere; }
+#tags .songs .tracks { columns: 1; max-height: 22rem; }

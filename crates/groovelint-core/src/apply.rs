@@ -43,7 +43,11 @@ pub fn undo(
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
     let mut changes = db.changes_with(run, &[Status::Done])?;
-    changes.retain(|c| only.is_none_or(|id| c.id == id));
+    if let Some(id) = only {
+        // its lyrics and cue sheet go back with it
+        let near = db.beside_track(id)?;
+        changes.retain(|c| c.id == id || near.contains(&c.id));
+    }
     // the last move may have taken the place the first one left
     changes.reverse();
     process(db, run, &changes, Direction::Undo, writable, progress)

@@ -236,6 +236,22 @@ What you can rely on:
 With *Report files that are elsewhere*, such files show up under *Problems* as `path-wrong`, with a
 button to sort just that album.
 
+### Albums in a single file
+
+Some albums and mixes are one long file with a cue sheet (`.cue`) that lists the tracks. groovelint
+recognises them if the sheet names one file and has at least two tracks. It also finds the file if only
+the ending is another one, such as `Album.wav` for `Album.flac`, or if both have the same name.
+
+- They count as whole albums and go to the folder of the album, as `Artist - Album.flac`, with several
+  discs as `Artist - Album (CD 2).flac`.
+- The cue sheet comes along, gets the same name, and names the file correctly afterwards. Copies made by
+  *Export* get their cue sheet, too.
+- The tracks are shown with the album and in the file browser, where the player can start each of them.
+- If the sheet names a file that is not there, the problem is called `cue-wrong`, and *Fix* repairs it.
+- Missing album, artist, genre and date can be filled in from the sheet with *Fix* at `tag-missing`.
+
+groovelint does not split such files. Cue sheets that are embedded in a file are not read.
+
 ### Without asking
 
 Both are off at first and use the same templates. Save them with *Only save*. What they do appears under

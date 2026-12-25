@@ -19,6 +19,7 @@ use crate::server::{App, Filter, ScanState, View};
 use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
 use groovelint_core::config::{Config, Feature, Ignore};
+use groovelint_core::cue::{self, Song};
 use groovelint_core::db::{File, Library};
 use groovelint_core::edit::id3v1::{self, Sync};
 use groovelint_core::edit::Fields;
@@ -29,7 +30,7 @@ use groovelint_core::journal::{Change, Hash, Run, Status, Values};
 use groovelint_core::text::visible;
 use maud::{html, Html, DOCTYPE};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const PER_PAGE: usize = 100;
@@ -435,6 +436,9 @@ pub fn folder(
                             }
                         }
                     }
+                    @for f in album.files.iter().filter(|f| f.sheet.is_some()) {
+                        (songs(c, lib.id, f, &songs_of(&lib.path, f)))
+                    }
                 }
             }
             (player(c))
@@ -453,6 +457,46 @@ fn play_button(c: &Config, library: i64, f: &File) -> Html {
         @if c.has(Feature::Listen) {
             button .play type="button" tabindex="-1" data-play={ (library) ":" (path) } data-title=(visible(title)) data-artist=(visible(artist))
                 aria-label={ "Listen to " (visible(title)) } title="Listen" { "▶" }
+        }
+    }
+}
+
+/// The tracks in the cue sheet of a file.
+pub fn songs_of(library: &Path, f: &File) -> Vec<Song> {
+    let read = |path: &Path| cue::read(library, path).ok();
+    let found = f.sheet.as_ref().and_then(|s| read(&s.path));
+    found.map(|(_, songs)| songs).unwrap_or_default()
+}
+
+/// Tracks inside a file, which the player can go to.
+fn songs(c: &Config, library: i64, f: &File, all: &[Song]) -> Html {
+    let path = f.path.to_string_lossy();
+    let track = f.track.as_ref().ok();
+    let artist = track.and_then(|t| t.artist.as_deref());
+    let end = track.map_or(0, |t| t.duration_ms);
+    let sheet = f.sheet.as_ref().map(|s| s.path.to_string_lossy());
+    let sheet = sheet.as_deref().unwrap_or_default();
+    html! {
+        @if !all.is_empty() {
+            details .songs open[all.len() <= 30] {
+                summary { (all.len()) " tracks in the cue sheet " code { (visible(sheet.rsplit('/').next().unwrap_or(sheet))) } }
+                ol .tracks {
+                    @for (i, s) in all.iter().enumerate() {
+                        @let title = s.title.clone().unwrap_or_else(|| format!("Track {}", s.number));
+                        @let by = s.artist.as_deref().or(artist).unwrap_or_default();
+                        @let length = all.get(i + 1).map_or(end, |n| n.start_ms) - s.start_ms;
+                        li {
+                            @if c.has(Feature::Listen) {
+                                button .play type="button" tabindex="-1" data-play={ (library) ":" (path) } data-from=(s.start_ms as f64 / 1000.0)
+                                    data-title=(visible(&title)) data-artist=(visible(by)) aria-label={ "Listen to " (visible(&title)) } title="Listen" { "▶" }
+                            }
+                            span .number { (s.number) }
+                            span .name { (visible(&title)) @if let Some(a) = &s.artist { " " span .muted { (visible(a)) } } }
+                            span .muted { @if length > 0 { (duration(length)) } }
+                        }
+                    }
+                }
+            }
         }
     }
 }

@@ -75,6 +75,7 @@ Exit codes: `0` no problems, `1` problems found, `2` error. The database is
 | `genre-merged` | genres you have merged before that are back |
 | `genre-unknown` | genres that are not in your list (off until you set one) |
 | `filename-hidden` | invisible characters in file or folder names |
+| `cue-wrong` | the cue sheet of an album in one file names another file, such as the WAV file it was made from |
 | `path-wrong` | files that are not where your path template puts them (off until you switch it on under *Sort*) |
 | `cover-missing` | neither a cover file (`cover`, `folder`, `front`, `album`) nor embedded art |
 

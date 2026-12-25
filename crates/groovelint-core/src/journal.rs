@@ -595,7 +595,7 @@ impl Db {
     }
 
     /// Lyrics and the like that move along with a track.
-    fn beside_track(&self, change: i64) -> Result<Vec<i64>> {
+    pub(crate) fn beside_track(&self, change: i64) -> Result<Vec<i64>> {
         let sql = format!("SELECT {COLUMNS}, run_id FROM change WHERE id = ?1");
         let mut q = self.conn.prepare(&sql)?;
         let mut rows = q.query_map([change], |r| Ok((self::change(r)?, r.get("run_id")?)))?;
@@ -618,7 +618,7 @@ impl Db {
                     .path
                     .file_name()
                     .and_then(|n| beside(n, &stem))
-                    .is_some()
+                    .map_or_else(|| is_sheet_of(&c.plan.after, place), |_| true)
         });
         Ok(near.iter().map(|c| c.id).collect())
     }
@@ -659,6 +659,15 @@ impl Db {
         self.conn.pragma_update(None, "synchronous", mode)?;
         Ok(())
     }
+}
+
+/// Whether a cue sheet went along with a file and has its name since.
+fn is_sheet_of(after: &Values, file: &str) -> bool {
+    let Values::Place { place } = after else {
+        return false;
+    };
+    let (sheet, file) = (Path::new(place), Path::new(file));
+    sheet.extension().is_some_and(|e| e == "cue") && sheet == file.with_extension("cue")
 }
 
 #[cfg(test)]

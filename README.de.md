@@ -74,6 +74,7 @@ Exit-Codes: `0` keine Probleme, `1` Probleme gefunden, `2` Fehler. Die Datenbank
 | `genre-merged` | schon einmal zusammengeführte Genres, die wieder auftauchen |
 | `genre-unknown` | Genres, die nicht in deiner Liste stehen (aus, bis du eine anlegst) |
 | `filename-hidden` | unsichtbare Zeichen in Datei- oder Ordnernamen |
+| `cue-wrong` | das Cue-Sheet eines Albums in einer Datei nennt eine andere Datei, z. B. die WAV-Datei von früher |
 | `path-wrong` | Dateien, die nicht dort liegen, wo deine Pfadvorlage sie hinlegt (aus, bis du sie unter *Sort* einschaltest) |
 | `cover-missing` | weder Cover-Datei (`cover`, `folder`, `front`, `album`) noch eingebettetes Bild |
 

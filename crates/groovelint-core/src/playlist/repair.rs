@@ -136,6 +136,7 @@ mod tests {
             size: 0,
             added: 0,
             uid: 0,
+            sheet: None,
             path: path.into(),
             track: Ok(Track {
                 artist: Some(artist.into()),
@@ -196,6 +197,7 @@ mod tests {
             size: 0,
             added: 0,
             uid: 0,
+            sheet: None,
             path: "Größe.mp3".into(),
             track: Err(String::new()),
         }];

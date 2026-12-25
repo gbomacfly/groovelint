@@ -1,6 +1,7 @@
 //! The file browser and editing by hand.
 
 use super::*;
+use groovelint_core::cue::Song;
 use groovelint_core::db::{Browse, Column, File, Group};
 use groovelint_core::edit::{Details, Field, Fields};
 use groovelint_core::journal::Status;
@@ -75,6 +76,8 @@ pub struct Panel {
     pub picture: Option<(String, bool)>,
     /// The file for the player.
     pub listen: Option<(i64, File, Config)>,
+    /// The tracks in its cue sheet.
+    pub songs: Vec<Song>,
     /// The page for changing it.
     pub covers: bool,
     pub locked: bool,
@@ -306,6 +309,7 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
         panel.picture = picture.map(|(p, own)| (p.to_string_lossy().into_owned(), own));
         panel.covers = config.config.has(Feature::Covers);
         panel.listen = Some((library.id, file.clone(), config.config.clone()));
+        panel.songs = ui::songs_of(&library.path, file);
         panel.details = edit::details(&library.path.join(&file.path)).ok();
     }
     Ok(panel)

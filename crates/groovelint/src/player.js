@@ -27,6 +27,8 @@
 
   let bar;
   let file = "";
+  let start = 0; // where to begin once the file is known
+  let song; // the track of a cue sheet that is playing
   const audio = new Audio();
   audio.preload = "metadata";
   const volume = Number(stored("volume") ?? 1);
@@ -45,7 +47,16 @@
     const next = at < 0 ? undefined : names[at + by];
     return next && all().find((b) => b.dataset.play === next);
   };
+  // tracks inside the file, from its cue sheet
+  const songs = () => all().filter((b) => b.dataset.play === file && b.dataset.from);
+  const songAt = () => songs().findLast((b) => Number(b.dataset.from) <= audio.currentTime + 0.05);
   const go = (by) => {
+    const inside = songs();
+    const other = inside[inside.indexOf(songAt()) + by];
+    if (inside.length && other && !audio.ended) {
+      audio.currentTime = Number(other.dataset.from);
+      return true;
+    }
     const next = neighbour(by);
     if (next) play(next);
     return !!next;
@@ -83,6 +94,12 @@
     loud.addEventListener("input", () => { audio.volume = loud.value; stored("volume", loud.value); });
     on.addEventListener("change", () => stored("play-on", on.checked ? "yes" : "no"));
     audio.addEventListener("timeupdate", () => {
+      const now = songAt();
+      if (now !== song) {
+        song = now;
+        if (now) show(now.dataset);
+        marks();
+      }
       if (dragging) return;
       seek.value = audio.currentTime;
       at.textContent = time(audio.currentTime);
@@ -90,6 +107,8 @@
     audio.addEventListener("durationchange", () => {
       const known = Number.isFinite(audio.duration);
       seek.max = known ? audio.duration : 0;
+      if (known && start) audio.currentTime = start;
+      start = 0;
       end.textContent = known ? time(audio.duration) : "";
     });
     const state = () => {
@@ -119,12 +138,26 @@
   // which file of the page is playing
   function marks() {
     for (const b of all()) {
-      const on = b.dataset.play === file && !audio.paused;
+      const on = b.dataset.play === file && !audio.paused && (!b.dataset.from || b === song);
       b.classList.toggle("on", on);
       b.textContent = on ? "⏸\uFE0E" : "▶\uFE0E";
     }
   }
+  function show({ title, artist = "" }) {
+    bar.title_.textContent = title;
+    bar.artist_.textContent = artist;
+    if (!navigator.mediaSession || !window.MediaMetadata) return;
+    const at = file.indexOf(":");
+    const q = new URLSearchParams({ lib: file.slice(0, at), path: file.slice(at + 1) });
+    const artwork = [{ src: `/thumb?${q}&large=1`, type: "image/jpeg" }];
+    navigator.mediaSession.metadata = new MediaMetadata({ title, artist, artwork });
+  }
   function play(b) {
+    const from = b.dataset.from;
+    if (b.dataset.play === file && !audio.error && from && b !== song) {
+      audio.currentTime = Number(from);
+      return audio.play().catch(() => {});
+    }
     if (b.dataset.play === file && !audio.error) {
       return audio.paused ? audio.play().catch(() => {}) : audio.pause();
     }
@@ -134,15 +167,11 @@
     const q = new URLSearchParams({ lib: file.slice(0, at), path: file.slice(at + 1) });
     bar.hidden = false;
     document.documentElement.classList.add("playing");
-    const { title, artist = "" } = b.dataset;
-    bar.title_.textContent = title;
-    bar.artist_.textContent = artist;
+    song = undefined;
+    start = Number(from || 0);
+    show(b.dataset);
     audio.src = "/listen?" + q;
     audio.play().catch(() => {});
-    if (navigator.mediaSession && window.MediaMetadata) {
-      const artwork = [{ src: `/thumb?${q}&large=1`, type: "image/jpeg" }];
-      navigator.mediaSession.metadata = new MediaMetadata({ title, artist, artwork });
-    }
     marks();
   }
   function close() {

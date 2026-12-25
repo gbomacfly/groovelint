@@ -115,6 +115,21 @@ pub fn group(files: &[File]) -> Vec<Album<'_>> {
     }
     let mut albums = Vec::new();
     for (folder, files) in folders {
+        // a file with a cue sheet is an album of its own, or a disc of one
+        let (images, files): (Vec<&File>, Vec<&File>) =
+            files.into_iter().partition(|f| f.sheet.is_some());
+        let mut whole: BTreeMap<String, Vec<&File>> = BTreeMap::new();
+        for f in images {
+            let title = f.track.as_ref().ok().and_then(|t| t.album.as_deref());
+            match title.map(key).filter(|k| !k.is_empty()) {
+                Some(k) => whole.entry(k).or_default().push(f),
+                None => albums.push(build(folder, vec![f])),
+            }
+        }
+        albums.extend(whole.into_values().map(|group| build(folder, group)));
+        if files.is_empty() {
+            continue;
+        }
         let mut titles: BTreeMap<String, Vec<&File>> = BTreeMap::new();
         let mut untitled = Vec::new();
         for f in &files {
@@ -204,6 +219,7 @@ mod tests {
             size: 0,
             added: 0,
             uid: 0,
+            sheet: None,
             path: path.into(),
             track: Ok(Track {
                 album: album.map(Into::into),

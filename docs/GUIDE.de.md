@@ -242,6 +242,22 @@ Darauf kannst du dich verlassen:
 Mit *Report files that are elsewhere* erscheinen solche Dateien unter *Problems* als `path-wrong`, mit
 einem Knopf, der nur dieses Album einsortiert.
 
+### Alben in einer Datei
+
+Manche Alben und Mixe sind eine lange Datei mit einem Cue-Sheet (`.cue`), das die Tracks auflistet.
+groovelint erkennt sie, wenn das Sheet eine Datei nennt und mindestens zwei Tracks hat. Es findet die Datei
+auch, wenn nur die Endung anders ist, z. B. `Album.wav` für `Album.flac`, oder wenn beide gleich heißen.
+
+- Sie gelten als ganze Alben und kommen in den Ordner des Albums, als `Künstler - Album.flac`, bei
+  mehreren Discs als `Künstler - Album (CD 2).flac`.
+- Das Cue-Sheet kommt mit, bekommt denselben Namen und nennt danach die richtige Datei. Auch Kopien aus
+  *Export* bekommen ihr Cue-Sheet.
+- Die Tracks stehen beim Album und im Dateibrowser; der Player kann jeden davon starten.
+- Nennt das Sheet eine Datei, die es nicht gibt, heißt das Problem `cue-wrong`, und *Fix* behebt es.
+- Fehlende Angaben zu Album, Künstler, Genre und Datum übernimmt *Fix* bei `tag-missing` aus dem Sheet.
+
+groovelint teilt solche Dateien nicht auf. In eine Datei eingebettete Cue-Sheets liest es nicht.
+
 ### Ohne Nachfrage
 
 Beides ist zunächst aus und nutzt dieselben Vorlagen. Gespeichert wird mit *Only save*. Was passiert, steht

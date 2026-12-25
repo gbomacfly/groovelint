@@ -356,6 +356,7 @@ mod tests {
             size: s * 20_000,
             added: NOW - s * 86_400,
             uid: 0,
+            sheet: None,
             path: path.into(),
             track: Ok(Track {
                 genre: some(genre),

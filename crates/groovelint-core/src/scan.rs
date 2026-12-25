@@ -1,3 +1,4 @@
+use crate::cue::{self, Sheet};
 use crate::db::{Db, Error, Library, Result};
 use crate::walk::{walk, Entry, WalkError};
 use crate::{cover_size, read_track, Track};
@@ -138,6 +139,9 @@ pub fn scan(
     db.remove_files(library.id, &removed)?;
     let pixels = |p: &Path| cover_size(&root.join(p));
     db.sync_covers(library.id, &found.covers, pixels, unlisted)?;
+    // a sheet that cannot be read says nothing
+    let sheet = |p: &Path| cue::read(root, p).map_or_else(|_| Sheet::default(), |s| s.0);
+    db.sync_cues(library.id, &found.cues, &found.audio, sheet, unlisted)?;
 
     Ok(Summary {
         files: found.audio.len(),

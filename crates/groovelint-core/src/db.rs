@@ -1,6 +1,7 @@
 //! The SQLite database: a cache of all tags, which a scan can restore at any time,
 //! and the journal of changes, which it cannot (see `journal`).
 
+use crate::cue::Sheet;
 use crate::walk::{Entry, Stamp};
 use crate::Track;
 use rusqlite::functions::FunctionFlags;
@@ -43,6 +44,19 @@ ALTER TABLE file ADD COLUMN added INTEGER NOT NULL DEFAULT 0;
 UPDATE file SET added = mtime_ns / 1000000000;";
 /// New files that still have to go to their places, by their uid.
 const ARRIVAL: &str = "CREATE TABLE IF NOT EXISTS arrival (uid INTEGER PRIMARY KEY);";
+/// Cue sheets, and the file that each is about. Also filled again by every scan.
+const CUE: &str = "
+CREATE TABLE IF NOT EXISTS cue (
+    library_id INTEGER NOT NULL,
+    path BLOB NOT NULL,
+    size INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL,
+    ctime_ns INTEGER NOT NULL,
+    data TEXT NOT NULL,
+    file BLOB,
+    PRIMARY KEY (library_id, path)
+);
+CREATE INDEX IF NOT EXISTS cue_file ON cue (library_id, file);";
 const UID: &str = "
 ALTER TABLE file ADD COLUMN uid INTEGER NOT NULL DEFAULT 0;
 UPDATE file SET uid = random();";
@@ -98,6 +112,8 @@ pub struct File {
     pub added: i64,
     /// Stays the same when the file is moved or renamed; 0: unknown.
     pub uid: i64,
+    /// The file is a whole album or mix, with its tracks in this cue sheet.
+    pub sheet: Option<Box<Sheet>>,
 }
 
 /// A cover file in an album folder.
@@ -215,7 +231,9 @@ impl Column {
 pub(crate) const FILE_COLUMNS: &str =
     "path, error, title, artist, album, album_artist, genre, date, \
     track_number, track_total, disc_number, mb_release_id, embedded_pictures, embedded_pixels, \
-    duration_ms, several, size, added, uid";
+    duration_ms, several, size, added, uid, \
+    (SELECT c.path FROM cue c WHERE c.library_id = file.library_id AND c.file = file.path), \
+    (SELECT c.data FROM cue c WHERE c.library_id = file.library_id AND c.file = file.path)";
 
 pub(crate) fn file(r: &Row<'_>) -> rusqlite::Result<File> {
     let error: Option<String> = r.get(1)?;
@@ -238,12 +256,22 @@ pub(crate) fn file(r: &Row<'_>) -> rusqlite::Result<File> {
             several: r.get(15)?,
         }),
     };
+    let data: Option<String> = r.get(20)?;
+    let sheet = data.and_then(|d| serde_json::from_str::<Sheet>(&d).ok());
+    let sheet = match sheet {
+        Some(s) => Some(Box::new(Sheet {
+            path: path(r, 19)?,
+            ..s
+        })),
+        None => None,
+    };
     Ok(File {
         path: path(r, 0)?,
         track,
         size: r.get(16)?,
         added: r.get(17)?,
         uid: r.get(18)?,
+        sheet,
     })
 }
 
@@ -454,6 +482,7 @@ impl Db {
         }
         // unknown tables do not disturb older versions, so this needs no new number
         tx.execute_batch(ARRIVAL)?;
+        tx.execute_batch(CUE)?;
         tx.commit()?;
         Ok(Self { conn })
     }
@@ -633,7 +662,9 @@ impl Db {
     /// A file or cover is somewhere else now, with everything known about it.
     pub fn move_file(&mut self, library: i64, from: &Path, to: &Path, stamp: Stamp) -> Result<()> {
         let tx = self.conn.transaction()?;
-        for table in ["file", "cover"] {
+        tx.prepare_cached("UPDATE cue SET file = ?3 WHERE library_id = ?1 AND file = ?2")?
+            .execute(params![library, blob(from), blob(to)])?;
+        for table in ["file", "cover", "cue"] {
             tx.prepare_cached(&format!(
                 "UPDATE OR REPLACE {table} SET path = ?3, size = ?4, mtime_ns = ?5, ctime_ns = ?6
                  WHERE library_id = ?1 AND path = ?2"
@@ -768,6 +799,85 @@ impl Db {
         for p in known.keys().filter(|p| !found.contains(p) && !keep(p)) {
             tx.prepare_cached("DELETE FROM cover WHERE library_id = ?1 AND path = ?2")?
                 .execute(params![library, blob(p)])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Reads new and changed cue sheets with `read`, drops vanished ones except below
+    /// `keep`, and finds the file of each among `audio`.
+    pub fn sync_cues(
+        &mut self,
+        library: i64,
+        found: &[Entry],
+        audio: &[Entry],
+        read: impl Fn(&Path) -> Sheet,
+        keep: impl Fn(&Path) -> bool,
+    ) -> Result<()> {
+        let known = self.stamps_of("cue", library)?;
+        if known.is_empty() && found.is_empty() {
+            return Ok(());
+        }
+        let new = found
+            .iter()
+            .filter(|e| known.get(&e.path) != Some(&e.stamp));
+        let new: Vec<(&Entry, Sheet)> = new.map(|e| (e, read(&e.path))).collect();
+        let found: HashSet<&PathBuf> = found.iter().map(|e| &e.path).collect();
+        let mut folders: HashMap<&Path, Vec<&Path>> = HashMap::new();
+        for e in audio {
+            let folder = e.path.parent().unwrap_or(Path::new(""));
+            folders.entry(folder).or_default().push(&e.path);
+        }
+        let tx = self.conn.transaction()?;
+        for (e, sheet) in new {
+            let data = serde_json::to_string(&sheet).unwrap_or_default();
+            tx.prepare_cached("INSERT OR REPLACE INTO cue VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)")?
+                .execute(params![
+                    library,
+                    blob(&e.path),
+                    e.stamp.size,
+                    e.stamp.mtime_ns,
+                    e.stamp.ctime_ns,
+                    data
+                ])?;
+        }
+        for p in known.keys().filter(|p| !found.contains(p) && !keep(p)) {
+            tx.prepare_cached("DELETE FROM cue WHERE library_id = ?1 AND path = ?2")?
+                .execute(params![library, blob(p)])?;
+        }
+        let mut sheets: Vec<Sheet> = Vec::new();
+        {
+            let sql = "SELECT path, data FROM cue WHERE library_id = ?1 ORDER BY path";
+            let mut q = tx.prepare_cached(sql)?;
+            let mut rows = q.query([library])?;
+            while let Some(r) = rows.next()? {
+                let data: String = r.get(1)?;
+                let sheet: Sheet = serde_json::from_str(&data).unwrap_or_default();
+                sheets.push(Sheet {
+                    path: path(r, 0)?,
+                    ..sheet
+                });
+            }
+        }
+        // of several sheets for one file, the one that names it is the best
+        let near = |dir: &Path| folders.get(dir).cloned().unwrap_or_default();
+        let mut best: HashMap<&Path, &Sheet> = HashMap::new();
+        for s in sheets.iter().filter(|s| s.is_image()) {
+            if let Some(file) = s.find(near) {
+                let old = best.entry(file).or_insert(s);
+                if s.is_right(file) && !old.is_right(file) {
+                    *old = s;
+                }
+            }
+        }
+        let mut of: HashMap<&Path, &Path> = HashMap::new();
+        of.extend(best.into_iter().map(|(file, s)| (s.path.as_path(), file)));
+        for s in &sheets {
+            let file = of.get(s.path.as_path()).map(|f| blob(f));
+            let sql = "UPDATE cue SET file = ?3
+                       WHERE library_id = ?1 AND path = ?2 AND file IS NOT ?3";
+            tx.prepare_cached(sql)?
+                .execute(params![library, blob(&s.path), file])?;
         }
         tx.commit()?;
         Ok(())

@@ -2071,6 +2071,89 @@ fn sorting_files() {
 }
 
 #[test]
+fn cue_sheets() {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music/Rips");
+    fs::create_dir_all(&music).unwrap();
+    fs::write(music.join("mix.mp3"), SILENCE).unwrap();
+    let text = "TITLE \"Best & Co\"\r\nPERFORMER \"Größe\"\r\nFILE \"mix.wav\" WAVE\r\n  TRACK 01 AUDIO\r\n    \
+                TITLE \"Eins <1>\"\r\n    INDEX 01 00:00:00\r\n  TRACK 02 AUDIO\r\n    TITLE \"Zwei\"\r\n    \
+                INDEX 01 00:00:30\r\n";
+    fs::write(music.join("list.cue"), text).unwrap();
+    let s = Server::start_in(dir);
+    s.allow_changes();
+    let folder = encode(&[("lib", "1"), ("folder", "Rips")]);
+    let page = s.get(&format!("/folder?{folder}")).body;
+    assert!(page.contains("2 tracks in the cue sheet"), "{page}");
+    assert!(
+        page.contains("Eins &lt;1&gt;") && page.contains("data-from=\"0.4\""),
+        "{page}"
+    );
+    let fix = |rule: &str| {
+        let form = encode(&[("lib", "1"), ("folder", "Rips"), ("rule", rule)]);
+        let a = s.post("/fix", &form);
+        assert_eq!(a.status, 303, "{}", a.body);
+        let run = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        let run = run.unwrap().to_owned();
+        s.post(&run, "action=apply");
+        s.wait_until_idle();
+        run
+    };
+    // both are repaired from what is there
+    fix("tag-missing");
+    let page = s.get(&format!("/folder?{folder}")).body;
+    assert!(
+        page.contains("Best &amp; Co") && page.contains("cue-wrong"),
+        "{page}"
+    );
+    let run = fix("cue-wrong");
+    let sheet = || fs::read_to_string(s.music().join("Rips/list.cue")).unwrap();
+    assert_eq!(sheet(), text.replace("mix.wav", "mix.mp3"));
+    s.post("/scan", "");
+    s.wait_until_idle();
+    assert!(!s
+        .get(&format!("/folder?{folder}"))
+        .body
+        .contains("cue-wrong"));
+    let q = encode(&[
+        ("kind", "album"),
+        ("name", "Best & Co"),
+        ("artist", "Größe"),
+    ]);
+    let page = s.get(&format!("/library/show?{q}")).body;
+    assert!(page.contains("Zwei"), "{page}");
+
+    // copies get their sheet, with the new name
+    let target = s.music().parent().unwrap().join("stick");
+    let form = [
+        ("name", "Stick"),
+        ("folder", target.to_str().unwrap()),
+        ("kind", "all"),
+        ("template", "<artist>/<album>"),
+    ];
+    let a = s.post("/export/copy", &encode(&form));
+    assert_eq!(a.status, 400, "{}", a.body);
+    let form = [&form[..3], &[("template", "")]].concat();
+    assert_eq!(s.post("/export/copy", &encode(&form)).status, 303);
+    let go = || {
+        assert_eq!(s.post("/export/start", "name=Stick").status, 303);
+        let start = std::time::Instant::now();
+        while !s.get("/status").body.contains("\"export\":null") {
+            assert!(start.elapsed().as_secs() < 20, "{}", s.get("/status").body);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    };
+    go();
+    let copy = fs::read_to_string(target.join("Rips/mix.cue")).unwrap();
+    assert_eq!(copy, text.replace("mix.wav", "mix.mp3"));
+    assert!(target.join("Rips/mix.mp3").exists());
+
+    s.post(&run, "action=undo");
+    s.wait_until_idle();
+    assert_eq!(sheet(), text);
+}
+
+#[test]
 fn new_files_are_sorted() {
     let s = small_library(&FILES);
     let tags = |all: &[(Field, &str)]| -> Fields {

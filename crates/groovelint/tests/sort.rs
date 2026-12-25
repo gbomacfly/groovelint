@@ -311,3 +311,163 @@ fn never_over_another_file() {
     let paths: BTreeSet<_> = m.snapshot().into_keys().collect();
     assert!(paths.contains(Path::new("x/b.txt")));
 }
+
+/// Albums as a single file with a cue sheet: both stay together, as an album.
+#[test]
+fn albums_in_one_file() {
+    const MP3: &[u8] = include_bytes!("../../testlib/fixtures/silence.mp3");
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap().join("music");
+    let add = |path: &str, tags: &[(Field, &str)]| {
+        let full = root.join(path);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        fs::write(&full, MP3).unwrap();
+        let tags = tags.iter().map(|(f, v)| (*f, vec![(*v).to_owned()]));
+        edit::write(&full, 1, &tags.collect()).unwrap();
+    };
+    let sheet = |path: &str, file: &str| {
+        let text = format!(
+            "PERFORMER \"Größe\"\r\nTITLE \"Live\"\r\nREM DATE 1999\r\nFILE \"{file}\" WAVE\r\n  \
+             TRACK 01 AUDIO\r\n    INDEX 01 00:00:00\r\n  TRACK 02 AUDIO\r\n    INDEX 01 00:01:00\r\n"
+        );
+        fs::write(root.join(path), text).unwrap();
+    };
+    let album = |title| {
+        [
+            (Field::Artist, "Größe"),
+            (Field::Album, title),
+            (Field::Genre, "Techno"),
+        ]
+    };
+    // several albums in one folder, with other names in the sheets
+    add("Rips/a.mp3", &album("Eins"));
+    sheet("Rips/a.cue", "a.wav");
+    add("Rips/b.mp3", &album("Zwei"));
+    sheet("Rips/Zwei (1999).cue", "b.mp3");
+    // two discs
+    add("Set/CD1.mp3", &album("Drei"));
+    add("Set/CD2.mp3", &album("Drei"));
+    sheet("Set/CD1.cue", "CD1.mp3");
+    sheet("Set/CD2.cue", "CD2.mp3");
+    fs::write(root.join("Set/cover.jpg"), "x").unwrap();
+    // a sheet for single tracks is something else
+    add(
+        "Rips/01 c.mp3",
+        &[
+            (Field::Artist, "C"),
+            (Field::Title, "C"),
+            (Field::Genre, "House"),
+        ],
+    );
+    sheet("Rips/c.cue", "gone.wav");
+
+    let mut m = Music::of(dir, root);
+    let files = m.db.files(m.library.id).unwrap();
+    let images: Vec<_> = files.iter().filter(|f| f.sheet.is_some()).collect();
+    assert_eq!(images.len(), 4);
+    let config = groovelint_core::config::Config::default();
+    let covers = groovelint_core::check::Covers::new(&[]);
+    let albums = groovelint_core::album::group(&files);
+    let found: Vec<String> = albums
+        .iter()
+        .flat_map(|a| groovelint_core::check::check(a, &covers, &config))
+        .filter(|f| f.rule != "cover-missing")
+        .map(|f| format!("{}: {}", f.rule, f.message))
+        .collect();
+    let wrong: Vec<_> = found
+        .iter()
+        .filter(|f| f.starts_with("cue-wrong"))
+        .collect();
+    assert_eq!(
+        wrong,
+        ["cue-wrong: \"a.cue\" names the file \"a.wav\", but it is \"a.mp3\""]
+    );
+    // neither a title nor a track number is missing in them
+    let missing = found.iter().filter(|f| f.starts_with("tag-missing"));
+    let text: Vec<_> = missing.cloned().collect();
+    assert_eq!(text.len(), 4, "{text:?}");
+    assert!(
+        text.iter().filter(|t| t.contains("title")).count() == 0,
+        "{text:?}"
+    );
+    assert!(
+        text.iter().filter(|t| t.contains("track number")).count() == 0,
+        "{text:?}"
+    );
+    // the sheet knows the year
+    let all: Vec<_> = albums
+        .iter()
+        .map(|a| (a, groovelint_core::check::check(a, &covers, &config)))
+        .collect();
+    let fixed = groovelint_core::fixes::plan(&m.root, &all, "tag-missing", &config, true);
+    let date = Values::Tags([(Field::Date, vec!["1999".to_owned()])].into());
+    assert_eq!(
+        fixed.0.iter().filter(|p| p.after == date).count(),
+        4,
+        "{:?}",
+        fixed.0
+    );
+
+    let before = m.snapshot();
+    let sorted = m.plan(&Sort::preset("genre").unwrap());
+    assert!(sorted.left_out.is_empty(), "{:?}", sorted.left_out);
+    let run = m.run(&sorted.plans);
+    let o = m.apply(run);
+    assert_eq!(o.failed, 0);
+    let there: BTreeSet<String> = m
+        .snapshot()
+        .into_iter()
+        .filter(|(_, c)| c.is_some())
+        .map(|(p, _)| p.to_string_lossy().into_owned())
+        .collect();
+    let wanted = [
+        "Rips/c.cue",
+        "House/C/C - C.mp3",
+        "Techno/Größe/Drei/CD 1/Größe - Drei (CD 1).cue",
+        "Techno/Größe/Drei/CD 1/Größe - Drei (CD 1).mp3",
+        "Techno/Größe/Drei/CD 2/Größe - Drei (CD 2).cue",
+        "Techno/Größe/Drei/CD 2/Größe - Drei (CD 2).mp3",
+        "Techno/Größe/Eins/Größe - Eins.cue",
+        "Techno/Größe/Eins/Größe - Eins.mp3",
+        "Techno/Größe/Zwei/Größe - Zwei.cue",
+        "Techno/Größe/Zwei/Größe - Zwei.mp3",
+    ];
+    let wanted: BTreeSet<String> = wanted.iter().map(|w| (*w).to_owned()).collect();
+    let extra: Vec<_> = there.difference(&wanted).collect();
+    assert!(wanted.is_subset(&there), "{there:#?}");
+    assert!(extra.iter().all(|e| e.ends_with("cover.jpg")), "{extra:?}");
+    for name in ["Eins", "Zwei"] {
+        let text = m.text(&format!("Techno/Größe/{name}/Größe - {name}.cue"));
+        assert!(
+            text.contains(&format!("FILE \"Größe - {name}.mp3\" WAVE")),
+            "{text}"
+        );
+    }
+    // the database knows it without a scan, and there is nothing left to do
+    let files = m.db.files(m.library.id).unwrap();
+    assert_eq!(files.iter().filter(|f| f.sheet.is_some()).count(), 4);
+    assert_eq!(m.plan(&Sort::preset("genre").unwrap()).plans.len(), 0);
+    let (library, again) = (m.library.clone(), files);
+    scan(&mut m.db, &library, false, |_, _| ()).unwrap();
+    let mut new = m.db.files(m.library.id).unwrap();
+    assert!(new
+        .iter()
+        .filter_map(|f| f.sheet.as_ref().map(|s| (f, s)))
+        .all(|(f, s)| s.is_right(&f.path)));
+    for f in &mut new {
+        f.sheet = None;
+    }
+    assert_eq!(new.len(), again.len());
+
+    // one alone takes its sheet with it, whatever that was called
+    let changes = m.db.changes_with(run, &[Status::Done]).unwrap();
+    let b = changes
+        .iter()
+        .find(|c| c.plan.path == Path::new("Rips/b.mp3"))
+        .unwrap()
+        .id;
+    m.undo(run, Some(b));
+    assert!(m.root.join("Rips/b.mp3").exists() && m.root.join("Rips/Zwei (1999).cue").exists());
+    m.undo(run, None);
+    assert!(m.snapshot() == before);
+}

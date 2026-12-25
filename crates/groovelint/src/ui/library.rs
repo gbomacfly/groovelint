@@ -118,7 +118,7 @@ fn track_list(app: &App, files: &[&(i64, File)], with_artist: bool) -> Html {
                 @let name = name.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path).to_owned());
                 li {
                     (play_button(&app.view().config, *lib, f))
-                    span .number { (t.and_then(|t| t.track_number.as_deref()).map(visible).unwrap_or_default()) }
+                    span .number { (t.filter(|_| f.sheet.is_none()).and_then(|t| t.track_number.as_deref()).map(visible).unwrap_or_default()) }
                     span .name {
                         @if open { a href=(files::file_url(*lib, &path)) { (visible(&name)) } } @else { (visible(&name)) }
                         @if let (true, Some(a)) = (with_artist, t.and_then(|t| t.artist.as_deref())) {
@@ -221,6 +221,11 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
                 @if s.kind == Of::Album {
                     h2 { "Your tracks" }
                     (track_list(app, &files.iter().collect::<Vec<_>>(), s.artist.is_empty()))
+                    @for (lib, f) in files.iter().filter(|(_, f)| f.sheet.is_some()).take(20) {
+                        @if let Some(l) = app.libraries.iter().find(|l| l.id == *lib) {
+                            (songs(&view.config, *lib, f, &songs_of(&l.path, f)))
+                        }
+                    }
                 } @else if !stock.albums.is_empty() {
                     h2 { "Your albums" }
                     (own_albums(s, &stock.albums))

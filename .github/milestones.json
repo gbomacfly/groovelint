@@ -185,7 +185,8 @@
       },
       {
         "title": "Albums as a single file with a cue sheet",
-        "body": "Recognise them, keep both files together."
+        "body": "Recognise them, keep both files together.",
+        "done": true
       },
       {
         "title": "Listen to files in the browser",

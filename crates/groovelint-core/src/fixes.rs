@@ -2,18 +2,18 @@
 //! say it for sure. Everything else is left to people.
 
 use crate::album::{self, disc_folder, key, Album, Kind};
-use crate::check::{number, required, Finding};
+use crate::check::{applies, number, required, Finding};
 use crate::config::Config;
 use crate::db::File;
 use crate::edit::{self, Field, Fields};
 use crate::journal::{Plan, Values};
 use crate::steps::{self, Case, Planned, Step};
-use crate::{filename, genre, Track};
+use crate::{cue, filename, genre, Track};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Rules with a fix.
-pub const RULES: [&str; 8] = [
+pub const RULES: [&str; 9] = [
     "tag-missing",
     "tag-inconsistent",
     "tag-case",
@@ -22,6 +22,7 @@ pub const RULES: [&str; 8] = [
     "genre-merged",
     "disc-missing",
     "track-duplicate",
+    "cue-wrong",
 ];
 
 /// Wanted values for the files of an album.
@@ -36,7 +37,7 @@ fn want<'a>(out: &mut Wanted<'a>, file: &'a File, field: Field, value: &str) {
 /// Whether one click helps, at least with some of the files.
 pub fn possible(album: &Album<'_>, finding: &Finding, config: &Config) -> bool {
     match finding.rule {
-        "whitespace" | "html-entity" | "genre-merged" | "tag-case" => true,
+        "whitespace" | "html-entity" | "genre-merged" | "tag-case" | "cue-wrong" => true,
         rule => wanted(album, rule, config, false)
             .keys()
             .any(|p| edit::supported(p)),
@@ -98,6 +99,23 @@ pub fn plan(
     out
 }
 
+/// Cue sheets that name a file as it was called before: path, old and new contents.
+pub fn cue_sheets(library: &Path, files: &[&File]) -> Vec<(PathBuf, Vec<u8>, Vec<u8>)> {
+    let wrong = files
+        .iter()
+        .filter_map(|f| Some((*f, f.sheet.as_ref()?)))
+        .filter(|(f, s)| !s.is_right(&f.path));
+    wrong
+        .filter_map(|(f, s)| {
+            let folder = s.path.parent().unwrap_or(Path::new(""));
+            let name = crate::sort::lists::relative(folder, &f.path);
+            let old = std::fs::read(library.join(&s.path)).ok()?;
+            let new = cue::renamed(&old, name.to_str()?)?;
+            Some((s.path.clone(), old, new))
+        })
+        .collect()
+}
+
 fn change(library: &Path, file: &File, mut after: Fields) -> Result<Option<Plan>, String> {
     if !edit::supported(&file.path) {
         return Err("this file type cannot be changed yet".to_owned());
@@ -149,7 +167,9 @@ fn missing<'a>(album: &Album<'a>, config: &Config) -> Wanted<'a> {
         let Some(field) = Field::by_name(name) else {
             continue;
         };
-        let lacking = album.tracks().filter(|(_, t)| empty(get(t)));
+        let lacking = album
+            .tracks()
+            .filter(|(f, t)| applies(f, name) && empty(get(t)));
         let lacking: Vec<&File> = lacking.map(|(f, _)| f).collect();
         if lacking.is_empty() {
             continue;
@@ -171,7 +191,15 @@ fn missing<'a>(album: &Album<'a>, config: &Config) -> Wanted<'a> {
             _ => None,
         };
         for file in lacking {
+            let from_sheet = file.sheet.as_ref().and_then(|s| match field {
+                Field::Album => s.album.clone(),
+                Field::Artist | Field::AlbumArtist => s.artist.clone(),
+                Field::Genre => s.genre.clone(),
+                Field::Date => s.date.clone(),
+                _ => None,
+            });
             let own = match field {
+                _ if from_sheet.is_some() => from_sheet,
                 Field::Artist | Field::Title => filename::read(&file.path, &options)
                     .and_then(|f| f.get(&field)?.first().cloned())
                     .filter(|v| !v.trim().is_empty()),
@@ -340,6 +368,7 @@ mod tests {
                 size: 0,
                 added: 0,
                 uid: 0,
+                sheet: None,
                 path: p[0].into(),
                 track: Ok(Track {
                     artist: get(1),

@@ -81,6 +81,7 @@ pub struct Walk {
     pub audio: Vec<Entry>,
     pub covers: Vec<Entry>,
     pub playlists: Vec<PathBuf>,
+    pub cues: Vec<Entry>,
     pub errors: Vec<WalkError>,
 }
 
@@ -109,6 +110,8 @@ pub fn walk(root: &Path) -> Walk {
             &mut out.audio
         } else if is_cover(entry.path()) {
             &mut out.covers
+        } else if has_extension(entry.path(), &["cue"]) {
+            &mut out.cues
         } else if Format::of(entry.path()).is_some() {
             out.playlists.push(relative(entry.path()));
             continue;
@@ -131,6 +134,7 @@ pub fn walk(root: &Path) -> Walk {
         }
     }
     out.playlists.sort();
+    out.cues.sort_by(|a, b| a.path.cmp(&b.path));
     out.audio.sort_by(|a, b| a.path.cmp(&b.path));
     out.covers.sort_by(|a, b| a.path.cmp(&b.path));
     out

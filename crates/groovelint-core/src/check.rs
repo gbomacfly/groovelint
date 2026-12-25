@@ -42,6 +42,10 @@ pub const RULES: &[(&str, &str)] = &[
         "Gaps in the numbering or missing tracks at the end",
     ),
     ("track-duplicate", "The same track number twice"),
+    (
+        "cue-wrong",
+        "Cue sheets that name another file than the one next to them",
+    ),
     ("cover-missing", "No cover, neither as file nor embedded"),
     ("cover-small", "The best cover is smaller than you want"),
     (
@@ -102,6 +106,7 @@ pub fn check(album: &Album<'_>, covers: &Covers, config: &Config) -> Vec<Finding
     let mut out = Vec::new();
     unreadable(album, &mut out);
     hidden_names(album, &mut out);
+    cue_sheets(album, &mut out);
     // if no file is readable, nothing else can be said
     if album.tracks().next().is_some() {
         missing_tags(album, config, &mut out);
@@ -163,6 +168,31 @@ fn hidden_names(album: &Album<'_>, out: &mut Vec<Finding>) {
     }
 }
 
+/// Such as "Album.wav" for "Album.flac". Many players then find nothing.
+fn cue_sheets(album: &Album<'_>, out: &mut Vec<Finding>) {
+    for f in &album.files {
+        let Some(s) = f.sheet.as_ref().filter(|s| !s.is_right(&f.path)) else {
+            continue;
+        };
+        let short = |p: &Path| {
+            p.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned()
+        };
+        out.push(Finding {
+            rule: "cue-wrong",
+            message: format!(
+                "{:?} names the file {:?}, but it is {:?}",
+                short(&s.path),
+                s.names.as_deref().unwrap_or_default(),
+                short(&f.path)
+            ),
+            files: vec![name(f)],
+        });
+    }
+}
+
 fn genres(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
     let mut unknown: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (f, t) in album.tracks() {
@@ -219,12 +249,17 @@ pub(crate) fn required(album: &Album<'_>, config: &Config) -> Vec<Field> {
         // players fall back to the artist, which only works if there is just one
         "album artist" => !loose && (config.always_album_artist || artists.len() > 1),
         // the order of a single track is no question
-        "track number" => !loose && album.tracks().count() > 1,
+        "track number" => !loose && album.tracks().filter(|(f, _)| f.sheet.is_none()).count() > 1,
         _ => true,
     };
     let wanted = |field: &str| config.required_tags.iter().any(|t| t == field);
     let all = REQUIRED.iter().filter(|(f, _)| wanted(f) && needed(f));
     all.copied().collect()
+}
+
+/// A whole album in one file has neither a title nor a number.
+pub(crate) fn applies(file: &File, field: &str) -> bool {
+    file.sheet.is_none() || !matches!(field, "title" | "track number")
 }
 
 /// Fields missing on the same files are reported together: a file without any
@@ -235,7 +270,7 @@ fn missing_tags(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
     for (field, get) in required(album, config) {
         let files: Vec<String> = album
             .tracks()
-            .filter(|(_, t)| get(t).is_none_or(|v| v.trim().is_empty()))
+            .filter(|(f, t)| applies(f, field) && get(t).is_none_or(|v| v.trim().is_empty()))
             .map(|(f, _)| name(f))
             .collect();
         if files.is_empty() {
@@ -376,7 +411,7 @@ fn track_numbers(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
     let mut discs: BTreeMap<u32, Disc> = BTreeMap::new();
     let mut without_disc = Vec::new();
     let mut complete = album.files.iter().all(|f| f.track.is_ok());
-    for (f, t) in album.tracks() {
+    for (f, t) in album.tracks().filter(|(f, _)| f.sheet.is_none()) {
         let folder = || {
             let dir = f.path.parent()?.file_name()?;
             disc_folder(&dir.to_string_lossy())
@@ -535,6 +570,7 @@ mod tests {
             size: 0,
             added: 0,
             uid: 0,
+            sheet: None,
             path: format!("X/{disc}-{n}.mp3").into(),
             track: Ok(Track {
                 title: Some("T".into()),
@@ -657,6 +693,7 @@ mod tests {
                 size: 0,
                 added: 0,
                 uid: 0,
+                sheet: None,
                 path: format!("X/{n}.mp3").into(),
                 track: Ok(Track::default()),
             })
@@ -690,6 +727,7 @@ mod tests {
             size: 0,
             added: 0,
             uid: 0,
+            sheet: None,
             path: "X/2.mp3".into(),
             track: Err("broken".into()),
         });
