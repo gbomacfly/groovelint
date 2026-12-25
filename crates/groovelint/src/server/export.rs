@@ -3,7 +3,7 @@
 use super::*;
 use groovelint_core::album::group;
 use groovelint_core::db::File;
-use groovelint_core::export::{self as core, Kind, Outcome, Pick, Picked, Profile};
+use groovelint_core::export::{self as core, Kind, Outcome, Pick, Picked, Profile, Smart};
 use groovelint_core::playlist::{Entry, Format, Playlist};
 
 /// What the exports are doing.
@@ -49,6 +49,14 @@ fn lines(text: &str) -> Vec<String> {
     all.map(str::to_owned).collect()
 }
 
+/// What is needed to find the files of smart playlists.
+fn smart_of(config: &Config) -> Smart<'_> {
+    Smart {
+        lists: &config.playlists.automatic,
+        now: now(),
+    }
+}
+
 impl ListForm {
     fn pick(&self) -> Pick {
         let folder = self.kind == Kind::Folder;
@@ -86,7 +94,9 @@ fn refuse(text: &str) -> Response {
 
 pub(super) async fn list(State(app): State<Arc<App>>, Query(q): Query<ListForm>) -> Reply {
     blocking(move || {
-        let files = q.pick().files(&lock(&app.db), &app.libraries);
+        let view = app.fresh_view()?;
+        let smart = smart_of(&view.config);
+        let files = q.pick().files(&lock(&app.db), &app.libraries, &smart);
         let files = match files {
             Ok(f) if f.is_empty() => {
                 return Ok(refuse("Nothing fits, so there is nothing to export."))
@@ -99,6 +109,7 @@ pub(super) async fn list(State(app): State<Arc<App>>, Query(q): Query<ListForm>)
             _ => tracks(&files),
         };
         let name = match q.pick().values.as_slice() {
+            [one] if q.kind == Kind::Smart => one.clone(),
             [one] if q.kind != Kind::Playlist && !one.is_empty() => format!("Music - {one}"),
             [one] if q.kind == Kind::Playlist => {
                 playlists::short(Path::new(one.split_once(':').map_or("", |(_, p)| p)))
@@ -130,12 +141,14 @@ pub(super) async fn list(State(app): State<Arc<App>>, Query(q): Query<ListForm>)
                     page.into_bytes(),
                 )
             }
-            "m3u8" => attachment(
-                &format!("{name}.m3u8"),
-                "audio/x-mpegurl",
-                m3u8(&app, &files, &q.prefix),
-            ),
-            _ => refuse("Choose a format."),
+            other => match Format::ALL.into_iter().find(|f| f.ending() == other) {
+                Some(f) => attachment(
+                    &format!("{name}.{other}"),
+                    "audio/x-mpegurl",
+                    as_playlist(&app, &files, &q.prefix, f),
+                ),
+                None => refuse("Choose a format."),
+            },
         })
     })
     .await
@@ -277,7 +290,7 @@ fn json_rows(table: &Table) -> Result<Vec<u8>> {
 }
 
 /// `prefix`: the music folder as the other computer sees it.
-fn m3u8(app: &App, files: &Picked, prefix: &str) -> Vec<u8> {
+fn as_playlist(app: &App, files: &Picked, prefix: &str, format: Format) -> Vec<u8> {
     let prefix = prefix.trim();
     let windows = prefix.contains('\\') || prefix.get(1..2) == Some(":");
     let mut entries = Vec::new();
@@ -298,7 +311,7 @@ fn m3u8(app: &App, files: &Picked, prefix: &str) -> Vec<u8> {
         }
         entries.push(e);
     }
-    Playlist::new(entries).build(Format::M3u8)
+    Playlist::new(entries).build(format)
 }
 
 #[derive(Deserialize, Default)]
@@ -306,6 +319,9 @@ fn m3u8(app: &App, files: &Picked, prefix: &str) -> Vec<u8> {
 pub struct CopyQuery {
     name: String,
     preset: String,
+    /// For a new one: what to copy.
+    kind: Kind,
+    values: String,
 }
 
 /// The form for copies.
@@ -317,8 +333,16 @@ pub(super) async fn edit(State(app): State<Arc<App>>, Query(q): Query<CopyQuery>
             Some(p) => p.clone(),
             None => {
                 let title = core::PRESETS.iter().find(|(id, ..)| *id == q.preset);
+                let title = title.map(|t| t.1).unwrap_or_default();
                 Profile {
-                    name: title.map(|t| t.1.to_owned()).unwrap_or_default(),
+                    name: match q.values.as_str() {
+                        "" => title.to_owned(),
+                        what => what.to_owned(),
+                    },
+                    what: Pick {
+                        kind: q.kind,
+                        values: lines(&q.values),
+                    },
                     folder: "/export".to_owned(),
                     ..Profile::preset(&q.preset).unwrap_or_default()
                 }
@@ -422,7 +446,13 @@ pub(super) async fn preview(State(app): State<Arc<App>>, Query(q): Query<CopyQue
         let lists = playlists::known(&app);
         // comparing can take a while on a slow drive, and pages should go on
         let db = Db::open(&app.paths.db)?;
-        let plan = core::plan(&db, &app.libraries, &profile, &lists);
+        let plan = core::plan(
+            &db,
+            &app.libraries,
+            &profile,
+            &lists,
+            &smart_of(&view.config),
+        );
         Ok(html(ui::export::preview(&app, &view, &profile, &plan)))
     })
     .await
@@ -465,7 +495,13 @@ fn work(app: &App, profile: &Profile) {
     let go = || -> std::result::Result<Outcome, String> {
         let db = Db::open(&app.paths.db).map_err(|e| e.to_string())?;
         let lists = playlists::known(app);
-        let plan = core::plan(&db, &app.libraries, profile, &lists)?;
+        let plan = core::plan(
+            &db,
+            &app.libraries,
+            profile,
+            &lists,
+            &smart_of(&app.view().config),
+        )?;
         drop(db);
         lock(&app.exports).total = plan.copies.len();
         let near = app.paths.db.parent().filter(|p| !p.as_os_str().is_empty());

@@ -4,6 +4,7 @@
 
 use crate::cover::for_tags;
 use crate::db::{Browse, Db, File, Group, Library};
+use crate::playlist::auto::Automatic;
 use crate::playlist::{self, Entry, Format, Place, Playlist};
 use crate::sort::{self, Sort, Template};
 use crate::walk::Stamp;
@@ -28,6 +29,7 @@ pub enum Kind {
     #[default]
     All,
     Playlist,
+    Smart,
     Genre,
     Artist,
     AlbumArtist,
@@ -38,9 +40,10 @@ pub enum Kind {
 }
 
 impl Kind {
-    pub const ALL: [(Self, &'static str); 9] = [
+    pub const ALL: [(Self, &'static str); 10] = [
         (Self::All, "Everything"),
         (Self::Playlist, "Playlists"),
+        (Self::Smart, "Smart playlists"),
         (Self::Genre, "Genres"),
         (Self::Artist, "Artists"),
         (Self::AlbumArtist, "Album artists"),
@@ -72,9 +75,44 @@ pub struct Pick {
 
 pub type Picked = Vec<(i64, File)>;
 
+/// The smart playlists there are, and the time in seconds since 1970.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Smart<'a> {
+    pub lists: &'a [Automatic],
+    pub now: i64,
+}
+
+impl Smart<'_> {
+    fn files(&self, name: &str, db: &Db, libraries: &[Library]) -> Result<Picked, String> {
+        let list = self.lists.iter().find(|a| a.name == name);
+        let list = list.ok_or_else(|| format!("the smart playlist {name:?} is unknown"))?;
+        smart_files(list, db, libraries, self.now)
+    }
+}
+
+/// What a smart playlist has in all music folders together.
+pub fn smart_files(
+    list: &Automatic,
+    db: &Db,
+    libraries: &[Library],
+    now: i64,
+) -> Result<Picked, String> {
+    let mut all: Picked = Vec::new();
+    for l in libraries {
+        let files = db.files(l.id).map_err(|e| e.to_string())?;
+        all.extend(files.into_iter().map(|f| (l.id, f)));
+    }
+    Ok(list.choose(all, |(_, f)| f, now))
+}
+
 impl Pick {
     /// The files in their order, each once.
-    pub fn files(&self, db: &Db, libraries: &[Library]) -> Result<Picked, String> {
+    pub fn files(
+        &self,
+        db: &Db,
+        libraries: &[Library],
+        smart: &Smart<'_>,
+    ) -> Result<Picked, String> {
         let text = |e: crate::db::Error| e.to_string();
         let mut out: Picked = Vec::new();
         let browse = |b: Browse| {
@@ -94,6 +132,8 @@ impl Pick {
                     value,
                     ..Browse::default()
                 })?);
+            } else if self.kind == Kind::Smart {
+                out.extend(smart.files(value, db, libraries)?);
             } else if self.kind == Kind::Search {
                 let search = value.clone();
                 out.extend(browse(Browse {
@@ -426,12 +466,13 @@ pub fn target(profile: &Profile, libraries: &[Library]) -> Result<PathBuf, Strin
     Ok(folder)
 }
 
-/// What there is to do. `lists`: all known playlists, as library and path.
+/// What there is to do. `lists`: all known playlist files, as library and path.
 pub fn plan(
     db: &Db,
     libraries: &[Library],
     profile: &Profile,
     lists: &[(i64, PathBuf)],
+    smart: &Smart<'_>,
 ) -> Result<Plan, String> {
     profile.check()?;
     let folder = target(profile, libraries)?;
@@ -439,7 +480,7 @@ pub fn plan(
         manifest: manifest(&folder)?,
         ..Plan::default()
     };
-    let mut files = profile.what.files(db, libraries)?;
+    let mut files = profile.what.files(db, libraries, smart)?;
     if files.is_empty() {
         return Err("nothing fits, so there is nothing to copy".to_owned());
     }
@@ -580,14 +621,30 @@ pub fn plan(
                     .map(|(l, p)| (l.id, p.to_path_buf()))
                     .collect()
             }
+            Kind::Smart => Vec::new(),
             _ => lists.to_vec(),
         };
+        let mut wanted: Vec<(PathBuf, Vec<Listed>)> = Vec::new();
         for (id, path) in chosen {
-            let Some(library) = libraries.iter().find(|l| l.id == id) else {
-                continue;
-            };
-            let Some((to, data)) = list_for(library, &path, profile, format, &went, &mut taken)
-            else {
+            let library = libraries.iter().find(|l| l.id == id);
+            let entries = library.and_then(|l| listed(l, &path));
+            wanted.extend(entries.map(|e| (path, e)));
+        }
+        if profile.what.kind == Kind::Smart {
+            for name in &profile.what.values {
+                let files = smart.files(name, db, libraries)?.into_iter();
+                let entries = files.filter_map(|(l, f)| {
+                    let entry = Entry::of(Path::new(""), &f)?;
+                    Some((l, f.path, entry))
+                });
+                // with an ending, as it would have as a file
+                let path = playlist::file_name(name).unwrap_or_default() + ".m3u8";
+                wanted.push((path.into(), entries.collect()));
+            }
+        }
+        for (path, entries) in wanted {
+            let new = list_for(&path, &entries, profile, format, &went, &mut taken);
+            let Some((to, data)) = new else {
                 continue;
             };
             let name = to.to_string_lossy().into_owned();
@@ -630,36 +687,45 @@ fn free(path: &Path, taken: &mut HashSet<String>) -> PathBuf {
 
 /// The playlist with the names in the target; `None` if nothing of it goes there.
 fn list_for(
-    library: &Library,
     path: &Path,
+    entries: &[Listed],
     profile: &Profile,
     format: Format,
     went: &HashMap<(i64, PathBuf), PathBuf>,
     taken: &mut HashSet<String>,
 ) -> Option<(PathBuf, Vec<u8>)> {
-    let list = playlist::read(&library.path, path).ok()?;
-    let folder = path.parent().unwrap_or(Path::new(""));
-    let mut entries = Vec::new();
-    for e in &list.entries {
-        let Place::Library(p) = e.place(&library.path, folder) else {
-            continue;
-        };
-        if let Some(to) = went.get(&(library.id, p)) {
+    let mut new = Vec::new();
+    for (library, from, e) in entries {
+        if let Some(to) = went.get(&(*library, from.clone())) {
             let location = sort::lists::relative(Path::new(LISTS), to);
             let title = e.title.as_deref().map(|t| match profile.ascii {
                 true => ascii(t),
                 false => t.to_owned(),
             });
-            entries.push(Entry::new(location.to_str()?.to_owned(), title, e.seconds));
+            new.push(Entry::new(location.to_str()?.to_owned(), title, e.seconds));
         }
     }
-    if entries.is_empty() {
+    if new.is_empty() {
         return None;
     }
     let name = profile.clean(&PathBuf::from(LISTS).join(path.file_name()?));
     let to = free(&name.with_extension(format.ending()), taken);
-    let new = Playlist::new(entries);
-    Some((to, new.build(format)))
+    Some((to, Playlist::new(new).build(format)))
+}
+
+/// Library and path of a file in a playlist, with its title and length.
+type Listed = (i64, PathBuf, Entry);
+
+/// What is in the file of a playlist.
+fn listed(library: &Library, path: &Path) -> Option<Vec<Listed>> {
+    let list = playlist::read(&library.path, path).ok()?;
+    let folder = path.parent().unwrap_or(Path::new(""));
+    let entries = list.entries.into_iter();
+    let found = entries.filter_map(|e| match e.place(&library.path, folder) {
+        Place::Library(p) => Some((library.id, p, e)),
+        _ => None,
+    });
+    Some(found.collect())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -915,6 +981,7 @@ fn prepared(
 mod tests {
     use super::*;
     use crate::edit::{Field, Fields};
+    use crate::playlist::auto::{How, Rule, What};
     use crate::scan::scan;
 
     const MP3: &[u8] = include_bytes!("../../testlib/fixtures/silence.mp3");
@@ -923,6 +990,7 @@ mod tests {
         dir: tempfile::TempDir,
         db: Db,
         libraries: Vec<Library>,
+        smart: Vec<Automatic>,
     }
 
     impl Setup {
@@ -937,6 +1005,7 @@ mod tests {
                 dir,
                 db,
                 libraries: vec![library],
+                smart: Vec::new(),
             };
             s.file("A/1.mp3", "Größe", "Äther?", "Techno");
             s.file("A/2.mp3", "Größe", "Zwei", "Techno");
@@ -944,6 +1013,13 @@ mod tests {
             let list = "#EXTM3U\n#EXTINF:1,Größe - Äther?\n../A/1.mp3\n../b.mp3\nweg.mp3\n";
             fs::write(s.at("music/Lists/Nacht.m3u8"), list).unwrap();
             s
+        }
+
+        fn smart(&self) -> Smart<'_> {
+            Smart {
+                lists: &self.smart,
+                now: 0,
+            }
         }
 
         fn at(&self, path: &str) -> PathBuf {
@@ -972,7 +1048,7 @@ mod tests {
             let library = self.libraries[0].clone();
             scan(&mut self.db, &library, false, |_, _| ()).unwrap();
             let lists = [(library.id, PathBuf::from("Lists/Nacht.m3u8"))];
-            let get = |s: &Self| plan(&s.db, &s.libraries, p, &lists).unwrap();
+            let get = |s: &Self| plan(&s.db, &s.libraries, p, &lists, &s.smart()).unwrap();
             let outcome = run(p, &self.libraries, get(self), &self.at("work"), |_| true).unwrap();
             assert_eq!(fs::read_dir(self.at("work")).unwrap().count(), 0);
             (get(self), outcome)
@@ -998,6 +1074,42 @@ mod tests {
                 ..Profile::preset(preset).unwrap()
             }
         }
+    }
+
+    #[test]
+    fn smart_playlists() {
+        let mut s = Setup::new();
+        let mut p = s.profile("usb");
+        p.what = Pick {
+            kind: Kind::Smart,
+            values: vec!["Nur Techno".to_owned()],
+        };
+        let plan = |s: &Setup| plan(&s.db, &s.libraries, &p, &[], &s.smart());
+        assert!(plan(&s).unwrap_err().contains("unknown"));
+        s.smart.push(Automatic {
+            name: "Nur Techno".to_owned(),
+            rules: vec![Rule {
+                field: What::Genre,
+                is: How::Equal,
+                value: "techno".to_owned(),
+            }],
+            sort: crate::db::Column::Title,
+            descending: true,
+            ..Automatic::default()
+        });
+        let (again, o) = s.go(&p);
+        assert!(again.is_empty(), "{again:?}");
+        assert_eq!((o.copied, o.lists, o.failed), (2, 1, 0), "{o:?}");
+        let lists = s
+            .found()
+            .into_iter()
+            .filter(|f| f.starts_with("Playlists/"));
+        let lists: Vec<String> = lists.collect();
+        assert_eq!(lists, ["Playlists/Nur Techno.m3u8"]);
+        let text = fs::read_to_string(s.at("stick").join(&lists[0])).unwrap();
+        // in its own order
+        assert!(text.find("Äther") < text.find("Zwei"), "{text}");
+        assert_eq!(text.matches("\n../").count(), 2, "{text}");
     }
 
     #[test]

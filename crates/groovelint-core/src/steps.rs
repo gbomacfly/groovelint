@@ -632,6 +632,8 @@ mod tests {
     fn file(path: &str, artist: &str, title: &str, genre: &str) -> File {
         let text = |t: &str| (!t.is_empty()).then(|| t.to_owned());
         File {
+            size: 0,
+            added: 0,
             path: path.into(),
             track: Ok(Track {
                 artist: text(artist),

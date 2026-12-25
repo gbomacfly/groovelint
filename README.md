@@ -118,8 +118,8 @@ upper and lower case, clean up, copy and build fields, number tracks. A player l
 compilations and single tracks. Covers, lyrics and booklets come along, playlists and cue sheets get
 the new paths. See the [guide](docs/GUIDE.md#sorting-files).
 
-**Playlists** shows, changes and repairs M3U, M3U8, PLS and XSPF files, and writes playlists that fill
-themselves by rules. **Export** makes lists as CSV, web page or JSON, and keeps copies for DJ software,
+**Playlists** shows, changes and repairs M3U, M3U8, PLS and XSPF files, and has smart playlists that
+fill themselves by rules. **Export** makes lists as CSV, web page or JSON, and keeps copies for DJ software,
 USB sticks and car radios up to date. See the [guide](docs/GUIDE.md#playlists).
 
 **Covers** copies a cover from the same or another album, or takes an uploaded picture, for
@@ -191,12 +191,17 @@ check = false                     # true: rule path-wrong
 folder = "Playlists"              # for new ones, in the music folder
 format = "m3u8"                   # "m3u8", "m3u", "pls", "xspf"
 
-[[playlists.automatic]]           # example; easier under Playlists
+[[playlists.automatic]]           # a smart playlist; easier in the web UI
 name = "New Techno"
-sort = "date"
+sort = "added"
 descending = true
-limit = 100                       # 0: all
-rules = [{ field = "genre", is = "equal", value = "Techno" }, { field = "year", is = "at_least", value = "2020" }]
+limit = 100                       # 0: all, as for the next three
+minutes = 0
+megabytes = 0
+per_artist = 2
+random = false                    # true: another order every day
+file = true                       # false: only for exports
+rules = [{ field = "genre", is = "equal", value = "Techno; House" }, { field = "added", is = "at_most", value = "30" }]
 
 [backup]
 every = "day"                     # or "week" (on Sundays), "never"

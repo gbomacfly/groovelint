@@ -189,6 +189,11 @@
         "title": "Listen to files in the browser",
         "body": "A player at the bottom of the page, with buttons to skip 10 and 30 seconds.",
         "done": true
+      },
+      {
+        "title": "Smart playlists",
+        "body": "Rules with a live preview, random order, limits for length and size, export in all formats and as copies.",
+        "done": true
       }
     ]
   },

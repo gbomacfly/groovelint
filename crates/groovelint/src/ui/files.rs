@@ -16,7 +16,7 @@ const VIEWS: [(&str, &str); 6] = [
 ];
 
 /// Class, title and column to sort by.
-const COLUMNS: [(&str, &str, Column); 11] = [
+const COLUMNS: [(&str, &str, Column); 12] = [
     ("file", "File", Column::File),
     ("title", "Title", Column::Title),
     ("artist", "Artist", Column::Artist),
@@ -28,6 +28,7 @@ const COLUMNS: [(&str, &str, Column); 11] = [
     ("date", "Date", Column::Date),
     ("length", "Length", Column::Length),
     ("cover", "Cover size", Column::Cover),
+    ("added", "Added", Column::Added),
 ];
 
 fn name(value: &impl serde::Serialize) -> String {
@@ -327,14 +328,22 @@ fn table(c: &Config, l: &Listing, start: &Place) -> Html {
                                 td .c-date { (tag(t.date.as_deref())) }
                                 td .c-length { (duration(t.duration_ms)) }
                                 td .c-cover { @if t.embedded_pictures == 0 { span .muted { "–" } } @else if t.embedded_pixels == 0 { "yes" } @else { (t.embedded_pixels) } }
+                                td .c-added { (day(f.added)) }
                             }
-                            Err(e) => { td .c-title colspan="10" { "Unreadable: " (visible(e)) } }
+                            Err(e) => { td .c-title colspan="11" { "Unreadable: " (visible(e)) } }
                         }
                     }
                 }
             }
         }
     }
+}
+
+/// The date where the server is.
+fn day(seconds: i64) -> String {
+    let time = jiff::Timestamp::from_second(seconds).unwrap_or_default();
+    let time = time.to_zoned_datetime(jiff::tz::TimeZone::system());
+    time.strftime("%Y-%m-%d").to_string()
 }
 
 /// Half-width fields stand side by side.

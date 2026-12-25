@@ -54,6 +54,13 @@ impl Stamp {
     }
 }
 
+impl Entry {
+    /// When the file was changed, in seconds since 1970.
+    pub fn time(&self) -> i64 {
+        self.stamp.mtime_ns.div_euclid(1_000_000_000)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// Relative to the library root.

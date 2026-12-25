@@ -472,7 +472,7 @@ browser.addEventListener("submit", async (e) => {
 });
 
 // ---- columns
-const standard = ["aartist", "disc", "length", "cover"];
+const standard = ["aartist", "disc", "length", "cover", "added"];
 function columns() {
   let off = standard;
   try {

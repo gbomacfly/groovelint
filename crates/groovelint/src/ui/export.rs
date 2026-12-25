@@ -43,10 +43,13 @@ pub fn page(
                             label { "Which, one per line"
                                 textarea name="values" rows="3" spellcheck="false" { (q.values) }
                             }
-                            p .muted { "Exactly as in the tags; folders relative to the music folder, with everything below. Not needed for “Everything”." }
-                            @if !lists.is_empty() {
+                            p .muted { "Exactly as in the tags; folders relative to the music folder, with everything below; smart playlists by name. Not needed for “Everything”." }
+                            @let smart = &view.config.playlists.automatic;
+                            @if !lists.is_empty() || !smart.is_empty() {
                                 details { summary { "Choose a playlist" }
-                                    ul .files { @for (id, name) in lists { li { a href={ "/export?" (query(&[("kind", "playlist"), ("values", id)])) } { (visible(name)) } } } }
+                                    ul .files {
+                                        @for a in smart { li { a href={ "/export?" (query(&[("kind", "smart"), ("values", &a.name)])) } { (visible(&a.name)) } " " span .muted { "smart" } } }
+                                        @for (id, name) in lists { li { a href={ "/export?" (query(&[("kind", "playlist"), ("values", id)])) } { (visible(name)) } } } }
                                 }
                             }
                             label { "Rows "
@@ -58,7 +61,7 @@ pub fn page(
                                     option value="csv" { "CSV (comma)" }
                                     option value="html" { "Web page, also for printing" }
                                     option value="json" { "JSON" }
-                                    option value="m3u8" { "Playlist (M3U8)" }
+                                    @for f in Format::ALL { option value=(f.ending()) { "Playlist (" (f.ending().to_uppercase()) ")" } }
                                 }
                             }
                             label { "Music folder on the other computer, for playlists"
@@ -199,7 +202,7 @@ pub fn copy(
                                 label { "Which, one per line"
                                     textarea name="values" rows="4" spellcheck="false" { @if p.what.kind != Kind::Playlist { (p.what.values.join("\n")) } }
                                 }
-                                p .muted { "Exactly as in the tags; folders relative to the music folder. Not needed for “Everything” and “Playlists”." }
+                                p .muted { "Exactly as in the tags; folders relative to the music folder; smart playlists by name. Not needed for “Everything” and “Playlists”." }
                                 @if !lists.is_empty() {
                                     details open[p.what.kind == Kind::Playlist] {
                                         summary { "Playlists" }

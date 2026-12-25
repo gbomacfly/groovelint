@@ -12,6 +12,7 @@ mod listen;
 mod mapping;
 pub mod playlists;
 pub mod setup;
+pub mod smart;
 pub mod sort;
 mod thumbs;
 
@@ -110,7 +111,7 @@ enum Task {
     Scan,
     Apply(i64),
     Undo(i64, Option<i64>),
-    /// Writes the automatic playlists.
+    /// Writes the smart playlists.
     Lists,
 }
 
@@ -416,7 +417,7 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration) {
             let followed = playlists::follow(app, &db, run);
             errors.extend(followed.err().map(|e| format!("{e:#}")));
         }
-        errors.extend(playlists::write_automatic(app, &db));
+        errors.extend(smart::write_all(app, &db));
         if let Err(e) = app.rebuild() {
             errors.push(format!("{e:#}"));
         }
@@ -586,7 +587,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/playlists/download", get(playlists::download))
         .route("/playlists/change", post(playlists::change))
         .route("/playlists/repair", post(playlists::repair_all))
-        .route("/playlists/automatic", post(playlists::save_automatic))
+        .route("/playlists/automatic", post(smart::save))
+        .route("/playlists/smart", get(smart::page))
         .route("/playlists/settings", post(playlists::save_settings))
         .route("/export", get(export::page))
         .route("/export/list", get(export::list))
@@ -1260,6 +1262,7 @@ async fn static_file(UrlPath(file): UrlPath<String>) -> Response {
         "app.js" => ("text/javascript", include_str!("app.js")),
         "files.js" => ("text/javascript", include_str!("files.js")),
         "playlist.js" => ("text/javascript", include_str!("playlist.js")),
+        "smart.js" => ("text/javascript", include_str!("smart.js")),
         "player.js" => ("text/javascript", include_str!("player.js")),
         "icon.svg" => ("image/svg+xml", include_str!("icon.svg")),
         _ => return StatusCode::NOT_FOUND.into_response(),

@@ -426,7 +426,7 @@ fn one(
         }
     } else if let Ok(stamp) = Stamp::of(&path) {
         let entry = Entry { path: place, stamp };
-        db.save(library.id, &[(&entry, read_track(&path))])?;
+        db.save(library.id, &[(&entry, read_track(&path))], Entry::time)?;
     }
     Ok(true)
 }

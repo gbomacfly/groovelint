@@ -95,6 +95,11 @@ pub fn index(app: &App, view: &View, q: &LibraryQuery, all: &[Item]) -> Html {
     )
 }
 
+fn smart_list(app: &App, s: &Subject) -> Option<String> {
+    let on = app.view().config.has(Feature::Playlists);
+    on.then(|| smart::start(name_of(s.kind), &s.name)).flatten()
+}
+
 fn browse(app: &App, s: &Subject) -> Option<String> {
     app.view().config.has(Feature::Files).then(|| {
         let view = name_of(s.kind);
@@ -200,7 +205,11 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
                             @if let (Some(a), Some(b)) = (years.first(), years.last()) { ", " (a) @if a != b { "–" (b) } }
                             @if length > 0 { ", " (long(length)) }
                         }
-                        @if let Some(to) = browse(app, s) { p { a .button href=(to) { "Show in the file browser" } } }
+                        @let smart = smart_list(app, s);
+                        div .actions {
+                            @if let Some(to) = browse(app, s) { a .button href=(to) { "Show in the file browser" } }
+                            @if let Some(to) = smart { a .button href=(to) { "Smart playlist" } }
+                        }
                     }
                 }
                 section #online data-src={ "/library/online?" (part) } aria-live="polite" {

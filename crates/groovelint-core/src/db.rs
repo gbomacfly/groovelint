@@ -36,7 +36,11 @@ impl From<rusqlite::Error> for Error {
     }
 }
 
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
+/// Nobody knows any more when the files came, so their own time has to do.
+const ADDED: &str = "
+ALTER TABLE file ADD COLUMN added INTEGER NOT NULL DEFAULT 0;
+UPDATE file SET added = mtime_ns / 1000000000;";
 // paths are blobs: file names on Unix need not be valid UTF-8
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS library (
@@ -56,6 +60,7 @@ CREATE TABLE file (
     embedded_pixels INTEGER NOT NULL,
     duration_ms INTEGER NOT NULL,
     several INTEGER NOT NULL DEFAULT 0,
+    added INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (library_id, path)
 ) WITHOUT ROWID;
 CREATE TABLE cover (
@@ -81,6 +86,10 @@ pub struct File {
     /// Relative to the library root.
     pub path: PathBuf,
     pub track: std::result::Result<Track, String>,
+    /// In bytes.
+    pub size: i64,
+    /// Since when it is known, in seconds since 1970.
+    pub added: i64,
 }
 
 /// A cover file in an album folder.
@@ -173,6 +182,7 @@ pub enum Column {
     Date,
     Length,
     Cover,
+    Added,
 }
 
 impl Column {
@@ -189,6 +199,7 @@ impl Column {
             Self::Date => "date",
             Self::Length => "duration_ms",
             Self::Cover => "embedded_pixels",
+            Self::Added => "added",
         }
     }
 }
@@ -196,7 +207,7 @@ impl Column {
 pub(crate) const FILE_COLUMNS: &str =
     "path, error, title, artist, album, album_artist, genre, date, \
     track_number, track_total, disc_number, mb_release_id, embedded_pictures, embedded_pixels, \
-    duration_ms, several";
+    duration_ms, several, size, added";
 
 pub(crate) fn file(r: &Row<'_>) -> rusqlite::Result<File> {
     let error: Option<String> = r.get(1)?;
@@ -222,6 +233,8 @@ pub(crate) fn file(r: &Row<'_>) -> rusqlite::Result<File> {
     Ok(File {
         path: path(r, 0)?,
         track,
+        size: r.get(16)?,
+        added: r.get(17)?,
     })
 }
 
@@ -389,6 +402,7 @@ impl Db {
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             3 => {
+                tx.execute_batch(ADDED)?;
                 tx.execute_batch(
                     "ALTER TABLE file ADD COLUMN several INTEGER NOT NULL DEFAULT 0;
                      UPDATE file SET mtime_ns = 0, ctime_ns = 0;",
@@ -400,12 +414,18 @@ impl Db {
             // new in the journal: pictures (5), ID3v1 (6), entries of FLAC files (7), moves (8),
             // versions of ID3v2 (9)
             4..=8 => {
+                tx.execute_batch(ADDED)?;
                 // the next scan has to read every file again to know it
                 tx.execute_batch(
                     "ALTER TABLE file ADD COLUMN several INTEGER NOT NULL DEFAULT 0;
                      UPDATE file SET mtime_ns = 0, ctime_ns = 0;",
                 )?;
                 tx.execute_batch(crate::journal::SCHEMA)?;
+                tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+            }
+            // since when a file is known
+            9 => {
+                tx.execute_batch(ADDED)?;
                 tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             }
             SCHEMA_VERSION => {}
@@ -463,6 +483,14 @@ impl Db {
         Ok(n > 0)
     }
 
+    /// Since when files are known.
+    pub fn added(&self, library: i64) -> Result<HashMap<PathBuf, i64>> {
+        let sql = "SELECT path, added FROM file WHERE library_id = ?1";
+        let mut q = self.conn.prepare(sql)?;
+        let rows = q.query_map([library], |r| Ok((path(r, 0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn stamps(&self, library: i64) -> Result<HashMap<PathBuf, Stamp>> {
         self.stamps_of("file", library)
     }
@@ -482,16 +510,21 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// `added`: since when a file is known that is not in the database yet.
     pub fn save(
         &mut self,
         library: i64,
         batch: &[(&Entry, std::result::Result<Track, String>)],
+        added: impl Fn(&Entry) -> i64,
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
         {
             let mut q = tx.prepare_cached(
-                "INSERT OR REPLACE INTO file VALUES
-                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)",
+                "INSERT OR REPLACE INTO file (library_id, path, size, mtime_ns, ctime_ns, error, title,
+                 artist, album, album_artist, genre, date, track_number, track_total, disc_number,
+                 mb_release_id, embedded_pictures, embedded_pixels, duration_ms, several, added) VALUES
+                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,
+                 coalesce((SELECT added FROM file WHERE library_id = ?1 AND path = ?2), ?21))",
             )?;
             let none = Track::default();
             for (entry, result) in batch {
@@ -520,6 +553,7 @@ impl Db {
                     t.embedded_pixels,
                     t.duration_ms,
                     t.several,
+                    added(entry),
                 ])?;
             }
         }

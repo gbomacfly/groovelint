@@ -260,9 +260,36 @@ fehlend. Jellyfin will für jedes Album einen eigenen Ordner; nimm dort *Artist 
   Sonst wählst du. Das geht auch bei Listen von anderen Rechnern mit Pfaden wie `/Volumes/Musik/…`.
 - **Andere Formate:** Lade die Playlist herunter oder speichere eine Kopie daneben.
 
-**Automatische Playlists** füllen sich nach Regeln, z. B. Genre ist `Techno` und Jahr mindestens `2020`.
-groovelint schreibt sie nach jedem Scan und jeder Änderung, ändere sie also nicht von Hand. Eine
-Playlist, die nicht von ihm stammt, ersetzt es nie. *No longer automatic* macht eine normale daraus.
+### Smart Playlists
+
+Sie füllen sich nach Regeln, immer mit dem, was gerade in der Bibliothek ist. Fang mit einem der
+Beispiele unter *Playlists* an oder mit *Smart playlist* auf der Seite eines Künstlers oder Genres.
+Während du die Regeln änderst, siehst du rechts, was passt, und kannst es anhören.
+
+| Einstellung | Beispiel |
+|---|---|
+| Mehrere Regeln | Genre ist `Techno` und Jahr ist mindestens `2020` |
+| Mehrere Werte in einer Regel | Genre ist `Techno; House`: Eins davon genügt |
+| Neue Musik | *Days in the library* höchstens `30` |
+| Etwas weglassen | Künstler enthält nicht `Remix; Live` |
+| Zufällige Reihenfolge | jeden Tag eine andere |
+| Höchstens Minuten, MB, Tracks | ein Mix für zwei Stunden oder so viel, wie auf den Stick passt |
+| Höchstens pro Künstler | mehr Abwechslung |
+
+Ist ein Track zu lang oder zu groß für den Rest, kommt der nächste, der noch passt.
+
+**Export:** Auf der Seite einer gespeicherten Smart Playlist bekommst du sie als M3U8, M3U, PLS, XSPF und
+CSV. Unter *More formats, other paths* gibt es auch JSON, Webseiten und Playlists für andere Rechner.
+*Copy the files* bringt die Tracks samt Playlist auf ein anderes Laufwerk; bei jedem Lauf folgt die Kopie
+den Regeln.
+
+**Als Datei:** Auf Wunsch hält groovelint auch eine Playlist-Datei im Musikordner aktuell, für Player und
+Medienserver, nach jedem Scan und jeder Änderung. Ändere sie nicht von Hand. Eine gleichnamige Playlist,
+die nicht von groovelint stammt, wird nie ersetzt. *Turn into an ordinary playlist* behält die Datei ohne
+die Regeln.
+
+Bei Dateien, die schon vor Version 0.4.7 oder beim ersten Scan da waren, zählt die Zeit der Datei als Tag
+des Hinzufügens.
 
 ## Export
 
@@ -361,7 +388,7 @@ Unter *Settings → Features* wählst du, was du brauchst. Abgeschaltetes versch
 Verloren geht nichts: Zusammengeführte Genres, Aktionsgruppen und Backup-Ziele sind wieder da, sobald
 du die Funktion einschaltest. Prüfen und Zurücknehmen gehen immer.
 
-Ist *Playlists* aus, werden automatische Playlists nicht mehr aktualisiert.
+Ist *Playlists* aus, werden die Dateien von Smart Playlists nicht mehr aktualisiert.
 
 Ist *Backup* aus, gibt es keine Backups nach Zeitplan mehr. Der Befehl `groovelint backup` geht
 weiterhin.

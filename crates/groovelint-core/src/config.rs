@@ -257,12 +257,12 @@ impl Playlists {
         for a in &self.automatic {
             a.check()?;
             // there is no place in PLS and XSPF to mark them as automatic
-            if !matches!(self.format, Format::M3u8 | Format::M3u) {
-                return Err("automatic playlists need the format M3U8 or M3U".to_owned());
+            if a.file && !matches!(self.format, Format::M3u8 | Format::M3u) {
+                return Err("smart playlists need the format M3U8 or M3U".to_owned());
             }
             let name = file_name(&a.name).unwrap_or_default().to_lowercase();
             if names.contains(&name) {
-                return Err(format!("there are two automatic playlists {:?}", a.name));
+                return Err(format!("there are two smart playlists {:?}", a.name));
             }
             names.push(name);
         }

@@ -2,13 +2,8 @@
 
 use super::*;
 use crate::server::playlists::{short, Line, Row, Shown};
-use groovelint_core::db::Column;
-use groovelint_core::playlist::auto::{Automatic, How, Rule, What};
 use groovelint_core::playlist::Format;
 use std::path::Path;
-
-/// Empty lines for more rules.
-const MORE: usize = 2;
 
 pub fn url(library: i64, path: &Path, run: Option<i64>) -> String {
     let run = run.map(|r| r.to_string()).unwrap_or_default();
@@ -28,7 +23,7 @@ pub fn formats(name: &str, chosen: Format, all: &[Format]) -> Html {
     }
 }
 
-pub fn index(app: &App, view: &View, rows: &[Row], counts: &[usize]) -> Html {
+pub fn index(app: &App, view: &View, rows: &[Row], counts: &[(usize, i64)]) -> Html {
     let several = app.libraries.len() > 1;
     let lists = &view.config.playlists;
     let missing: usize = rows.iter().map(|r| r.missing).sum();
@@ -56,7 +51,7 @@ pub fn index(app: &App, view: &View, rows: &[Row], counts: &[usize]) -> Html {
                         tbody {
                             @for r in rows {
                                 tr {
-                                    td { a href=(url(r.library, &r.path, None)) { (visible(&short(&r.path))) } @if r.automatic { " " span .muted { "automatic" } } }
+                                    td { a href=(url(r.library, &r.path, None)) { (visible(&short(&r.path))) } @if r.automatic { " " span .muted { "smart" } } }
                                     td { @if r.error.is_none() { (r.entries) } }
                                     td { @if let Some(e) = &r.error { span .bad { (visible(e)) } } @else if r.missing > 0 { span .bad { (r.missing) } } }
                                     td .file { @if several { (r.library) ": " } (visible(&r.path.to_string_lossy())) }
@@ -65,80 +60,17 @@ pub fn index(app: &App, view: &View, rows: &[Row], counts: &[usize]) -> Html {
                         }
                     } }
                 }
-                h2 #automatic { "Automatic playlists" }
-                p .muted {
-                    "They fill themselves by rules. groovelint writes them after every scan and every change. "
-                    "Only for music folders in which it may change files."
-                }
-                div .cards {
-                    @for (a, n) in lists.automatic.iter().zip(counts) {
-                        details .add { summary { (visible(&a.name)) " " span .muted { (n) " tracks" } } (automatic(a, &a.name)) }
-                    }
-                    details .add open[lists.automatic.is_empty() && !rows.is_empty()] { summary { "New automatic playlist" } (automatic(&Automatic::default(), "")) }
-                }
+                (smart::overview(&lists.automatic, counts))
                 h2 { "New playlists" }
                 form .add method="post" action="/playlists/settings" {
                     label { "Folder, relative to the music folder" input type="text" name="folder" value=(lists.folder) spellcheck="false"; }
                     label { "Format" (formats("format", lists.format, &Format::ALL)) }
-                    p .muted { "M3U8 fits most programs. Automatic playlists need M3U8 or M3U." }
+                    p .muted { "M3U8 fits most programs. Smart playlists need M3U8 or M3U." }
                     button { "Save" }
                 }
             }
         },
     )
-}
-
-fn id(v: &impl serde::Serialize) -> String {
-    let v = serde_json::to_value(v).unwrap_or_default();
-    v.as_str().unwrap_or_default().to_owned()
-}
-
-fn automatic(a: &Automatic, old: &str) -> Html {
-    let sorts = [
-        (Column::Artist, "Artist"),
-        (Column::Title, "Title"),
-        (Column::Album, "Album"),
-        (Column::AlbumArtist, "Album artist"),
-        (Column::Genre, "Genre"),
-        (Column::Date, "Date"),
-        (Column::Length, "Length"),
-        (Column::File, "Folder and file"),
-    ];
-    let empty = Rule {
-        field: What::Genre,
-        is: How::Equal,
-        value: String::new(),
-    };
-    let rules = a.rules.iter().chain(std::iter::repeat_n(&empty, MORE));
-    html! {
-        form method="post" action="/playlists/automatic" {
-            input type="hidden" name="old" value=(old);
-            label { "Name" input type="text" name="name" required value=(a.name) spellcheck="false"; }
-            label { "Tracks that fit"
-                select name="any" {
-                    option value="all" { "all of these rules" }
-                    option value="any" selected[a.any] { "at least one of these rules" }
-                }
-            }
-            @for r in rules {
-                div .rules {
-                    select name="field" aria-label="Field" { @for (w, title) in What::ALL { option value=(id(&w)) selected[w == r.field] { (title) } } }
-                    select name="is" aria-label="Comparison" { @for (h, title) in How::ALL { option value=(id(&h)) selected[h == r.is] { (title) } } }
-                    input type="text" name="value" value=(r.value) aria-label="Value" spellcheck="false";
-                }
-            }
-            p .muted { "Lines without a value do not count. After saving, there are new empty ones." }
-            div .keep {
-                label { "Sort by" select name="sort" { @for (c, title) in sorts { option value=(id(&c)) selected[c == a.sort] { (title) } } } }
-                label { "At most" input type="number" name="limit" min="0" value=(a.limit) title="0 means all"; }
-                label .check { input type="checkbox" name="descending" checked[a.descending]; span { "Reversed" } }
-            }
-            div .actions {
-                button .primary name="action" value="save" { "Save" }
-                @if !old.is_empty() { button name="action" value="remove" { "No longer automatic" } }
-            }
-        }
-    }
 }
 
 pub fn show(app: &App, view: &View, s: &Shown) -> Html {
@@ -172,7 +104,7 @@ pub fn show(app: &App, view: &View, s: &Shown) -> Html {
                         button { "Undo" }
                     }
                 }
-                @if let Some(a) = &s.automatic { p .notice { "This playlist fills itself by the rules of “" (visible(a)) "”. " a href="/playlists#automatic" { "Change the rules" } } }
+                @if let Some(a) = &s.automatic { p .notice { "This playlist fills itself by the rules of “" (visible(a)) "”. " a href=(smart::url(a)) { "Rules and export" } } }
                 @else if locked { p .notice { "groovelint may not change files here yet. Allow it in the " a href="/settings" { "settings" } "." } }
                 form #list-form method="post" action="/playlists/change" {
                     input type="hidden" name="lib" value=(lib);

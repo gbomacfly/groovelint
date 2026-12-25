@@ -532,6 +532,8 @@ mod tests {
 
     fn track(disc: u32, n: u32, total: Option<u32>) -> File {
         File {
+            size: 0,
+            added: 0,
             path: format!("X/{disc}-{n}.mp3").into(),
             track: Ok(Track {
                 title: Some("T".into()),
@@ -651,6 +653,8 @@ mod tests {
     fn untagged_files_are_one_finding() {
         let f: Vec<File> = (1..=3)
             .map(|n| File {
+                size: 0,
+                added: 0,
                 path: format!("X/{n}.mp3").into(),
                 track: Ok(Track::default()),
             })
@@ -681,6 +685,8 @@ mod tests {
     fn unreadable_file_hides_no_gap_but_raises_no_false_one() {
         let mut f: Vec<File> = [1, 3].map(|n| track(1, n, None)).into();
         f.push(File {
+            size: 0,
+            added: 0,
             path: "X/2.mp3".into(),
             track: Err("broken".into()),
         });

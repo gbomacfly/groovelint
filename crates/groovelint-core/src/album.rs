@@ -201,6 +201,8 @@ mod tests {
 
     fn file(path: &str, album: Option<&str>, artist: &str) -> File {
         File {
+            size: 0,
+            added: 0,
             path: path.into(),
             track: Ok(Track {
                 album: album.map(Into::into),

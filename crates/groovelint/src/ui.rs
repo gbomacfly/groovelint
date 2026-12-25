@@ -10,6 +10,7 @@ pub mod library;
 pub mod mapping;
 pub mod playlists;
 pub mod setup;
+pub mod smart;
 pub mod sort;
 pub mod tools;
 

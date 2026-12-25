@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 24.12.2026. v0.4.6: Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.4: DJ-Laufwerk mit festen Pfaden, Standardpfad für neue Dateien, Alben als eine Datei. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 25.12.2026. v0.4.7: Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.4: DJ-Laufwerk mit festen Pfaden, Standardpfad für neue Dateien, Alben als eine Datei. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -153,7 +153,9 @@ Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 **Fertig, wenn:** ein Abbruch an jeder Stelle keine beschädigte Datei hinterlässt und Undo die Tags exakt wiederherstellt
 
 ### M4: Sortieren (v0.4)
-**Fertig in v0.4.6:** Playlists (anzeigen, ändern, reparieren, automatisch nach Regeln), Export als Liste und als Kopie mit gespeicherten Profilen. Noch offen dort: Regel „neu seit 30 Tagen“ (dafür muss die Datenbank das Datum des Hinzufügens kennen) und Umwandeln beim Export.
+**Fertig in v0.4.6:** Playlists (anzeigen, ändern, reparieren, automatisch nach Regeln), Export als Liste und als Kopie mit gespeicherten Profilen. Noch offen dort: Umwandeln beim Export.
+
+**Fertig in v0.4.7:** Smart Playlists mit eigener Seite und Live-Vorschau, Regel „Tage in der Bibliothek“, mehrere Werte pro Regel, Zufall, Grenzen nach Minuten, MB und Künstler, Export direkt aus den Regeln. Später dazu: Regeln für BPM und Tonart, sobald v0.7 sie erkennt.
 
 **Fertig in v0.4.0:** Vorlagen, Vorschau, Begleitdateien, Anpassen von M3U, PLS und Cue, Undo, Presets, Regel `path-wrong`. Offen: neue Dateien sofort einsortieren, DJ-Laufwerk, Alben als eine Datei, Musikordner umziehen.
 

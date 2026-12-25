@@ -1,10 +1,9 @@
-//! Playlists: showing, changing and repairing them, and the automatic ones.
+//! Playlists: showing, changing and repairing them.
 
 use super::*;
-use groovelint_core::db::{Column, File};
+use groovelint_core::db::File;
 use groovelint_core::journal::{hash, Status, Values};
-use groovelint_core::playlist::auto::{Automatic, How, Rule, What};
-use groovelint_core::playlist::{self, file_name, Entry, Format, Index, Place, Playlist};
+use groovelint_core::playlist::{self, Entry, Format, Index, Place, Playlist};
 
 /// Library and path of a playlist.
 pub type Name = (i64, PathBuf);
@@ -58,7 +57,7 @@ fn is_missing(app: &App, db: &Db, library: &Library, folder: &Path, e: &Entry) -
     }
 }
 
-fn folder_of(path: &Path) -> &Path {
+pub(super) fn folder_of(path: &Path) -> &Path {
     path.parent().unwrap_or(Path::new(""))
 }
 
@@ -87,16 +86,7 @@ pub(super) async fn index(State(app): State<Arc<App>>) -> Reply {
                 path,
             });
         }
-        // how many tracks the automatic ones have by now
-        let mut counts = Vec::new();
-        for a in &view.config.playlists.automatic {
-            let mut n = 0;
-            for l in &app.libraries {
-                let files = lock(&app.db).files(l.id)?;
-                n += a.files(&files).len();
-            }
-            counts.push(n);
-        }
+        let counts = smart::counts(&app, &view.config.playlists.automatic)?;
         Ok(ui::playlists::index(&app, &view, &rows, &counts))
     });
     Ok(html(page.await?))
@@ -209,20 +199,26 @@ pub(super) async fn download(State(app): State<Arc<App>>, Query(q): Query<ListQu
 }
 
 /// A run with new contents of playlists.
-struct Changes {
+pub(super) struct Changes {
     plans: Vec<Plan>,
     data: Vec<Vec<u8>>,
 }
 
 impl Changes {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             plans: Vec::new(),
             data: Vec::new(),
         }
     }
 
-    fn add(&mut self, library: &Library, path: &Path, old: Option<&[u8]>, new: Option<Vec<u8>>) {
+    pub(super) fn add(
+        &mut self,
+        library: &Library,
+        path: &Path,
+        old: Option<&[u8]>,
+        new: Option<Vec<u8>>,
+    ) {
         if old == new.as_deref() {
             return;
         }
@@ -237,7 +233,7 @@ impl Changes {
     }
 
     /// `None`: there is nothing to change.
-    fn store(self, app: &App, title: &str, apply: bool) -> Result<Option<i64>> {
+    pub(super) fn store(self, app: &App, title: &str, apply: bool) -> Result<Option<i64>> {
         if self.plans.is_empty() {
             return Ok(None);
         }
@@ -543,14 +539,15 @@ pub(super) async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> R
             c.playlists.format = format.unwrap_or(c.playlists.format);
         })?;
         app.request(Task::Lists);
-        Ok(())
+        Ok("/playlists".to_owned())
     });
     saved(answer.await)
 }
 
-fn saved(answer: Result<(), AppError>) -> Reply {
+/// Leads to an address, or says why nothing has been saved.
+pub(super) fn saved(answer: Result<String, AppError>) -> Reply {
     match answer {
-        Ok(()) => Ok(Redirect::to("/playlists").into_response()),
+        Ok(to) => Ok(Redirect::to(&to).into_response()),
         Err(e) => {
             let page = html(ui::message("Not saved", &format!("{:#}", e.0)));
             Ok((StatusCode::BAD_REQUEST, page).into_response())
@@ -558,124 +555,7 @@ fn saved(answer: Result<(), AppError>) -> Reply {
     }
 }
 
-fn parse<T: serde::de::DeserializeOwned>(text: Option<&str>) -> Option<T> {
-    serde_json::from_value(text?.into()).ok()
-}
-
-fn automatic_from(form: &[(String, String)]) -> Automatic {
-    let all = |name: &str| -> Vec<&str> {
-        let found = form.iter().filter(|(n, _)| n == name);
-        found.map(|(_, v)| v.as_str()).collect()
-    };
-    let (what, how, value) = (all("field"), all("is"), all("value"));
-    let rules = what.iter().zip(&how).zip(&value).filter_map(|((f, i), v)| {
-        let is: How = parse(Some(i))?;
-        let rule = Rule {
-            field: parse::<What>(Some(f))?,
-            is,
-            value: v.trim().to_owned(),
-        };
-        // empty lines of the form
-        (is == How::Missing || !rule.value.is_empty()).then_some(rule)
-    });
-    Automatic {
-        name: field(form, "name").unwrap_or_default().trim().to_owned(),
-        any: field(form, "any") == Some("any"),
-        sort: parse::<Column>(field(form, "sort")).unwrap_or_default(),
-        descending: field(form, "descending").is_some(),
-        limit: field(form, "limit")
-            .and_then(|l| l.trim().parse().ok())
-            .unwrap_or(0),
-        rules: rules.collect(),
-    }
-}
-
-/// Saves or removes an automatic playlist.
-pub(super) async fn save_automatic(State(app): State<Arc<App>>, body: Bytes) -> Reply {
-    let form = fields(&body);
-    let answer = blocking(move || {
-        let old = field(&form, "old").unwrap_or_default().to_owned();
-        let new = automatic_from(&form);
-        let remove = field(&form, "action") == Some("remove");
-        app.change_config(|c| {
-            let all = &mut c.playlists.automatic;
-            let at = all.iter().position(|a| a.name == old);
-            match (at, remove) {
-                (Some(i), true) => {
-                    all.remove(i);
-                }
-                (Some(i), false) => all[i] = new.clone(),
-                (None, false) => all.push(new.clone()),
-                (None, true) => {}
-            }
-        })?;
-        if !old.is_empty() && (remove || file_name(&old) != file_name(&new.name)) {
-            release(&app, &old)?;
-        }
-        app.request(Task::Lists);
-        Ok(())
-    });
-    saved(answer.await)
-}
-
-/// The file of an automatic playlist that is no more becomes an ordinary one.
-fn release(app: &App, name: &str) -> Result<()> {
-    let config = &app.view().config;
-    let Some(path) = config.playlists.place(name) else {
-        return Ok(());
-    };
-    for l in app.libraries.iter().filter(|l| config.may_write(&l.path)) {
-        if let Ok(mut list) = playlist::read(&l.path, &path) {
-            if list.automatic.take().is_some() {
-                let data = list.build(config.playlists.format);
-                let written = edit::write_file(&l.path.join(&path), 0, Some(&data));
-                written.map_err(anyhow::Error::msg)?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// Writes the automatic playlists whose contents have changed.
-pub(super) fn write_automatic(app: &App, db: &Db) -> Vec<String> {
-    let config = match Config::load(&app.config_file) {
-        Ok(c) => c,
-        Err(_) => return Vec::new(), // already reported
-    };
-    let lists = &config.playlists;
-    if !config.has(Feature::Playlists) || lists.automatic.is_empty() {
-        return Vec::new();
-    }
-    let mut errors = Vec::new();
-    for l in app.libraries.iter().filter(|l| config.may_write(&l.path)) {
-        let files = match db.files(l.id) {
-            Ok(f) => f,
-            Err(e) => return vec![e.to_string()],
-        };
-        for a in &lists.automatic {
-            let Some(path) = lists.place(&a.name) else {
-                continue;
-            };
-            let full = l.path.join(&path);
-            let (data, n) = a.build(&files, folder_of(&path), lists.format);
-            let result = edit::read_file(&full).and_then(|old| match old {
-                Some(o) if o == data => Ok(()),
-                Some(o) if Playlist::parse(&o, lists.format).automatic.is_none() => {
-                    Err("there is another playlist with this name, which stays".to_owned())
-                }
-                None if n == 0 => Ok(()),
-                _ => edit::write_file(&full, 0, Some(&data)),
-            });
-            match result {
-                Ok(()) => remember(app, l.id, path),
-                Err(e) => errors.push(format!("automatic playlist {:?}: {e}", a.name)),
-            }
-        }
-    }
-    errors
-}
-
-fn remember(app: &App, library: i64, path: PathBuf) {
+pub(super) fn remember(app: &App, library: i64, path: PathBuf) {
     let mut all = lock(&app.playlists);
     if !all.iter().any(|(l, p)| *l == library && *p == path) {
         all.push((library, path));

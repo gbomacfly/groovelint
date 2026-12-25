@@ -12,6 +12,8 @@ fn files(list: &[&str]) -> Vec<File> {
                 None => (get(3), None),
             };
             File {
+                size: 0,
+                added: 0,
                 path: p[0].into(),
                 track: Ok(Track {
                     artist: get(1),

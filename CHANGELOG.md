@@ -3,6 +3,24 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.7] - 2026-12-25
+
+### Added
+- *Smart playlists*, so far called automatic playlists: a page of its own that shows what fits while you
+  change the rules, with a player. (#53)
+- More rules: days in the library, and several values such as `Techno; House` in one rule. (#53)
+- Random order, new every day. Limits for minutes, MB and tracks per artist. (#53)
+- Export smart playlists right away as M3U8, M3U, PLS, XSPF, CSV, JSON or web page, or copy their files
+  to another drive. This also works if groovelint may not change your music folder. (#53)
+- Pages of artists, albums and genres lead to a smart playlist for them. (#53)
+- The file browser can show and sort by when a file was added. (#53)
+
+### Changed
+- The database remembers when a file was added. For files that are there already, it takes the time of
+  the file. Older versions cannot open the database afterwards; a backup from before can be
+  restored. (#53)
+- Smart playlists need no file in the music folder any more. (#53)
+
 ## [0.4.6] - 2026-12-24
 
 ### Added

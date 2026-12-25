@@ -2837,7 +2837,7 @@ fn automatic_playlists() {
         text.find("eins") < text.find("vier") && !text.contains("drei"),
         "{text}"
     );
-    assert!(s.get("/playlists").body.contains("automatic"));
+    assert!(s.get("/playlists").body.contains("smart"));
     // follows every change
     let edit = [
         ("file", "1:A/drei.mp3"),
@@ -2865,6 +2865,96 @@ fn automatic_playlists() {
         "{text}"
     );
     assert!(!s.config().contains("\"Techno\""));
+}
+
+#[test]
+fn smart_playlists() {
+    let s = small_library(&FILES);
+    let techno = [
+        ("field", "genre"),
+        ("is", "equal"),
+        ("value", "techno; nix"),
+    ];
+    let page = |more: &[(&str, &str)]| {
+        let q = [&techno[..], more].concat();
+        s.get(&format!("/playlists/smart?{}", encode(&q))).body
+    };
+    // before it is saved, nothing is written
+    let part = page(&[("part", "1")]);
+    assert!(
+        part.contains("<strong>2 tracks") && part.contains("vier.mp3") && !part.contains("<html"),
+        "{part}"
+    );
+    assert!(page(&[("part", "1"), ("limit", "1")]).contains("<strong>1 track<"));
+    assert!(page(&[]).contains("New smart playlist"));
+    let bad = [("field", "year"), ("is", "at_least"), ("value", "x")];
+    let bad = [&bad[..], &[("part", "1")]].concat();
+    let bad = s.get(&format!("/playlists/smart?{}", encode(&bad)));
+    assert!(bad.body.contains("is no number"), "{}", bad.body);
+    assert_eq!(s.get("/playlists/smart?edit=none").status, 404);
+    assert!(!s.music().join("Playlists").exists());
+
+    let save = |more: &[(&str, &str)]| {
+        let form = [&techno[..], &[("form", "1"), ("sort", "title")], more].concat();
+        let a = s.post("/playlists/automatic", &encode(&form));
+        s.wait_until_idle();
+        s.location(&a)
+    };
+    // only as rules, without a file
+    let to = save(&[("name", "Rave; one")]);
+    assert_eq!(to, "/playlists/smart?edit=rave%3b+one");
+    let shown = s.get("/playlists/smart?edit=Rave%3B+one").body;
+    assert!(
+        shown.contains("vier.mp3") && shown.contains("format=xspf"),
+        "{shown}"
+    );
+    assert!(!s.music().join("Playlists").exists());
+    assert!(s.get("/playlists").body.contains("Genre is techno; nix"));
+
+    // and exported nevertheless, in its order
+    let list = |format: &str| {
+        let q = [
+            ("kind", "smart"),
+            ("values", "Rave; one"),
+            ("format", format),
+            ("prefix", "/M"),
+        ];
+        s.get(&format!("/export/list?{}", encode(&q)))
+    };
+    for format in ["m3u8", "m3u", "pls", "xspf", "csv", "json", "html"] {
+        let a = list(format);
+        assert_eq!(a.status, 200, "{format}");
+        assert!(a.head.contains(&format!(".{format}")), "{}", a.head);
+        assert!(a.body.find("eins") < a.body.find("vier"), "{}", a.body);
+        assert!(!a.body.contains("drei"));
+    }
+    assert!(list("m3u8").body.contains("\n/M/B/vier.mp3\n"));
+
+    // a new name also counts for exports
+    let target = s.music().parent().unwrap().join("stick");
+    let form = [
+        ("name", "Stick"),
+        ("folder", target.to_str().unwrap()),
+        ("kind", "smart"),
+        ("values", "Rave; one"),
+        ("playlists", "m3u8"),
+    ];
+    s.location(&s.post("/export/copy", &encode(&form)));
+    save(&[("old", "Rave; one"), ("name", "Neu"), ("file", "1")]);
+    let preview = s.get("/export/preview?name=Stick").body;
+    assert!(
+        preview.contains("2 files to copy") && preview.contains("1 playlists"),
+        "{preview}"
+    );
+
+    // the file goes with it, and can come back
+    let file = s.music().join("Playlists/Neu.m3u8");
+    assert!(file.exists());
+    let form = [("old", "Neu"), ("name", "Neu"), ("action", "delete")];
+    s.location(&s.post("/playlists/automatic", &encode(&form)));
+    s.wait_until_idle();
+    assert!(!file.exists());
+    assert!(s.get("/changes").body.contains("Delete playlist Neu"));
 }
 
 #[test]

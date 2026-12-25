@@ -121,8 +121,8 @@ Mit dem Player kannst du sie anhören.
 Discs, Compilations und Einzeltracks. Cover, Songtexte und Booklets kommen mit, Playlists und
 Cue-Sheets bekommen die neuen Pfade. Mehr in der [Anleitung](docs/GUIDE.de.md#dateien-sortieren).
 
-**Playlists** zeigt, ändert und repariert M3U-, M3U8-, PLS- und XSPF-Dateien und schreibt Playlists, die
-sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
+**Playlists** zeigt, ändert und repariert M3U-, M3U8-, PLS- und XSPF-Dateien und hat Smart
+Playlists, die sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
 für DJ-Software, USB-Sticks und Autoradios aktuell. Mehr in der [Anleitung](docs/GUIDE.de.md#playlists).
 
 **Covers** übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
@@ -195,12 +195,17 @@ check = false                     # true: Regel path-wrong
 folder = "Playlists"              # für neue, im Musikordner
 format = "m3u8"                   # "m3u8", "m3u", "pls", "xspf"
 
-[[playlists.automatic]]           # Beispiel; bequemer unter Playlists
+[[playlists.automatic]]           # eine Smart Playlist; bequemer in der Web-UI
 name = "New Techno"
-sort = "date"
+sort = "added"
 descending = true
-limit = 100                       # 0: alle
-rules = [{ field = "genre", is = "equal", value = "Techno" }, { field = "year", is = "at_least", value = "2020" }]
+limit = 100                       # 0: alle, auch bei den nächsten drei
+minutes = 0
+megabytes = 0
+per_artist = 2
+random = false                    # true: jeden Tag andere Reihenfolge
+file = true                       # false: nur für Exporte
+rules = [{ field = "genre", is = "equal", value = "Techno; House" }, { field = "added", is = "at_most", value = "30" }]
 
 [backup]
 every = "day"                     # oder "week" (sonntags), "never"

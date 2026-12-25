@@ -5,6 +5,8 @@ use crate::db::{Column, File};
 use crate::Track;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,8 +17,18 @@ pub struct Automatic {
     pub any: bool,
     pub sort: Column,
     pub descending: bool,
+    /// In a new order every day.
+    pub random: bool,
     /// 0: all.
     pub limit: usize,
+    /// Length of the whole playlist in minutes; 0: any.
+    pub minutes: u32,
+    /// Size of all files in MB; 0: any.
+    pub megabytes: u32,
+    /// Tracks by the same artist; 0: any number.
+    pub per_artist: usize,
+    /// Also as a file in the music folder.
+    pub file: bool,
     pub rules: Vec<Rule>,
 }
 
@@ -27,22 +39,28 @@ impl Default for Automatic {
             any: false,
             sort: Column::Artist,
             descending: false,
+            random: false,
             limit: 0,
+            minutes: 0,
+            megabytes: 0,
+            per_artist: 0,
+            file: true,
             rules: Vec::new(),
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
     pub field: What,
     pub is: How,
+    /// Several ones are separated by `;`, and one of them is enough.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub value: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum What {
     Genre,
@@ -54,10 +72,11 @@ pub enum What {
     Minutes,
     Folder,
     FileType,
+    Added,
 }
 
 impl What {
-    pub const ALL: [(Self, &'static str); 9] = [
+    pub const ALL: [(Self, &'static str); 10] = [
         (Self::Genre, "Genre"),
         (Self::Artist, "Artist"),
         (Self::AlbumArtist, "Album artist"),
@@ -67,10 +86,11 @@ impl What {
         (Self::Minutes, "Length in minutes"),
         (Self::Folder, "Folder"),
         (Self::FileType, "File type"),
+        (Self::Added, "Days in the library"),
     ];
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum How {
     Equal,
@@ -94,6 +114,11 @@ impl How {
     ];
 }
 
+/// Several values in one line.
+fn parts(value: &str) -> impl Iterator<Item = &str> {
+    value.split(';').map(str::trim).filter(|v| !v.is_empty())
+}
+
 fn number(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse().ok()
 }
@@ -107,21 +132,25 @@ fn year(t: &Track) -> Option<String> {
 
 impl Rule {
     pub fn check(&self) -> Result<(), String> {
-        let numbers = matches!(self.field, What::Year | What::Minutes);
+        let numbers = matches!(self.field, What::Year | What::Minutes | What::Added);
+        let range = matches!(self.is, How::AtLeast | How::AtMost);
         match self.is {
             How::Missing => Ok(()),
-            _ if self.value.trim().is_empty() => Err("a rule needs a value".to_owned()),
-            How::AtLeast | How::AtMost if !numbers => {
-                Err("“at least” and “at most” are for the year and the length".to_owned())
+            _ if parts(&self.value).next().is_none() => Err("a rule needs a value".to_owned()),
+            _ if range && !numbers => {
+                Err("“at least” and “at most” are for the year, the length and the days".to_owned())
             }
-            _ if numbers && number(&self.value).is_none() => {
+            _ if range && parts(&self.value).count() > 1 => {
+                Err("“at least” and “at most” need a single value".to_owned())
+            }
+            _ if numbers && parts(&self.value).any(|v| number(v).is_none()) => {
                 Err(format!("{:?} is no number", self.value))
             }
             _ => Ok(()),
         }
     }
 
-    fn fits(&self, f: &File, t: &Track) -> bool {
+    fn fits(&self, f: &File, t: &Track, now: i64) -> bool {
         let one = |v: &Option<String>| v.clone().into_iter().collect::<Vec<_>>();
         let values: Vec<String> = match self.field {
             What::Genre => {
@@ -134,6 +163,7 @@ impl Rule {
             What::Title => one(&t.title),
             What::Year => one(&year(t)),
             What::Minutes => vec![format!("{:.3}", t.duration_ms as f64 / 60_000.0)],
+            What::Added => vec![format!("{:.3}", (now - f.added).max(0) as f64 / 86_400.0)],
             What::Folder => {
                 let folder = f.path.parent().unwrap_or(Path::new(""));
                 vec![folder.to_string_lossy().into_owned()]
@@ -148,20 +178,27 @@ impl Rule {
             .map(|v| v.trim().to_lowercase())
             .filter(|v| !v.is_empty())
             .collect();
-        let wanted = self.value.trim().to_lowercase();
-        let wanted = match self.field {
-            What::Folder => wanted.trim_matches('/').to_owned(),
-            What::FileType => wanted.trim_start_matches('.').to_owned(),
-            _ => wanted,
+        let wanted: Vec<String> = parts(&self.value)
+            .map(str::to_lowercase)
+            .map(|w| match self.field {
+                What::Folder => w.trim_matches('/').to_owned(),
+                What::FileType => w.trim_start_matches('.').to_owned(),
+                _ => w,
+            })
+            .collect();
+        let equal = |v: &String| {
+            wanted.iter().any(|w| match self.field {
+                // with everything below
+                What::Folder => v == w || v.strip_prefix(w).is_some_and(|r| r.starts_with('/')),
+                What::Minutes | What::Added => {
+                    number(v).map(f64::floor) == number(w).map(f64::floor)
+                }
+                _ => v == w,
+            })
         };
-        let equal = |v: &String| match self.field {
-            // with everything below
-            What::Folder => *v == wanted || v.starts_with(&format!("{wanted}/")),
-            What::Minutes => number(v).map(f64::floor) == number(&wanted).map(f64::floor),
-            _ => *v == wanted,
-        };
+        let contains = |v: &String| wanted.iter().any(|w| v.contains(w));
         let compare = |order: Ordering| {
-            let limit = number(&wanted);
+            let limit = wanted.first().and_then(|w| number(w));
             let limit = limit.unwrap_or(f64::NAN);
             let both = |v: &String| number(v).and_then(|v| v.partial_cmp(&limit));
             values
@@ -172,8 +209,8 @@ impl Rule {
         match self.is {
             How::Equal => values.iter().any(equal),
             How::NotEqual => !values.iter().any(equal),
-            How::Contains => values.iter().any(|v| v.contains(&wanted)),
-            How::ContainsNot => !values.iter().any(|v| v.contains(&wanted)),
+            How::Contains => values.iter().any(contains),
+            How::ContainsNot => !values.iter().any(contains),
             How::AtLeast => compare(Ordering::Greater),
             How::AtMost => compare(Ordering::Less),
             How::Missing => values.is_empty(),
@@ -184,38 +221,81 @@ impl Rule {
 impl Automatic {
     pub fn check(&self) -> Result<(), String> {
         let name = super::file_name(&self.name);
-        name.ok_or("an automatic playlist needs a name")?;
-        if self.rules.is_empty() {
-            return Err(format!("the playlist {:?} needs a rule", self.name));
-        }
-        let mut rules = self.rules.iter();
-        rules
-            .try_for_each(Rule::check)
+        name.ok_or("a smart playlist needs a name")?;
+        self.check_rules()
             .map_err(|e| format!("playlist {:?}: {e}", self.name))
     }
 
-    /// The files that belong in it, in their order.
-    pub fn files<'a>(&self, files: &'a [File]) -> Vec<&'a File> {
-        let fits = |f: &&File| {
-            let Ok(t) = &f.track else { return false };
-            match self.any {
-                true => self.rules.iter().any(|r| r.fits(f, t)),
-                false => self.rules.iter().all(|r| r.fits(f, t)),
-            }
-        };
-        let mut found: Vec<&File> = files.iter().filter(fits).collect();
-        found.sort_by_cached_key(|f| order(f, self.sort));
-        if self.descending {
-            found.reverse();
+    /// Without the name.
+    pub fn check_rules(&self) -> Result<(), String> {
+        if self.rules.is_empty() {
+            return Err("a smart playlist needs a rule".to_owned());
         }
-        if self.limit > 0 {
-            found.truncate(self.limit);
-        }
-        found
+        self.rules.iter().try_for_each(Rule::check)
     }
 
-    pub fn build(&self, files: &[File], folder: &Path, format: Format) -> (Vec<u8>, usize) {
-        let entries = self.files(files).into_iter();
+    /// What belongs in it, in its order. `file` gives the file of an item, `now` is in
+    /// seconds since 1970.
+    pub fn choose<T>(&self, mut all: Vec<T>, file: impl Fn(&T) -> &File, now: i64) -> Vec<T> {
+        all.retain(|item| {
+            let f = file(item);
+            let Ok(t) = &f.track else { return false };
+            match self.any {
+                true => self.rules.iter().any(|r| r.fits(f, t, now)),
+                false => self.rules.iter().all(|r| r.fits(f, t, now)),
+            }
+        });
+        if self.random {
+            // the same for the whole day: the file must not change with every scan
+            let day = now.div_euclid(86_400);
+            all.sort_by_cached_key(|item| {
+                let mut hasher = DefaultHasher::new();
+                (day, &self.rules, &file(item).path).hash(&mut hasher);
+                hasher.finish()
+            });
+        } else {
+            all.sort_by_cached_key(|item| order(file(item), self.sort));
+            if self.descending {
+                all.reverse();
+            }
+        }
+        let (length, size) = (
+            i64::from(self.minutes) * 60_000,
+            i64::from(self.megabytes) * 1_000_000,
+        );
+        let (mut n, mut ms, mut bytes) = (0, 0, 0);
+        let mut artists: HashMap<String, usize> = HashMap::new();
+        // a track that is too long or too big makes room for the next one
+        all.retain(|item| {
+            let f = file(item);
+            let Ok(t) = &f.track else { return false };
+            let full = (self.limit > 0 && n >= self.limit)
+                || (length > 0 && ms + t.duration_ms > length)
+                || (size > 0 && bytes + f.size > size);
+            if full {
+                return false;
+            }
+            if let (1.., Some(a)) = (self.per_artist, &t.artist) {
+                let count = artists.entry(a.trim().to_lowercase()).or_default();
+                if *count >= self.per_artist {
+                    return false;
+                }
+                *count += 1;
+            }
+            (n, ms, bytes) = (n + 1, ms + t.duration_ms, bytes + f.size);
+            true
+        });
+        all
+    }
+
+    pub fn build(
+        &self,
+        files: &[File],
+        folder: &Path,
+        format: Format,
+        now: i64,
+    ) -> (Vec<u8>, usize) {
+        let entries = self.choose(files.iter().collect(), |f| f, now).into_iter();
         let list = Playlist {
             entries: entries.filter_map(|f| Entry::of(folder, f)).collect(),
             automatic: Some(self.name.clone()),
@@ -252,6 +332,7 @@ fn order(f: &File, by: Column) -> (bool, String, i64, i64, String) {
         Column::Disc => format!("{disc:06}"),
         Column::Length => format!("{:012}", t.duration_ms),
         Column::Cover => format!("{:09}", t.embedded_pixels),
+        Column::Added => format!("{:012}", f.added),
     };
     let empty = main.trim_matches('\0').is_empty();
     (empty, main, disc, track, path)
@@ -260,6 +341,8 @@ fn order(f: &File, by: Column) -> (bool, String, i64, i64, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NOW: i64 = 1_800_000_000;
 
     fn files() -> Vec<File> {
         let all = [
@@ -270,6 +353,8 @@ mod tests {
         ];
         let some = |t: &str| Some(t.to_owned()).filter(|t| !t.is_empty());
         let file = |(path, genre, artist, date, s): &(&str, &str, &str, &str, i64)| File {
+            size: s * 20_000,
+            added: NOW - s * 86_400,
             path: path.into(),
             track: Ok(Track {
                 genre: some(genre),
@@ -297,7 +382,7 @@ mod tests {
         change(&mut a);
         a.check().unwrap();
         let files = files();
-        let names = a.files(&files).into_iter();
+        let names = a.choose(files.iter().collect(), |f| f, NOW).into_iter();
         let names = names.map(|f| f.path.file_stem().unwrap().to_string_lossy().into_owned());
         names.collect()
     }
@@ -322,6 +407,53 @@ mod tests {
         assert_eq!(go(&two, |a| (a.any, a.limit) = (true, 2)), "bd");
         let last = |a: &mut Automatic| (a.any, a.sort, a.descending) = (true, Column::Length, true);
         assert_eq!(go(&two, last), "abd");
+        // several values
+        assert_eq!(go(&[(Genre, Equal, "house; ACID ;")], same), "ca");
+        assert_eq!(go(&[(Genre, NotEqual, "house;acid")], same), "bd");
+        assert_eq!(go(&[(Title, Contains, "a.mp3;b.fl")], same), "ba");
+        // new ones
+        assert_eq!(go(&[(Added, AtMost, "61")], same), "cd");
+        assert_eq!(go(&[(Added, AtLeast, "200")], same), "ba");
+        let new = |a: &mut Automatic| (a.sort, a.descending) = (Column::Added, true);
+        assert_eq!(go(&[(Added, AtMost, "300")], new), "cdb");
+    }
+
+    #[test]
+    fn limits() {
+        use {How::*, What::*};
+        let all = [(Folder, NotEqual, "x")];
+        assert_eq!(go(&all, |_| ()), "bcda");
+        // 200 + 60 + 61 seconds; the long one does not fit any more
+        assert_eq!(go(&all, |a| a.minutes = 6), "bcd");
+        // "c" is too much, but nothing smaller follows
+        assert_eq!(go(&all, |a| a.megabytes = 4), "b");
+        assert_eq!(
+            go(&all, |a| (a.megabytes, a.sort) = (4, Column::Length)),
+            "cd"
+        );
+        assert_eq!(go(&all, |a| a.per_artist = 1), "bcda");
+
+        let mut files = files();
+        for f in &mut files {
+            f.track.as_mut().unwrap().artist = Some("One".into());
+        }
+        let rule = Rule {
+            field: Folder,
+            is: NotEqual,
+            value: "x".into(),
+        };
+        let mut a = Automatic {
+            name: "x".into(),
+            rules: vec![rule],
+            random: true,
+            ..Automatic::default()
+        };
+        let go = |a: &Automatic, now| a.choose(files.iter().collect::<Vec<_>>(), |f| f, now);
+        assert_eq!(go(&a, NOW), go(&a, NOW + 60));
+        assert_eq!(go(&a, NOW).len(), 4);
+        assert!((1..20).any(|day| go(&a, NOW + day * 86_400) != go(&a, NOW)));
+        a.per_artist = 2;
+        assert_eq!(go(&a, NOW).len(), 2);
     }
 
     #[test]
@@ -333,6 +465,9 @@ mod tests {
         };
         assert!(rule(What::Genre, How::AtLeast, "1").check().is_err());
         assert!(rule(What::Year, How::AtLeast, "x").check().is_err());
+        assert!(rule(What::Year, How::AtLeast, "1;2").check().is_err());
+        assert!(rule(What::Year, How::Equal, "1; 2").check().is_ok());
+        assert!(rule(What::Genre, How::Equal, ";").check().is_err());
         assert!(rule(What::Genre, How::Equal, " ").check().is_err());
         assert!(rule(What::Genre, How::Missing, "").check().is_ok());
         assert!(Automatic::default().check().is_err());
@@ -350,7 +485,7 @@ mod tests {
             ..Automatic::default()
         };
         for f in [Format::M3u8, Format::M3u] {
-            let (data, n) = a.build(&files(), Path::new("Playlists"), f);
+            let (data, n) = a.build(&files(), Path::new("Playlists"), f, NOW);
             assert_eq!(n, 1);
             let list = Playlist::parse(&data, f);
             assert_eq!(list.automatic.as_deref(), Some("Größe"));

@@ -254,9 +254,35 @@ a folder of its own for each album, so use *Artist first* there.
   choose. This also works for lists from another computer with paths such as `/Volumes/Music/…`.
 - **Other formats:** download the playlist, or save a copy next to it.
 
-**Automatic playlists** fill themselves by rules, for example genre is `Techno` and year is at least
-`2020`. groovelint writes them after every scan and every change, so do not edit them by hand. It never
-replaces a playlist that is not its own. *No longer automatic* turns one into an ordinary playlist.
+### Smart playlists
+
+They fill themselves by rules, always with what is in the library now. Start with one of the examples
+under *Playlists*, or with *Smart playlist* on the page of an artist or genre. While you change the
+rules, you see on the right what fits, and can listen to it.
+
+| Setting | Example |
+|---|---|
+| Several rules | Genre is `Techno` and Year is at least `2020` |
+| Several values in one rule | Genre is `Techno; House`: one of them is enough |
+| New music | Days in the library is at most `30` |
+| Without some of it | Artist does not contain `Remix; Live` |
+| Random order | another one every day |
+| Minutes, MB, tracks at most | a mix for two hours, or as much as fits on a stick |
+| Per artist at most | more variety |
+
+If a track is too long or too big for the rest, the next one that fits is taken.
+
+**Export:** the page of a saved smart playlist offers it as M3U8, M3U, PLS, XSPF and CSV. *More formats,
+other paths* also has JSON and web pages, and playlists for other computers. *Copy the files* puts the
+tracks and the playlist on another drive; with every run, the copy follows the rules.
+
+**As a file:** if you want, groovelint also keeps a playlist file in the music folder up to date, for
+players and media servers, after every scan and every change. Do not edit it by hand. A playlist with the
+same name that is not its own is never replaced. *Turn into an ordinary playlist* keeps the file without
+the rules.
+
+For files that were there before version 0.4.7, or at the first scan, the time of the file counts as
+the day it was added.
 
 ## Export
 
@@ -353,7 +379,7 @@ Under *Settings → Features* you choose what you need. What is switched off dis
 Nothing is lost: genres you have merged, action groups and backup targets are back when you switch
 the feature on again. Checking your music and undoing changes always work.
 
-With *Playlists* switched off, automatic playlists are no longer updated.
+With *Playlists* switched off, the files of smart playlists are no longer updated.
 
 With *Backup* switched off, there are no backups by schedule. The command `groovelint backup` still
 works.

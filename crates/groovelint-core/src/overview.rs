@@ -197,6 +197,8 @@ mod tests {
             (
                 1,
                 File {
+                    size: 0,
+                    added: 0,
                     path,
                     track: Ok(track),
                 },
