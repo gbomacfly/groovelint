@@ -15,7 +15,10 @@ const MOST_IN_BACKGROUND: usize = 3;
 pub struct Sought {
     pub artist: String,
     pub title: String,
+    /// Of the whole album; 0: unknown.
     pub tracks: usize,
+    /// It has at least this many.
+    pub least: usize,
     pub year: String,
     /// From the tags, or an address that somebody pasted.
     pub release: Option<String>,
@@ -123,24 +126,28 @@ impl Service {
             if !s.artist.is_empty() && !is_various(&s.artist) {
                 n += points(alike(&h.artist, &s.artist));
             }
-            let exact = s.tracks > 0 && h.tracks == s.tracks;
+            // an album with a gap is not the single with fewer tracks
+            let size = match h.tracks {
+                n if s.tracks > 0 && n == s.tracks => 10,
+                n if n >= s.least => 5,
+                _ => 0,
+            };
             let year = !s.year.is_empty() && h.date.starts_with(&s.year);
             let date = if h.date.is_empty() {
                 "9999".to_owned()
             } else {
                 h.date.clone()
             };
-            std::cmp::Reverse((
-                n + if exact { 10 } else { 0 },
-                year,
-                h.official,
-                std::cmp::Reverse(date),
-            ))
+            std::cmp::Reverse((n + size, year, h.official, std::cmp::Reverse(date)))
         });
-        let most = if background { MOST_IN_BACKGROUND } else { MOST };
+        // room for another album that could be meant
+        let (most, of_one) = match background {
+            true => (MOST_IN_BACKGROUND, MOST_IN_BACKGROUND - 1),
+            false => (MOST, OF_ONE_ALBUM),
+        };
         for h in hits {
             let same = out.iter().filter(|r| r.group == h.group).count();
-            if out.len() >= most || same >= OF_ONE_ALBUM || out.iter().any(|r| r.id == h.id) {
+            if out.len() >= most || same >= of_one || out.iter().any(|r| r.id == h.id) {
                 continue;
             }
             out.extend(self.release(config, &h.id)?);

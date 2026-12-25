@@ -3023,6 +3023,99 @@ fn imagesize(data: &[u8]) -> u32 {
     image::load_from_memory(data).unwrap().width()
 }
 
+/// Three of eight tracks, and a single of the same name that the search names first.
+#[test]
+fn matching_an_incomplete_album() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("music/Ann/Aura");
+    fs::create_dir_all(&folder).unwrap();
+    for n in [2, 5, 7] {
+        let path = folder.join(format!("{n}.mp3"));
+        fs::write(&path, SILENCE).unwrap();
+        let tags = [
+            (Field::Artist, "Ann".to_owned()),
+            (Field::Album, "Aura".to_owned()),
+            (Field::Title, format!("Song number {n}")),
+            (Field::TrackNumber, n.to_string()),
+        ];
+        let tags = tags.into_iter().map(|(f, v)| (f, vec![v]));
+        edit::write(&path, 1, &tags.collect()).unwrap();
+    }
+    let length = groovelint_core::read_track(&folder.join("2.mp3"))
+        .unwrap()
+        .duration_ms;
+    let release = |id: usize, group: usize, title: &str, numbers: Vec<usize>| {
+        let track = |n: &usize| {
+            json!({"id": uuid(3, *n), "title": format!("Song number {n}"), "length": length,
+                "recording": {"id": uuid(4, *n)}})
+        };
+        let mut v = json!({"id": uuid(1, id), "title": title, "status": "Official", "date": "2003",
+            "artist-credit": [{"name": "Ann", "artist": {"id": ANN}}],
+            "release-group": {"id": uuid(2, group), "first-release-date": "2001"},
+            "media": [{"format": "CD", "track-count": numbers.len(),
+                "tracks": numbers.iter().map(track).collect::<Vec<_>>()}]});
+        for t in v["media"][0]["tracks"].as_array_mut().unwrap() {
+            t["artist-credit"] = json!([{"name": "Ann", "artist": {"id": ANN}}]);
+        }
+        v
+    };
+    let known = [
+        release(1, 1, "Aura", vec![2, 5, 7]),
+        release(2, 1, "Aura", vec![2, 5, 1]),
+        release(3, 1, "Aura", vec![2, 7, 5]),
+        release(4, 2, "Aura", (1..=8).collect()),
+        release(5, 2, "Aura (Deluxe Edition)", (1..=10).collect()),
+    ];
+    let net = Internet::start(move |path, _| {
+        let id = |r: &&serde_json::Value| path.contains(r["id"].as_str().unwrap());
+        let v = match known.iter().find(id) {
+            Some(r) => r.clone(),
+            None if path.contains("/ws/2/release?") => json!({"releases": known}),
+            None => return None,
+        };
+        Some(v.to_string().into_bytes())
+    });
+    let config = dir.path().join("groovelint.toml");
+    let s = Server::start_with(dir, &net.address);
+    s.allow_changes();
+    let text = fs::read_to_string(&config).unwrap();
+    let test = format!(
+        "{text}\n[online]\nenabled = true\nmusicbrainz = {:?}\n",
+        net.address
+    );
+    fs::write(&config, test).unwrap();
+    assert_eq!(s.post("/match", "action=start").status, 303);
+    let end = Instant::now() + Duration::from_secs(20);
+    while s.get("/match").body.contains("id=\"lookup\"") {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let page = s.get("/match").body;
+    assert!(
+        page.contains("Hardly any doubt: 1") && page.contains("3 of 8 tracks"),
+        "{page}"
+    );
+    // only whole albums: nothing to do
+    let a = s.post("/match", "action=plan");
+    assert!(!a.head.contains("location: /changes/"), "{}", a.head);
+    let a = s.post("/match", "action=plan&incomplete=1");
+    let run = a
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("location: "))
+        .unwrap();
+    s.post(run, "action=apply");
+    s.wait_until_idle();
+    let t = groovelint_core::read_track(&s.music().join("Ann/Aura/5.mp3")).unwrap();
+    assert_eq!(t.album.as_deref(), Some("Aura"));
+    assert_eq!(t.track_number.as_deref(), Some("5"));
+    assert_eq!(t.date.as_deref(), Some("2001"));
+    // 8 or 10 tracks: that is open
+    assert_eq!((t.track_total, t.mb_release_id), (None, None));
+    assert!(s.get("/match").body.contains("Already matched: 1"));
+}
+
 /// An ID with this number.
 fn uuid(kind: u32, n: usize) -> String {
     format!("{kind:08x}-0000-0000-0000-{n:012x}")

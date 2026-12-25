@@ -9,7 +9,7 @@ use crate::journal::{Plan, Values};
 use crate::steps::Planned;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// "Various Artists" at MusicBrainz.
@@ -20,12 +20,16 @@ pub const MOST: usize = 400;
 const SURE: u32 = 90;
 /// Points to the next album, so that it is no guess.
 const LEAD: u32 = 5;
+/// So few tracks could also be a part of something else.
+const FEW: usize = 6;
 /// Two lengths that differ this much belong to different recordings.
 const OTHER_LENGTH_MS: i64 = 30_000;
 /// Differences below this are normal.
 const SAME_LENGTH_MS: i64 = 3_000;
 /// For a match without doubt.
 const NEAR_LENGTH_MS: i64 = 10_000;
+/// For an incomplete album without doubt, where the number of tracks is no evidence.
+const CLOSE_LENGTH_MS: i64 = 5_000;
 /// A file and a track have to fit at least this well.
 const PAIR: f64 = 0.5;
 /// Of a title that counts for a comparison.
@@ -239,12 +243,16 @@ fn without_extras(title: &str) -> String {
 }
 
 /// How much two names are alike, prepared once for many comparisons.
-struct Name([Vec<char>; 4]);
+struct Name([Vec<char>; 4], Vec<String>);
 
 impl Name {
     fn new(text: &str) -> Self {
         let short = without_extras(text);
-        Self([fold(text), umlauts(text), fold(&short), umlauts(&short)])
+        let numbers = short.split(|c: char| !c.is_ascii_digit());
+        let numbers = numbers.filter(|n| !n.is_empty());
+        let numbers = numbers.map(|n| n.trim_start_matches('0').to_owned());
+        let ways = [fold(text), umlauts(text), fold(&short), umlauts(&short)];
+        Self(ways, numbers.collect())
     }
 
     fn alike(&self, other: &Self) -> f64 {
@@ -252,7 +260,12 @@ impl Name {
         let [w, x, y, z] = &other.0;
         let whole = near(a, w).max(near(b, x)).max(near(a, x)).max(near(b, w));
         let short = near(c, y).max(near(d, z)).max(near(c, z)).max(near(d, y));
-        whole.max(short * 0.97)
+        let all = whole.max(short * 0.97);
+        // "Part 1" and "Part 2" are only one letter apart, but not the same
+        match !self.1.is_empty() && !other.1.is_empty() && self.1 != other.1 {
+            true => all.min(0.6),
+            false => all,
+        }
     }
 }
 
@@ -440,6 +453,71 @@ fn many(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
+/// How many tracks the whole album has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    /// 0: unknown, because some are missing here.
+    pub tracks: usize,
+    pub least: usize,
+}
+
+/// By the numbers in the tags: 2, 5 and 7 of 12 are an album of 12 tracks.
+pub fn size(album: &Album<'_>) -> Size {
+    #[derive(Default)]
+    struct Disc {
+        files: usize,
+        lowest: usize,
+        highest: usize,
+        totals: BTreeSet<usize>,
+    }
+    let mut discs: BTreeMap<usize, Disc> = BTreeMap::new();
+    let mut all = 1;
+    for f in &album.files {
+        let o = own(f);
+        let d = discs.entry(o.disc.unwrap_or(1)).or_default();
+        d.files += 1;
+        if let Some(n) = o.number {
+            d.highest = d.highest.max(n);
+            d.lowest = if d.lowest == 0 { n } else { d.lowest.min(n) };
+        }
+        let count = |v: &Option<String>| number(v.as_deref()).filter(|n| (1..1000).contains(n));
+        if let Ok(t) = &f.track {
+            d.totals.extend(count(&t.track_total).map(|n| n as usize));
+            // "1/2"
+            let discs = t.disc_number.as_deref().and_then(|d| d.split_once('/'));
+            let discs = discs.and_then(|(_, n)| n.trim().parse().ok());
+            all = all.max(discs.unwrap_or(1));
+        }
+    }
+    let files = album.files.len();
+    let mut list = discs.values();
+    let first = list.next().map_or(0, |d| d.highest);
+    // some count through all discs
+    let through = discs.len() > 1
+        && list
+            .try_fold(first, |before, d| (d.lowest > before).then_some(d.highest))
+            .is_some();
+    let highest = match through {
+        true => discs.values().map(|d| d.highest).max().unwrap_or(0),
+        false => discs.values().map(|d| d.highest.max(d.files)).sum(),
+    };
+    let least = files.max(highest);
+    let last = discs.keys().next_back().copied().unwrap_or(1);
+    let every_disc = discs.len() == last && all <= last;
+    let total = |d: &Disc| {
+        let one = d.totals.first().filter(|_| d.totals.len() == 1);
+        one.copied().filter(|t| *t >= d.highest.max(d.files))
+    };
+    let totals: Option<usize> = discs.values().map(total).sum();
+    let tracks = match totals {
+        _ if !every_disc => 0,
+        Some(t) if !through => t,
+        _ if least == files => files,
+        _ => 0,
+    };
+    Size { tracks, least }
+}
+
 pub fn compare(album: &Album<'_>, release: &Release) -> Match {
     let pairs = pairs(&album.files, release);
     let songs: Vec<_> = release.songs().collect();
@@ -506,7 +584,8 @@ pub fn compare(album: &Album<'_>, release: &Release) -> Match {
         let there = |n| n == number && own.disc.is_none_or(|d| d == disc);
         own.number.is_some_and(|n| !there(n) && n != p.song + 1)
     });
-    match elsewhere.count() {
+    let elsewhere = elsewhere.count();
+    match elsewhere {
         0 => {}
         n => say(
             Tone::Doubt,
@@ -534,6 +613,31 @@ pub fn compare(album: &Album<'_>, release: &Release) -> Match {
         }
     }
 
+    // the number of tracks in the tags tells a single from the album
+    let totals: Vec<(usize, bool)> = pairs
+        .iter()
+        .filter_map(|p| {
+            let t = album.files[p.file].track.as_ref().ok()?;
+            let own = number(t.track_total.as_deref()).filter(|n| *n > 0)? as usize;
+            let disc = release.media[songs[p.song].0 - 1].tracks.len();
+            Some((own, own == disc || own == songs.len()))
+        })
+        .collect();
+    let total = (!totals.is_empty()).then(|| totals.iter().all(|(_, same)| *same));
+    if let Some((own, _)) = totals.iter().find(|(_, same)| !same) {
+        let text = format!(
+            "Your tags say {}, this release has {}",
+            many(*own, "track"),
+            songs.len()
+        );
+        say(Tone::Doubt, text);
+    } else if missing > 0 && total == Some(true) {
+        say(
+            Tone::Good,
+            "The number of tracks in your tags is the same".to_owned(),
+        );
+    }
+
     let mut sum = 0.0;
     let mut weight = 0.0;
     let mut add = |value: f64, w: f64| {
@@ -542,7 +646,14 @@ pub fn compare(album: &Album<'_>, release: &Release) -> Match {
     };
     let fits: f64 = pairs.iter().map(|p| p.fit).sum();
     add(fits / album.files.len().max(1) as f64, 60.0);
-    add(pairs.len() as f64 / songs.len().max(1) as f64, 15.0);
+    // what is there counts more than what is missing
+    let there = pairs.len() as f64 / songs.len().max(1) as f64;
+    let there = match total {
+        Some(true) => 0.9 + there * 0.1,
+        Some(false) => there.min(0.3),
+        None => 0.5 + there * 0.5,
+    };
+    add(there, 15.0);
     let title = album.title.as_deref().map(|t| alike(t, &release.title));
     if let Some(a) = title {
         add(a, 12.0);
@@ -596,12 +707,25 @@ pub fn compare(album: &Album<'_>, release: &Release) -> Match {
     }
 
     let score = (100.0 * sum / weight).round() as u32;
-    let good = score >= SURE
-        && missing == 0
-        && left == 0
-        && largest.is_some_and(|l| l <= NEAR_LENGTH_MS)
+    let whole = largest.is_some_and(|l| l <= NEAR_LENGTH_MS)
         && title.is_some_and(|t| t > 0.8)
         && artist.is_some_and(|a| a > 0.8);
+    // fewer files prove less, so each of them has to fit in every way
+    let part = || {
+        let enough = total == Some(true) || pairs.len() >= 3;
+        enough
+            && titled.len() == pairs.len()
+            && titled.iter().all(|t| *t > 0.9)
+            && off.len() == pairs.len()
+            && largest.is_some_and(|l| l <= CLOSE_LENGTH_MS)
+            && elsewhere == 0
+            && title.is_some_and(|t| t > 0.95)
+            && artist.is_some_and(|a| a > 0.9)
+    };
+    let good = score >= SURE
+        && left == 0
+        && total != Some(false)
+        && if missing == 0 { whole } else { part() };
     Match {
         score,
         good,
@@ -674,7 +798,11 @@ pub fn rank(album: &Album<'_>, releases: &[Release]) -> Ranked {
     let first = &releases[*first];
     let others = || order.iter().skip(1).map(|(i, m)| (&releases[*i], m.score));
     let named = tagged == Some(first.id.as_str());
-    let rival = others().any(|(r, s)| r.group != first.group && s + LEAD > best.score);
+    // a whole EP can also be the beginning of an album of the same name
+    let few = best.pairs.len() < FEW;
+    let rival = order.iter().skip(1).any(|(i, m)| {
+        releases[*i].group != first.group && (m.score + LEAD > best.score || few && m.good)
+    });
     let editions = !named && others().any(|(r, s)| r.group == first.group && s + 1 >= best.score);
     Ranked {
         sure: best.good && (named || !rival),
@@ -800,6 +928,7 @@ fn wanted(
     song: usize,
     take: &Take,
     edition: bool,
+    complete: bool,
 ) -> Vec<(Part, Field, Vec<String>)> {
     let mut out = Vec::new();
     let mut add = |part, field, values: Vec<String>| {
@@ -824,6 +953,10 @@ fn wanted(
         (Field::DiscNumber, disc),
         (Field::DiscTotal, discs),
     ] {
+        // a later edition may have more
+        if !edition && !complete && matches!(field, Field::TrackTotal | Field::DiscTotal) {
+            continue;
+        }
         add(Part::Numbers, field, one(&value.to_string()));
     }
     let date = match take.first_date || !edition {
@@ -894,11 +1027,12 @@ fn plan_file(
     song: usize,
     take: &Take,
     edition: bool,
+    complete: bool,
 ) -> Result<Option<Plan>, String> {
     if !edit::supported(&file.path) {
         return Err("this file type cannot be changed yet".to_owned());
     }
-    let mut wanted = wanted(&file.path, release, song, take, edition);
+    let mut wanted = wanted(&file.path, release, song, take, edition, complete);
     wanted.retain(|(p, ..)| take.replace.contains(p) || take.fill.contains(p));
     let present = edit::read(&library.join(&file.path), wanted.iter().map(|w| w.1))?;
     let (mut before, mut after) = (Fields::new(), Fields::new());
@@ -912,7 +1046,14 @@ fn plan_file(
         };
         let disc = matches!(field, Field::DiscNumber | Field::DiscTotal);
         // one of one: nobody needs that, but a wrong number has to go
-        let keep = (disc && single && empty)
+        // "Aura" and "Aura (Deluxe Edition)": also something that differs
+        let named = !edition
+            && field == Field::Album
+            && old
+                .first()
+                .is_some_and(|o| key(o) != key(&values[0]) && alike(o, &values[0]) > 0.95);
+        let keep = named
+            || (disc && single && empty)
             || (!empty && !take.replace.contains(&part))
             || says(field, &old, &values, names);
         if !keep {
@@ -939,9 +1080,10 @@ pub fn plan(
     edition: bool,
 ) -> Planned {
     let mut out = Planned::default();
+    let complete = found.pairs.len() == release.tracks();
     for p in &found.pairs {
         let file = album.files[p.file];
-        match plan_file(library, file, release, p.song, take, edition) {
+        match plan_file(library, file, release, p.song, take, edition, complete) {
             Ok(plan) => out.0.extend(plan),
             Err(e) => out.1.push(format!("{}: {e}", file.path.display())),
         }

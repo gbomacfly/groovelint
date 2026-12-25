@@ -221,10 +221,16 @@ des Albums oder der Ausgabe von [MusicBrainz](https://musicbrainz.org) ein.
 
 **Alle Alben:** *Matching* im Menü vergleicht sie im Hintergrund, etwa 15 pro Minute, denn MusicBrainz
 erlaubt eine Frage pro Sekunde. Du kannst jederzeit anhalten, die Ergebnisse bleiben. *Hardly any doubt*
-heißt: mindestens 90 %, kein Track fehlt oder ist zu viel, keine Länge weicht mehr als 10 Sekunden ab, und
+heißt: mindestens 90 %, keine Datei ist zu viel, keine Länge weicht mehr als 10 Sekunden ab, und
 kein anderes Album passt fast genauso gut. Für diese macht *Take over what is sure* eine gemeinsame
 Vorschau. Ist die Ausgabe offen, bleiben Label, Barcode und die ID der Ausgabe weg, und das Datum ist das der
 Erstausgabe. Alles andere steht unter *Please have a look*.
+
+**Unvollständige Alben** gehen auch. Stehen in den Tags die Nummern 2, 5 und 7, weiß groovelint, dass Tracks
+fehlen, und sucht nicht nach etwas mit drei Tracks. Als sicher gelten sie nur, wenn jede Datei in Titel, Länge
+(5 Sekunden) und Position passt und es mindestens drei Dateien sind oder die Tags die richtige Trackzahl
+nennen. Die Tabelle zeigt, was fehlt. Steht die Ausgabe fest, wird auch die Trackzahl geschrieben, danach
+führt *Problems* die Lücken auf. In der Vorschau für viele Alben kannst du unvollständige weglassen.
 
 Gut zu wissen:
 

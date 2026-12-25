@@ -349,6 +349,7 @@ pub fn overview(app: &App, view: &View, o: &Overview) -> Html {
                                     p { "Albums with hardly any doubt: " (o.sure.len()) ". Up to 200 at a time." }
                                     p .muted { "If it is open which edition you have, label, barcode and the ID of the edition are left out, and the date is that of the first edition." }
                                     (folder_input(""))
+                                    label .check { input type="checkbox" name="incomplete" value="1" checked; span { "Also albums with missing tracks" br; span .muted { "Afterwards, your tags say how many tracks the whole album has, unless the edition is open" } } }
                                     div .actions { button .primary name="action" value="plan" { "Preview" } }
                                 }
                             }

@@ -3,6 +3,25 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-25
+
+### Added
+- Matching recognizes incomplete albums, even if only 3 of 12 tracks are there. The numbers in the tags
+  tell it that something is missing, so a single or an EP of the same name is not mistaken for the album.
+  (#24)
+- Such albums count as sure only if every file fits in title, length and place. The preview for all
+  albums includes them, which can be switched off there. (#24)
+
+### Changed
+- An album whose tags name another number of tracks than the release is no longer taken over without
+  somebody looking at it. (#24)
+- If it is open which edition it is, additions such as "(Deluxe Edition)" are not written to the album
+  title. (#24)
+
+### Fixed
+- Titles that differ only in a number, such as "Part 1" and "Part 2", were seen as nearly the same when
+  matching. (#24)
+
 ## [0.5.1] - 2026-12-25
 
 ### Added

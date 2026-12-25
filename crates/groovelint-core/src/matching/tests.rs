@@ -116,13 +116,7 @@ fn other_recordings_and_missing_tracks_are_not_sure() {
     let albums = group(&files);
     let m = compare(&albums[0], &right);
     assert!(!m.good && m.of_file(1).is_none() && m.of_song(1).is_none());
-    // incomplete, but what is there fits
     let files = album_files();
-    let albums = group(&files[..3]);
-    let m = compare(&albums[0], &right);
-    assert!(!m.good && m.pairs.len() == 3 && m.score > 85, "{m:?}");
-    let has = |t: &str| m.reasons.iter().any(|(_, r)| r.contains(t));
-    assert!(has("1 track of 4 missing here"), "{:?}", m.reasons);
     // more files than tracks
     let albums = group(&files);
     let m = compare(&albums[0], &release("r1", "g1", &SONGS[..2]));
@@ -170,6 +164,7 @@ fn names() {
         ("Sun feat. Bob", "Sun"),
         ("Кино", "Kino"),
         ("東京", "東京"),
+        ("Sun 2 (2011 Remaster)", "Sun 2"),
     ] {
         assert!(alike(a, b) > 0.95, "{a} {b} {}", alike(a, b));
     }
@@ -178,6 +173,7 @@ fn names() {
         ("Sun (Live)", "Sun"),
         ("Sun", "Moon"),
         ("Step", "St"),
+        ("A long name, Part 1", "A long name, Part 2"),
         ("Aura (Epilogue)", "Aura"),
     ] {
         assert!(alike(a, b) < 0.9, "{a} {b} {}", alike(a, b));
@@ -254,4 +250,128 @@ fn what_is_already_said() {
         &s(&["Ann & Bob"]),
         &names
     ));
+}
+
+#[test]
+fn incomplete_albums() {
+    let names = [
+        "Sun", "Moon", "Stars", "Rain", "Wind", "Snow", "Fog", "Hail",
+    ];
+    let songs: Vec<(&str, i64)> = names.into_iter().zip((200..).step_by(7)).collect();
+    let right = release("r1", "g1", &songs);
+    let some = |numbers: &[usize], total: &str| -> Vec<File> {
+        let one = |n: &usize| {
+            let (title, s) = songs[n - 1];
+            let mut f = file(&format!("A/{n}.mp3"), title, *n as u32, s);
+            f.track.as_mut().unwrap().track_total = (!total.is_empty()).then(|| total.to_owned());
+            f
+        };
+        numbers.iter().map(one).collect()
+    };
+    let has = |m: &Match, t: &str| m.reasons.iter().any(|(_, r)| r.contains(t));
+
+    // three of eight are enough if they fit in every way
+    let files = some(&[2, 5, 7], "");
+    let albums = group(&files);
+    assert_eq!(
+        size(&albums[0]),
+        Size {
+            tracks: 0,
+            least: 7
+        }
+    );
+    let m = compare(&albums[0], &right);
+    assert!(m.good && m.score >= 90 && m.score < 100, "{m:?}");
+    assert!(has(&m, "5 tracks of 8 missing here"), "{:?}", m.reasons);
+    // a single with two of them is something else
+    let single = release("r2", "g2", &songs[1..3]);
+    let r = rank(&albums[0], &[single, right.clone()]);
+    assert!(r.sure && r.order[0].0 == 1);
+    // a whole EP, or the first three of the album?
+    let files = some(&[1, 2, 3], "");
+    let albums = group(&files);
+    let ep = &songs[..3];
+    assert!(!rank(&albums[0], &[release("r3", "g3", ep), right.clone()]).sure);
+
+    // two or one only if the tags know how many there are
+    for numbers in [&[2, 5][..], &[5]] {
+        let files = some(numbers, "");
+        assert!(!compare(&group(&files)[0], &right).good);
+        let files = some(numbers, "8");
+        let albums = group(&files);
+        assert_eq!(
+            size(&albums[0]),
+            Size {
+                tracks: 8,
+                least: *numbers.last().unwrap()
+            }
+        );
+        let m = compare(&albums[0], &right);
+        assert!(
+            m.good && has(&m, "number of tracks in your tags is the same"),
+            "{m:?}"
+        );
+        // with a bonus track it is another edition
+        let mut more = songs.clone();
+        more.push(("Bonus", 99));
+        let m = compare(&albums[0], &release("r4", "g1", &more));
+        assert!(
+            !m.good && has(&m, "Your tags say 8 tracks, this release has 9"),
+            "{m:?}"
+        );
+    }
+    // a single of the same name as the album
+    let files = some(&[1], "8");
+    let albums = group(&files);
+    let single = release("r5", "g5", &songs[..1]);
+    let r = rank(&albums[0], &[single, right.clone()]);
+    assert!(r.sure && r.order[0].0 == 1, "{:?}", r.order);
+
+    // one wrong length, title or place, and somebody has to look
+    let change: [fn(&mut Track); 3] = [
+        |t| t.duration_ms += 7_000,
+        |t| t.title = Some("Moon (Bob Remix)".into()),
+        |t| t.track_number = Some("4".into()),
+    ];
+    for c in change {
+        let mut files = some(&[2, 5, 7], "8");
+        c(files[0].track.as_mut().unwrap());
+        assert!(!compare(&group(&files)[0], &right).good);
+    }
+}
+
+#[test]
+fn sizes() {
+    let make = |all: &[(&str, u32, &str)]| -> Vec<File> {
+        let one = |(folder, n, total): &(&str, u32, &str)| {
+            let mut f = file(&format!("A/{folder}{n}.mp3"), "x", *n, 60);
+            f.track.as_mut().unwrap().track_total =
+                (!total.is_empty()).then(|| (*total).to_owned());
+            f
+        };
+        all.iter().map(one).collect()
+    };
+    let size = |all: &[(&str, u32, &str)]| {
+        let files = make(all);
+        let s = size(&group(&files)[0]);
+        (s.tracks, s.least)
+    };
+    assert_eq!(size(&[("", 1, ""), ("", 2, "")]), (2, 2));
+    assert_eq!(size(&[("", 1, ""), ("", 4, "")]), (0, 4));
+    assert_eq!(size(&[("", 1, "9"), ("", 4, "9")]), (9, 4));
+    // tags that contradict each other or themselves
+    assert_eq!(size(&[("", 1, "9"), ("", 4, "8")]), (0, 4));
+    assert_eq!(size(&[("", 1, "3"), ("", 4, "3")]), (0, 4));
+    let two = [("CD 1/", 1, "2"), ("CD 1/", 2, "2"), ("CD 2/", 1, "3")];
+    assert_eq!(size(&two), (5, 3));
+    // the first disc is missing
+    assert_eq!(size(&[("CD 2/", 1, "3"), ("CD 2/", 2, "3")]).0, 0);
+    // counted through
+    let through = [
+        ("CD 1/", 1, ""),
+        ("CD 1/", 2, ""),
+        ("CD 2/", 3, ""),
+        ("CD 2/", 4, ""),
+    ];
+    assert_eq!(size(&through), (4, 4));
 }

@@ -76,10 +76,12 @@ fn sought(album: &Album<'_>) -> Sought {
         let y = d.get(..4)?;
         y.bytes().all(|b| b.is_ascii_digit()).then(|| y.to_owned())
     };
+    let size = matching::size(album);
     let mut s = Sought {
         artist: album.artist.clone().unwrap_or_default(),
         title: album.title.clone().unwrap_or_default(),
-        tracks: album.files.len(),
+        tracks: size.tracks,
+        least: size.least,
         year: album
             .tracks()
             .find_map(|(_, t)| year(t.date.as_deref()?))
@@ -112,6 +114,14 @@ pub struct Found<'a> {
     pub locked: bool,
 }
 
+fn about(r: &Release, m: &Match) -> String {
+    let (here, all) = (m.pairs.len(), r.tracks());
+    match here == all {
+        true => format!("{} – {}", r.artist, r.title),
+        false => format!("{} – {}, {here} of {all} tracks", r.artist, r.title),
+    }
+}
+
 fn result_of(releases: &[Release], ranked: &Ranked) -> MatchResult {
     let Some((i, m)) = ranked.order.first() else {
         return MatchResult::default();
@@ -119,7 +129,7 @@ fn result_of(releases: &[Release], ranked: &Ranked) -> MatchResult {
     let r = &releases[*i];
     MatchResult {
         release: r.id.clone(),
-        about: format!("{} – {}", r.artist, r.title),
+        about: about(r, m),
         score: m.score,
         sure: ranked.sure,
         editions: ranked.editions,
@@ -293,7 +303,7 @@ pub(super) async fn decide(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                     Ok(run) => {
                         let row = MatchResult {
                             release: release.id.clone(),
-                            about: format!("{} – {}", release.artist, release.title),
+                            about: about(&release, &found),
                             score: found.score,
                             sure: true,
                             run,
@@ -420,7 +430,7 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             }
             "stop" => lock(&app.online.match_job).stop = true,
             "start" => start(&app, &folder, field(&form, "again").is_some())?,
-            "plan" => return plan_sure(&app, &folder),
+            "plan" => return plan_sure(&app, &folder, field(&form, "incomplete").is_some()),
             _ => return Ok(StatusCode::BAD_REQUEST.into_response()),
         }
         Ok(Redirect::to("/match").into_response())
@@ -521,7 +531,7 @@ fn compare_one(app: &App, s: &Subject) -> std::result::Result<(), String> {
 }
 
 /// One preview for all albums without doubt.
-fn plan_sure(app: &App, folder: &str) -> Result<Response> {
+fn plan_sure(app: &App, folder: &str, incomplete: bool) -> Result<Response> {
     let config = app.fresh_view()?.config.clone();
     let mut rows = load_overview(app)?.sure;
     rows.retain(|r| Path::new(&r.folder).starts_with(folder));
@@ -535,7 +545,11 @@ fn plan_sure(app: &App, folder: &str) -> Result<Response> {
         return Ok((StatusCode::BAD_REQUEST, page).into_response());
     }
     let mut run = None;
-    for row in rows.iter().take(MAX_ALBUMS) {
+    let mut planned = 0;
+    for row in &rows {
+        if planned == MAX_ALBUMS {
+            break;
+        }
         let Some(all) = load(app, row.library, &row.folder)? else {
             continue;
         };
@@ -548,9 +562,10 @@ fn plan_sure(app: &App, folder: &str) -> Result<Response> {
         };
         let found: Match = matching::compare(&album, &release);
         // the tags may have changed since
-        if !found.good {
+        if !found.good || (!incomplete && found.pairs.len() < release.tracks()) {
             continue;
         }
+        planned += 1;
         let root = &all.library.path;
         let edition = !row.result.editions;
         let (plans, _) = matching::plan(root, &album, &release, &found, &config.matching, edition);

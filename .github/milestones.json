@@ -217,7 +217,8 @@
       },
       {
         "title": "Match incomplete albums",
-        "body": "Even if only 3 of 12 tracks are there."
+        "body": "Even if only 3 of 12 tracks are there.",
+        "done": true
       },
       {
         "title": "Fingerprints with AcoustID",

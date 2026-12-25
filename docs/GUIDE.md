@@ -217,10 +217,16 @@ album or edition from [MusicBrainz](https://musicbrainz.org).
 
 **All albums:** *Matching* in the menu compares them in the background, about 15 per minute, because
 MusicBrainz allows one question per second. You can stop at any time; the results stay. *Hardly any doubt*
-means: 90 % or more, no track missing or left over, no length more than 10 seconds off, and no other album
+means: 90 % or more, no file left over, no length more than 10 seconds off, and no other album
 that fits nearly as well. For these, *Take over what is sure* makes one preview. If the edition is open, it
 leaves out label, barcode and the ID of the edition, and takes the date of the first edition. Everything
 else is listed under *Please have a look*.
+
+**Incomplete albums** work as well. If the tags say 2, 5 and 7, groovelint knows that tracks are missing and
+does not look for something with three tracks. They count as sure only if every file fits in title, length
+(5 seconds) and place, and if there are at least three files or the tags name the right number of tracks. The
+table shows what is missing. If the edition is known, the number of tracks is written as well, so afterwards
+*Problems* lists the gaps. In the preview for many albums you can leave out incomplete ones.
 
 Good to know:
 
