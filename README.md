@@ -120,7 +120,7 @@ the new paths. See the [guide](docs/GUIDE.md#sorting-files).
 
 **Playlists** shows, changes and repairs M3U, M3U8, PLS and XSPF files, and has smart playlists that
 fill themselves by rules. **Export** makes lists as CSV, web page or JSON, and keeps copies for DJ software,
-USB sticks and car radios up to date. See the [guide](docs/GUIDE.md#playlists).
+USB sticks and car radios up to date. Copies for DJ software keep their place and cue points. See the [guide](docs/GUIDE.md#playlists).
 
 **Covers** copies a cover from the same or another album, or takes an uploaded picture, for
 the cover file and the tags. Old covers stay in the database for undoing, so it grows with

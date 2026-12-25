@@ -179,7 +179,8 @@
       },
       {
         "title": "DJ drive with stable paths",
-        "body": "Sync to an external drive without Traktor losing its files."
+        "body": "Sync to an external drive without Traktor losing its files.",
+        "done": true
       },
       {
         "title": "Albums as a single file with a cue sheet",

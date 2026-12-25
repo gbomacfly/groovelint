@@ -534,6 +534,7 @@ mod tests {
         File {
             size: 0,
             added: 0,
+            uid: 0,
             path: format!("X/{disc}-{n}.mp3").into(),
             track: Ok(Track {
                 title: Some("T".into()),
@@ -655,6 +656,7 @@ mod tests {
             .map(|n| File {
                 size: 0,
                 added: 0,
+                uid: 0,
                 path: format!("X/{n}.mp3").into(),
                 track: Ok(Track::default()),
             })
@@ -687,6 +689,7 @@ mod tests {
         f.push(File {
             size: 0,
             added: 0,
+            uid: 0,
             path: "X/2.mp3".into(),
             track: Err("broken".into()),
         });

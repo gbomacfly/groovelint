@@ -1,6 +1,6 @@
 use crate::db::{Db, Error, Library, Result};
 use crate::walk::{walk, Entry, WalkError};
-use crate::{cover_size, read_track};
+use crate::{cover_size, read_track, Track};
 use rayon::prelude::*;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -64,22 +64,41 @@ pub fn scan(
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = now.map_or(0, |d| d.as_secs() as i64);
     // what looks like a new file can be an old one with another name
-    let mut moved: HashMap<(i64, i64), i64> = HashMap::new();
+    let mut moved: HashMap<(i64, i64), Vec<PathBuf>> = HashMap::new();
+    let mut origins = HashMap::new();
     if changed.iter().any(|e| !known.contains_key(&e.path)) {
-        let gone = |p: &PathBuf| !present.contains(p);
-        if known.keys().any(gone) {
-            let times = db.added(library.id)?;
-            for (p, s) in known.iter().filter(|(p, _)| gone(p)) {
-                let time = times.get(p).copied().unwrap_or(now);
-                moved.insert((s.size, s.mtime_ns), time);
-            }
+        for (p, s) in known.iter().filter(|(p, _)| !present.contains(p)) {
+            let same = moved.entry((s.size, s.mtime_ns)).or_default();
+            same.push(p.clone());
+        }
+        if !moved.is_empty() {
+            origins = db.origins(library.id)?;
         }
     }
-    let added = |e: &Entry| match moved.get(&(e.stamp.size, e.stamp.mtime_ns)) {
-        Some(time) => *time,
+    // each old file counts only once: files can have the same size and time
+    let mut origin = |db: &Db, e: &Entry, track: Option<&Track>| -> Result<_> {
         // not everything is new at the first scan
-        None if known.is_empty() => e.time().min(now),
-        None => now,
+        let new = match known.is_empty() {
+            true => (e.time().min(now), None),
+            false => (now, None),
+        };
+        let key = (e.stamp.size, e.stamp.mtime_ns);
+        let Some(old) = moved.get_mut(&key).filter(|_| !known.contains_key(&e.path)) else {
+            return Ok(new);
+        };
+        let mut at = (old.len() == 1).then_some(0);
+        if at.is_none() {
+            for (i, p) in old.iter().enumerate() {
+                let file = db.file(library.id, p)?;
+                if file.is_some_and(|f| f.track.ok().as_ref() == track) {
+                    at = Some(i);
+                    break;
+                }
+            }
+        }
+        let found = at.map(|i| old.swap_remove(i));
+        let found = found.and_then(|p| origins.get(&p));
+        Ok(found.map_or(new, |(added, uid)| (*added, Some(*uid))))
     };
     let mut unreadable = 0;
     let mut done = 0;
@@ -89,7 +108,11 @@ pub fn scan(
             .map(|e| (*e, read_track(&root.join(&e.path))))
             .collect();
         unreadable += tracks.iter().filter(|(_, t)| t.is_err()).count();
-        db.save(library.id, &tracks, added)?;
+        let mut from = HashMap::new();
+        for (e, t) in &tracks {
+            from.insert(&e.path, origin(db, e, t.as_ref().ok())?);
+        }
+        db.save(library.id, &tracks, |e| from[&e.path])?;
         done += batch.len();
         progress(done, changed.len());
     }
@@ -165,8 +188,46 @@ mod tests {
         file(&at("c.mp3"), 300, "ccc");
         file(&at("a.mp3"), 0, "aaaa");
         fs::rename(at("b.mp3"), at("d.mp3")).unwrap();
+        let uids = |db: &Db| -> Vec<i64> {
+            let files = db.files(library.id).unwrap();
+            files.iter().map(|f| f.uid).collect()
+        };
+        let old = uids(&db);
         let wanted = [("a.mp3", 100), ("c.mp3", 0), ("d.mp3", 50)];
         assert_eq!(days(&mut db), list(&wanted));
+        let new = uids(&db);
+        assert_eq!((new[0], new[2]), (old[0], old[1]));
+        assert!(!old.contains(&new[1]));
+    }
+
+    #[test]
+    fn renamed_files_with_the_same_size_and_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |p: &str| dir.path().join(p);
+        let time = SystemTime::now() - Duration::from_secs(DAY);
+        for i in 0..8 {
+            let title = [(crate::edit::Field::Title, vec![format!("Title {i}")])];
+            fs::write(at(&format!("{i}.mp3")), MP3).unwrap();
+            crate::edit::write(&at(&format!("{i}.mp3")), 1, &title.into()).unwrap();
+            let f = fs::File::options()
+                .write(true)
+                .open(at(&format!("{i}.mp3")));
+            f.unwrap().set_modified(time).unwrap();
+        }
+        let mut db = Db::in_memory().unwrap();
+        let library = db.add_library(dir.path()).unwrap();
+        let mut uids = || -> HashMap<Option<String>, i64> {
+            scan(&mut db, &library, false, |_, _| ()).unwrap();
+            let files = db.files(library.id).unwrap().into_iter();
+            files.map(|f| (f.track.unwrap().title, f.uid)).collect()
+        };
+        let before = uids();
+        assert_eq!(before.len(), 8);
+        for i in 0..8 {
+            let new = format!("x{}.mp3", (i * 3) % 8);
+            fs::rename(at(&format!("{i}.mp3")), at(&new)).unwrap();
+        }
+        assert_eq!(uids(), before);
     }
 
     #[test]
@@ -179,11 +240,17 @@ mod tests {
         scan(&mut db, &library, false, |_, _| ()).unwrap();
         let old = db.files(library.id).unwrap();
         db.conn
-            .execute_batch("ALTER TABLE file DROP COLUMN added; PRAGMA user_version = 9;")
+            .execute_batch(
+                "ALTER TABLE file DROP COLUMN added; ALTER TABLE file DROP COLUMN uid;
+                 PRAGMA user_version = 9;",
+            )
             .unwrap();
         drop(db);
         let mut db = Db::open(&path).unwrap();
-        assert_eq!(db.files(library.id).unwrap(), old);
+        let mut new = db.files(library.id).unwrap();
+        assert_ne!(new[0].uid, 0);
+        new[0].uid = old[0].uid;
+        assert_eq!(new, old);
         let again = scan(&mut db, &library, false, |_, _| ()).unwrap();
         assert_eq!((again.read, again.unchanged), (0, 1));
     }

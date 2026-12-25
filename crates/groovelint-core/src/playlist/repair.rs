@@ -135,6 +135,7 @@ mod tests {
         let file = |path: &str, artist: &str, title: &str, seconds: i64| File {
             size: 0,
             added: 0,
+            uid: 0,
             path: path.into(),
             track: Ok(Track {
                 artist: Some(artist.into()),
@@ -194,6 +195,7 @@ mod tests {
         let files = [File {
             size: 0,
             added: 0,
+            uid: 0,
             path: "Größe.mp3".into(),
             track: Err(String::new()),
         }];

@@ -339,6 +339,7 @@ mod tests {
             File {
                 size: 0,
                 added: 0,
+                uid: 0,
                 path: p[0].into(),
                 track: Ok(Track {
                     artist: get(1),

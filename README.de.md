@@ -123,7 +123,7 @@ Cue-Sheets bekommen die neuen Pfade. Mehr in der [Anleitung](docs/GUIDE.de.md#da
 
 **Playlists** zeigt, ändert und repariert M3U-, M3U8-, PLS- und XSPF-Dateien und hat Smart
 Playlists, die sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
-für DJ-Software, USB-Sticks und Autoradios aktuell. Mehr in der [Anleitung](docs/GUIDE.de.md#playlists).
+für DJ-Software, USB-Sticks und Autoradios aktuell. Kopien für DJ-Software behalten Platz und Cue-Punkte. Mehr in der [Anleitung](docs/GUIDE.de.md#playlists).
 
 **Covers** übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
 Bild, für die Bilddatei im Ordner und für die Tags. Alte Cover bleiben fürs Undo in der

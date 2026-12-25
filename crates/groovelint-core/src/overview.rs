@@ -199,6 +199,7 @@ mod tests {
                 File {
                     size: 0,
                     added: 0,
+                    uid: 0,
                     path,
                     track: Ok(track),
                 },

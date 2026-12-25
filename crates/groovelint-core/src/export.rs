@@ -4,22 +4,27 @@
 
 use crate::cover::for_tags;
 use crate::db::{Browse, Db, File, Group, Library};
+use crate::edit::{self, Field, Fields};
+use crate::embedded_cover;
 use crate::playlist::auto::Automatic;
 use crate::playlist::{self, Entry, Format, Place, Playlist};
 use crate::sort::{self, Sort, Template};
 use crate::walk::Stamp;
-use crate::{edit, embedded_cover};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, Write};
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Folder for playlists in the target.
 const LISTS: &str = "Playlists";
 /// Remembers what has been put into the target.
 const MANIFEST: &str = ".groovelint-export.json";
+/// How often the list is saved while copying. It can have many megabytes.
+const SAVE_EVERY: Duration = Duration::from_secs(30);
 /// Files without the tags for a template.
 const OTHERS: &str = "Other";
 
@@ -204,6 +209,9 @@ pub struct Profile {
     pub playlists: Option<Format>,
     /// Remove what no longer belongs there.
     pub delete: bool,
+    /// For DJ software: a copy keeps its place and name for good, and what other
+    /// programs have written into it.
+    pub keep: bool,
 }
 
 impl Default for Profile {
@@ -220,6 +228,7 @@ impl Default for Profile {
             types: Vec::new(),
             playlists: Some(Format::M3u8),
             delete: false,
+            keep: false,
         }
     }
 }
@@ -229,7 +238,7 @@ pub const PRESETS: [(&str, &str, &str); 3] = [
     (
         "dj",
         "DJ software",
-        "Traktor, rekordbox, Serato: folders by genre, everything in the files stays as it is",
+        "Traktor, rekordbox, Serato: folders by genre, copies keep their place and cue points",
     ),
     (
         "usb",
@@ -250,6 +259,7 @@ impl Profile {
             "dj" => Self {
                 template: "<genre>/<album artist>/[<album>/][<track> - ]<artist> - <title>"
                     .to_owned(),
+                keep: true,
                 ..new
             },
             "usb" => Self {
@@ -363,6 +373,34 @@ struct Known {
     look: String,
     /// Size of the copy; 0 while it is being written.
     copy: u64,
+    /// Of the file in the database.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    uid: i64,
+    /// Another program has written into the copy.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    touched: bool,
+    /// Short hashes of the tags and the cover that have been copied.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    tags: Vec<u32>,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
+impl Known {
+    /// The source is as it was at the last time.
+    fn is_current(&self, new: &Self) -> bool {
+        (self.size, self.mtime, &self.look) == (new.size, new.mtime, &new.look)
+    }
+
+    /// Whether the copy is still as it was written. Not every drive can store the exact
+    /// time; then it counts as changed, which is only slower.
+    fn is_untouched(&self, copy: &fs::Metadata) -> bool {
+        let time = copy.mtime() * 1_000_000_000 + copy.mtime_nsec();
+        let near = time.abs_diff(self.mtime) <= 2_000_000_000;
+        !self.touched && copy.len() == self.copy && near
+    }
 }
 
 /// By the name of the export.
@@ -414,6 +452,9 @@ pub struct Copy {
     pub bytes: u64,
     /// There is an older copy.
     pub changed: bool,
+    /// What has been copied before, if other programs have changed the copy since. Then
+    /// only new tags are written into it.
+    update: Option<Known>,
     /// For files without a cover of their own.
     cover: Option<PathBuf>,
     known: Known,
@@ -425,13 +466,32 @@ pub struct Plan {
     /// Copies that are up to date.
     pub same: usize,
     pub remove: Vec<PathBuf>,
+    /// Copies of files that are no longer chosen or gone. They stay.
+    pub left: Vec<PathBuf>,
+    /// Copies that stay where they are although they would go elsewhere now.
+    pub kept: usize,
+    /// Space the copies need in addition, and what is free, in bytes.
+    pub more: u64,
+    pub space: Option<u64>,
     /// Files that cannot be copied, or not to where they should, and why.
     pub notes: Vec<(PathBuf, String)>,
     pub lists: Vec<(PathBuf, Vec<u8>)>,
     manifest: Manifest,
 }
 
+impl Copy {
+    /// Only tags and cover of the copy are changed.
+    pub fn is_update(&self) -> bool {
+        self.update.is_some()
+    }
+}
+
 impl Plan {
+    /// Whether there is not enough space on the target.
+    pub fn is_too_much(&self) -> bool {
+        self.space.is_some_and(|s| s < self.more)
+    }
+
     pub fn bytes(&self) -> u64 {
         self.copies.iter().map(|c| c.bytes).sum()
     }
@@ -466,6 +526,73 @@ pub fn target(profile: &Profile, libraries: &[Library]) -> Result<PathBuf, Strin
     Ok(folder)
 }
 
+/// Where the copies of files are, even if the files have been moved since.
+fn known_places(
+    db: &Db,
+    libraries: &[Library],
+    files: &Picked,
+    own: &BTreeMap<String, Known>,
+) -> Result<HashMap<(i64, PathBuf), String>, String> {
+    let ending = |p: &Path| p.extension().map(|e| e.to_string_lossy().to_lowercase());
+    let mut everywhere: HashSet<i64> = HashSet::new();
+    let mut paths: HashSet<String> = HashSet::new();
+    let mut roots: HashMap<i64, &Path> = HashMap::new();
+    let full = |root: &Path, p: &Path| root.join(p).to_string_lossy().into_owned();
+    for l in libraries {
+        roots.insert(l.id, &l.path);
+        for f in db.files(l.id).map_err(|e| e.to_string())? {
+            everywhere.insert(f.uid);
+            paths.insert(full(&l.path, &f.path));
+        }
+    }
+    let mut by_uid: HashMap<i64, &String> = HashMap::new();
+    let mut by_source: HashMap<&str, &String> = HashMap::new();
+    let mut by_stamp: HashMap<(i64, i64), Option<&String>> = HashMap::new();
+    for (name, k) in own {
+        if k.source.is_empty() {
+            continue; // a playlist
+        }
+        if k.uid != 0 && everywhere.contains(&k.uid) {
+            by_uid.insert(k.uid, name);
+            continue;
+        }
+        // an older list, or a new database
+        by_source.insert(&k.source, name);
+        if !paths.contains(&k.source) {
+            let same = by_stamp.entry((k.size, k.mtime)).or_insert(Some(name));
+            // two with the same time and size: nobody knows which is which
+            same.take_if(|n| *n != name);
+        }
+    }
+    let mut out = HashMap::new();
+    let mut used: HashSet<String> = HashSet::new();
+    let mut add = |id: i64, f: &File, name: Option<&&String>| -> bool {
+        let Some(name) = name.filter(|n| ending(Path::new(n)) == ending(&f.path)) else {
+            return false;
+        };
+        let new = used.insert((*name).clone());
+        if new {
+            out.insert((id, f.path.clone()), (*name).clone());
+        }
+        new
+    };
+    for (id, f) in files {
+        if add(*id, f, by_uid.get(&f.uid)) {
+            continue;
+        }
+        let Some(root) = roots.get(id) else { continue };
+        let source = full(root, &f.path);
+        if add(*id, f, by_source.get(source.as_str())) || by_stamp.is_empty() {
+            continue;
+        }
+        if let Ok(s) = Stamp::of(&root.join(&f.path)) {
+            let name = by_stamp.get(&(s.size, s.mtime_ns));
+            add(*id, f, name.and_then(Option::as_ref));
+        }
+    }
+    Ok(out)
+}
+
 /// What there is to do. `lists`: all known playlist files, as library and path.
 pub fn plan(
     db: &Db,
@@ -498,7 +625,14 @@ pub fn plan(
         out.notes.push((PathBuf::new(), text));
     }
 
-    let own = out.manifest.get(&profile.name).cloned().unwrap_or_default();
+    let mut own = out.manifest.remove(&profile.name).unwrap_or_default();
+    let mut placed: HashMap<(i64, PathBuf), String> = HashMap::new();
+    if profile.keep {
+        placed = known_places(db, libraries, &files, &own)?;
+        // a place is free again when both the file and its copy are gone
+        let used: HashSet<&String> = placed.values().collect();
+        own.retain(|name, _| used.contains(name) || folder.join(name).exists());
+    }
     let foreign: HashSet<String> = out
         .manifest
         .iter()
@@ -506,7 +640,13 @@ pub fn plan(
         .flat_map(|(_, files)| files.keys().map(|k| k.to_lowercase()))
         .collect();
     // names that differ only in upper and lower case are the same on USB sticks
-    let mut taken: HashSet<String> = HashSet::new();
+    let mut taken: HashSet<String> = match profile.keep {
+        true => {
+            let music = own.iter().filter(|(_, k)| !k.source.is_empty());
+            music.map(|(name, _)| name.to_lowercase()).collect()
+        }
+        false => HashSet::new(),
+    };
     let mut went: HashMap<(i64, PathBuf), PathBuf> = HashMap::new();
     for library in libraries {
         if !files.iter().any(|(l, _)| *l == library.id) {
@@ -540,6 +680,7 @@ pub fn plan(
             }
         };
         for (_, f) in files.iter().filter(|(l, _)| *l == library.id) {
+            let old = placed.get(&(library.id, f.path.clone()));
             let place = match places.get(&f.path) {
                 _ if profile.template.is_empty() => f.path.clone(),
                 Some(Ok(p)) => p.clone(),
@@ -548,12 +689,21 @@ pub fn plan(
                         Some(Err(e)) => e.clone(),
                         _ => "unknown".to_owned(),
                     };
-                    out.notes
-                        .push((f.path.clone(), format!("goes to “{OTHERS}”: {why}")));
+                    if old.is_none() {
+                        let text = format!("goes to “{OTHERS}”: {why}");
+                        out.notes.push((f.path.clone(), text));
+                    }
                     Path::new(OTHERS).join(f.path.file_name().unwrap_or_default())
                 }
             };
-            let to = free(&profile.clean(&place), &mut taken);
+            let clean = profile.clean(&place);
+            let to = match old {
+                Some(name) => {
+                    out.kept += usize::from(!is_at(Path::new(name), &clean));
+                    PathBuf::from(name)
+                }
+                None => free(&clean, &mut taken),
+            };
             let name = to.to_string_lossy().into_owned();
             let full = folder.join(&to);
             let there = fs::symlink_metadata(&full).ok();
@@ -579,18 +729,28 @@ pub fn plan(
                 mtime: stamp.mtime_ns,
                 look: profile.look(),
                 copy: 0,
+                uid: f.uid,
+                touched: false,
+                tags: Vec::new(),
             };
-            let current = known.is_some_and(|k| {
-                let size = there.as_ref().map(fs::Metadata::len);
-                size == Some(k.copy)
-                    && Known {
-                        copy: 0,
-                        ..k.clone()
-                    } == new
+            let known = known.zip(there.as_ref());
+            let current = known.is_some_and(|(k, copy)| match profile.keep {
+                // whatever other programs have written into it
+                true => k.is_current(&new),
+                false => k.is_current(&new) && k.source == new.source && copy.len() == k.copy,
             });
             if current {
                 out.same += 1;
+                if let Some(k) = own.get_mut(&name) {
+                    (k.source, k.uid) = (new.source, new.uid);
+                }
                 continue;
+            }
+            let update = known.filter(|(k, copy)| profile.keep && !k.is_untouched(copy));
+            let update = update.map(|(k, _)| k.clone());
+            let bytes = stamp.size.max(0) as u64;
+            if update.is_none() {
+                out.more += bytes.saturating_sub(there.as_ref().map_or(0, fs::Metadata::len));
             }
             let embedded = f.track.as_ref().is_ok_and(|t| t.embedded_pictures > 0);
             let parent = f.path.parent().unwrap_or(Path::new(""));
@@ -599,8 +759,9 @@ pub fn plan(
                 library: library.path.clone(),
                 from: f.path.clone(),
                 to,
-                bytes: stamp.size.max(0) as u64,
+                bytes,
                 changed: there.is_some(),
+                update,
                 cover: cover.map(|c| library.path.join(c)),
                 known: new,
             });
@@ -660,10 +821,16 @@ pub fn plan(
             keep.insert(name);
         }
     }
-    if profile.delete {
-        let old = own.keys().filter(|k| !keep.contains(*k));
-        out.remove = old.map(PathBuf::from).collect();
+    let old = own.keys().filter(|k| !keep.contains(*k));
+    let old = old.map(PathBuf::from);
+    match profile.delete {
+        true => out.remove = old.collect(),
+        false => out.left = old.filter(|p| folder.join(p).exists()).collect(),
     }
+    out.manifest.insert(profile.name.clone(), own);
+    let near = folder.ancestors().find(|p| p.is_dir());
+    let space = near.and_then(|p| rustix::fs::statvfs(p).ok());
+    out.space = space.map(|s| s.f_bavail.saturating_mul(s.f_frsize));
     Ok(out)
 }
 
@@ -731,6 +898,8 @@ fn listed(library: &Library, path: &Path) -> Option<Vec<Listed>> {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outcome {
     pub copied: usize,
+    /// Copies with new tags that otherwise stay as they are.
+    pub updated: usize,
     pub same: usize,
     pub removed: usize,
     pub lists: usize,
@@ -788,7 +957,8 @@ pub fn run(
     // so that a crash leaves no copies that nobody knows about
     let own = plan.manifest.entry(profile.name.clone()).or_default();
     for c in &plan.copies {
-        own.insert(text(&c.to), c.known.clone());
+        // what is known about an older copy counts until there is a new one
+        own.entry(text(&c.to)).or_insert_with(|| c.known.clone());
     }
     let list = |n: usize| Known {
         source: String::new(),
@@ -796,6 +966,9 @@ pub fn run(
         mtime: 0,
         look: String::new(),
         copy: n as u64,
+        uid: 0,
+        touched: false,
+        tags: Vec::new(),
     };
     for (path, data) in &plan.lists {
         own.insert(text(path), list(data.len()));
@@ -804,20 +977,39 @@ pub fn run(
 
     let mut covers = Covers::default();
     let mut finished = Ok(());
+    let mut saved = Instant::now();
     for (i, c) in plan.copies.iter().enumerate() {
         if !progress(i) {
             out.stopped = true;
             break;
         }
-        match copy(profile, &folder, c, &mut covers, work) {
-            Ok((size, note)) => {
+        let result = match &c.update {
+            Some(old) => update(profile, &folder, c, old, &mut covers, work),
+            None => copy(profile, &folder, c, &mut covers, work).map(Some),
+        };
+        match result {
+            Ok(None) => {
+                let text = "this is another recording now; the copy stays because another \
+                            program has written into it. Delete it to get the new one";
+                out.notes.push(named(&c.from, text));
+            }
+            Ok(Some(done)) => {
                 let own = plan.manifest.entry(profile.name.clone()).or_default();
-                if let Some(k) = own.get_mut(&text(&c.to)) {
-                    k.copy = size;
+                let new = Known {
+                    copy: done.size,
+                    touched: c.is_update(),
+                    tags: done.tags,
+                    ..c.known.clone()
+                };
+                own.insert(text(&c.to), new);
+                match c.is_update() {
+                    true => out.updated += 1,
+                    false => {
+                        out.copied += 1;
+                        out.bytes += done.size;
+                    }
                 }
-                out.copied += 1;
-                out.bytes += size;
-                out.notes.extend(note.map(|n| named(&c.from, &n)));
+                out.notes.extend(done.note.map(|n| named(&c.from, &n)));
             }
             Err(e) => {
                 out.failed += 1;
@@ -836,8 +1028,9 @@ pub fn run(
             }
         }
         // sometimes in between, so that little is copied again after a crash
-        if i % 200 == 199 {
+        if saved.elapsed() > SAVE_EVERY {
             save_manifest(&folder, &plan.manifest)?;
+            saved = Instant::now();
         }
     }
     if finished.is_ok() && !out.stopped {
@@ -878,14 +1071,172 @@ impl Covers {
     }
 }
 
-/// Copies one file and returns the size of the copy, and what did not work on the way.
+/// How a file has been copied.
+struct Done {
+    size: u64,
+    tags: Vec<u32>,
+    /// What did not work on the way.
+    note: Option<String>,
+}
+
+/// FNV-1a: it must stay the same in all versions.
+fn short_hash<'a>(parts: impl Iterator<Item = &'a [u8]>) -> u32 {
+    let mut hash = 0x811c_9dc5_u32;
+    for part in parts {
+        for b in part.iter().chain([&0xff]) {
+            hash = (hash ^ u32::from(*b)).wrapping_mul(0x0100_0193);
+        }
+    }
+    hash
+}
+
+/// Tags and the cover as short hashes, to see later what has changed.
+fn hashes(tags: &Fields, cover: Option<&[u8]>) -> Vec<u32> {
+    let one = |f: &Field| {
+        let values = tags.get(f).into_iter().flatten();
+        short_hash(values.map(String::as_bytes))
+    };
+    let tags = Field::ALL.iter().map(one);
+    tags.chain([short_hash(cover.into_iter())]).collect()
+}
+
+/// The cover a copy is to have.
+fn cover_for(
+    profile: &Profile,
+    c: &Copy,
+    source: &Path,
+    covers: &mut Covers,
+) -> Result<Option<Vec<u8>>, String> {
+    let own = embedded_cover(source);
+    if profile.cover == 0 {
+        return Ok(own);
+    }
+    let image = own.or_else(|| fs::read(c.cover.as_deref()?).ok());
+    image.map(|i| covers.smaller(&i, profile.cover)).transpose()
+}
+
+/// Puts new tags and a new cover into a copy that other programs have written into, and
+/// leaves everything else in it alone. `None`: it is not the same recording any more.
+fn update(
+    profile: &Profile,
+    folder: &Path,
+    c: &Copy,
+    old: &Known,
+    covers: &mut Covers,
+    work: &Path,
+) -> io::Result<Option<Done>> {
+    let source = c.library.join(&c.from);
+    let to = folder.join(&c.to);
+    if !edit::same_sound(&source, &to)? {
+        return Ok(None);
+    }
+    let all = || Field::ALL.into_iter();
+    let tags = edit::read(&source, all()).map_err(io::Error::other)?;
+    let there = edit::read(&to, all()).map_err(io::Error::other)?;
+    let cover = cover_for(profile, c, &source, covers).map_err(io::Error::other)?;
+    let new = hashes(&tags, cover.as_deref());
+    let differs = |i: usize| old.tags.get(i) != new.get(i);
+    let mut write = Fields::new();
+    for (i, field) in all().enumerate() {
+        let (value, now) = (tags.get(&field), there.get(&field));
+        // the software knows better, and people write their notes there
+        let theirs = matches!(field, Field::Bpm | Field::InitialKey | Field::Comment)
+            && now.is_some_and(|v| !v.is_empty());
+        if differs(i) && value != now && !theirs {
+            write.insert(field, value.cloned().unwrap_or_default());
+        }
+    }
+    let cover = cover.filter(|_| differs(Field::ALL.len()));
+    let cover = cover.filter(|i| embedded_cover(&to).as_ref() != Some(i));
+    let before = Stamp::of(&to)?;
+    let mut size = before.size.max(0) as u64;
+    if !write.is_empty() || cover.is_some() {
+        let path = working_copy(&to, work)?;
+        let change = || -> Result<(), String> {
+            if !write.is_empty() {
+                edit::write(&path, 0, &write)?;
+            }
+            if let Some(image) = &cover {
+                let raw = vec![edit::front(&path, image)?];
+                edit::write_pictures(&path, 0, &edit::Pictures { raw, area: None })?;
+            }
+            Ok(())
+        };
+        let result = change().map_err(io::Error::other).and_then(|()| {
+            place(&path, &to, None, || match Stamp::of(&to)? == before {
+                true => Ok(()),
+                false => Err(io::Error::other("another program is changing the copy")),
+            })
+        });
+        let _ = fs::remove_file(&path);
+        size = result?;
+    }
+    Ok(Some(Done {
+        size,
+        tags: new,
+        note: None,
+    }))
+}
+
+/// A copy in the folder for work that can be changed.
+fn working_copy(from: &Path, work: &Path) -> io::Result<PathBuf> {
+    let ending = from.extension().unwrap_or_default().to_string_lossy();
+    let path = work.join(format!("copy.{ending}"));
+    let _ = fs::remove_file(&path);
+    fs::copy(from, &path)?;
+    // the original may be read-only
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644))?;
+    Ok(path)
+}
+
+/// Puts a file into the target in one step and returns its size. `check` has the last word.
+fn place(
+    from: &Path,
+    to: &Path,
+    time: Option<SystemTime>,
+    check: impl FnOnce() -> io::Result<()>,
+) -> io::Result<u64> {
+    let temp = beside(to);
+    let write = || -> io::Result<u64> {
+        let mut old = fs::File::open(from)?;
+        let mut new = fs::File::create(&temp)?;
+        let size = io::copy(&mut old, &mut new)?;
+        // programs sort by it; not every drive can store it
+        if let Some(time) = time {
+            let _ = new.set_modified(time);
+        }
+        new.sync_all()?;
+        check()?;
+        fs::rename(&temp, to)?;
+        Ok(size)
+    };
+    write().inspect_err(|_| {
+        let _ = fs::remove_file(&temp);
+    })
+}
+
+/// Whether a copy is where it should be, perhaps with a number because of another file.
+fn is_at(path: &Path, wanted: &Path) -> bool {
+    let stem = |p: &Path| {
+        p.file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let (is, should) = (stem(path), stem(wanted));
+    let number = is.strip_prefix(&should).unwrap_or("x");
+    path.parent() == wanted.parent()
+        && (number.is_empty() || (number.starts_with(" (") && number.ends_with(')')))
+}
+
+/// Copies one file.
 fn copy(
     profile: &Profile,
     folder: &Path,
     c: &Copy,
     covers: &mut Covers,
     work: &Path,
-) -> io::Result<(u64, Option<String>)> {
+) -> io::Result<Done> {
     let source = c.library.join(&c.from);
     let to = folder.join(&c.to);
     if let Some(parent) = to.parent() {
@@ -901,27 +1252,25 @@ fn copy(
         }
     };
     from = changed.unwrap_or(from);
-    let temp = beside(&to);
-    let write = || -> io::Result<u64> {
-        let mut old = fs::File::open(&from)?;
-        let mut new = fs::File::create(&temp)?;
-        let size = io::copy(&mut old, &mut new)?;
-        // programs sort by it; not every drive can store it
-        if let Ok(time) = fs::metadata(&source).and_then(|m| m.modified()) {
-            let _ = new.set_modified(time);
-        }
-        new.sync_all()?;
-        fs::rename(&temp, &to)?;
-        Ok(size)
-    };
-    let result = write();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
+    let time = fs::metadata(&source).and_then(|m| m.modified()).ok();
+    let result = place(&from, &to, time, || Ok(()));
     if from != source {
         let _ = fs::remove_file(&from);
     }
-    Ok((result?, note))
+    let mut tags = Vec::new();
+    if profile.keep && edit::supported(&source) {
+        let all = Field::ALL.into_iter();
+        // without them, all tags are compared the next time
+        if let Ok(t) = edit::read(&source, all) {
+            let cover = cover_for(profile, c, &source, covers).unwrap_or_default();
+            tags = hashes(&t, cover.as_deref());
+        }
+    }
+    Ok(Done {
+        size: result?,
+        tags,
+        note,
+    })
 }
 
 /// A copy with another version of the tag or another cover, if that is needed.
@@ -949,17 +1298,8 @@ fn prepared(
     if version.is_none() && cover.is_none() {
         return Ok(None);
     }
-    let ending = source.extension().unwrap_or_default().to_string_lossy();
-    let path = work.join(format!("copy.{ending}"));
-    let _ = fs::remove_file(&path);
+    let path = working_copy(source, work).map_err(|e| e.to_string())?;
     let change = || -> Result<(), String> {
-        fs::copy(source, &path).map_err(|e| e.to_string())?;
-        // the original may be read-only
-        let mut rights = fs::metadata(&path)
-            .map_err(|e| e.to_string())?
-            .permissions();
-        std::os::unix::fs::PermissionsExt::set_mode(&mut rights, 0o644);
-        fs::set_permissions(&path, rights).map_err(|e| e.to_string())?;
         if version.is_some() {
             let (_, new) = edit::converted(&path, profile.id3v2)?;
             edit::write_head(&path, 0, &new)?;
@@ -980,7 +1320,6 @@ fn prepared(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edit::{Field, Fields};
     use crate::playlist::auto::{How, Rule, What};
     use crate::scan::scan;
 
@@ -1077,6 +1416,107 @@ mod tests {
     }
 
     #[test]
+    fn copies_for_dj_software_stay_where_they_are() {
+        let mut s = Setup::new();
+        let mut p = s.profile("dj");
+        p.playlists = None;
+        assert!(p.keep);
+        for f in ["A/1.mp3", "A/2.mp3", "b.mp3"] {
+            let f = fs::File::options().write(true).open(s.at("music").join(f));
+            let day = Duration::from_secs(86_400);
+            f.unwrap().set_modified(SystemTime::now() - day).unwrap();
+        }
+        let (_, o) = s.go(&p);
+        assert_eq!((o.copied, o.updated), (3, 0), "{o:?}");
+        let was = s.found();
+        let one = "stick/Techno/Größe/Größe - Äther.mp3";
+        let root = s.dir.path().to_path_buf();
+        let get = |path: &str, f: Field| {
+            let mut all = edit::read(&root.join(path), [f].into_iter()).unwrap();
+            all.remove(&f).unwrap_or_default().join(";")
+        };
+        let set = |path: &str, tags: &[(Field, &str)]| {
+            let tags = tags.iter().map(|(f, v)| (*f, vec![(*v).to_owned()]));
+            edit::write(&root.join(path), 1, &tags.collect()).unwrap();
+        };
+        // the software writes into its copy, and somebody corrects a title there
+        let cue = Field::other("CUE").unwrap();
+        let written = [(cue, "1:23"), (Field::Bpm, "128"), (Field::Title, "Dort")];
+        set(one, &written);
+        let (_, o) = s.go(&p);
+        assert_eq!((o.copied, o.updated, o.same), (0, 0, 3), "{o:?}");
+
+        // everything is somewhere else in the library, with new tags
+        let new = [(Field::Genre, "Trance"), (Field::Bpm, "127")];
+        set("music/A/1.mp3", &new);
+        let library = s.libraries[0].clone();
+        scan(&mut s.db, &library, false, |_, _| ()).unwrap();
+        fs::create_dir(s.at("music/New")).unwrap();
+        for (from, to) in [("A/1.mp3", "New/x.mp3"), ("A/2.mp3", "New/y.mp3")] {
+            fs::rename(s.at("music").join(from), s.at("music").join(to)).unwrap();
+        }
+        scan(&mut s.db, &library, false, |_, _| ()).unwrap();
+        // and there is another file under the old name
+        s.file("A/1.mp3", "Größe", "Äther", "Techno");
+        let (again, o) = s.go(&p);
+        assert!(again.is_empty(), "{again:?}");
+        assert_eq!((o.copied, o.updated, o.failed), (1, 1, 0), "{o:?}");
+        assert_eq!(again.kept, 1);
+        let found = s.found();
+        assert!(was.iter().all(|f| found.contains(f)), "{found:?}");
+        assert!(s.at("stick/Techno/Größe/Größe - Äther (2).mp3").exists());
+        assert_eq!(get(one, Field::Genre), "Trance");
+        // only what is new here has been written there
+        assert_eq!(get(one, Field::Title), "Dort");
+        assert_eq!(get(one, Field::Bpm), "128");
+        assert_eq!(get(one, cue), "1:23");
+
+        // what is gone here stays there
+        fs::remove_file(s.at("music/b.mp3")).unwrap();
+        let (again, _) = s.go(&p);
+        assert_eq!(again.left, [Path::new("Other/b.mp3")]);
+        assert!(s.at("stick/Other/b.mp3").exists());
+        assert!(again.space.is_some() && !again.is_too_much());
+
+        // another recording does not cost the cue points
+        let mut other = MP3.to_vec();
+        for b in other.iter_mut().skip(100) {
+            *b = b.wrapping_mul(7).wrapping_add(91);
+        }
+        fs::write(s.at("music/New/x.mp3"), other).unwrap();
+        let before = fs::read(s.at(one)).unwrap();
+        let (_, o) = s.go(&p);
+        assert_eq!((o.copied, o.updated), (0, 0), "{o:?}");
+        assert!(
+            o.notes.iter().any(|n| n.contains("another recording")),
+            "{o:?}"
+        );
+        assert_eq!(fs::read(s.at(one)).unwrap(), before);
+    }
+
+    #[test]
+    fn lists_of_older_versions() {
+        let mut s = Setup::new();
+        let mut p = s.profile("dj");
+        p.keep = false;
+        s.go(&p);
+        let was = s.found();
+        // without what has been added since
+        let file = s.at("stick").join(MANIFEST);
+        let mut all: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+        for k in all["Stick"].as_object_mut().unwrap().values_mut() {
+            k.as_object_mut().unwrap().remove("uid");
+        }
+        fs::write(&file, all.to_string()).unwrap();
+        fs::rename(s.at("music/A/1.mp3"), s.at("music/neu.mp3")).unwrap();
+        p.keep = true;
+        p.template = "<title>".to_owned();
+        let (_, o) = s.go(&p);
+        assert_eq!((o.copied, o.updated, o.same), (0, 0, 3), "{o:?}");
+        assert_eq!(s.found(), was);
+    }
+
+    #[test]
     fn smart_playlists() {
         let mut s = Setup::new();
         let mut p = s.profile("usb");
@@ -1116,7 +1556,7 @@ mod tests {
     fn copies_are_kept_up_to_date() {
         let mut s = Setup::new();
         let mut p = s.profile("dj");
-        p.delete = true;
+        (p.delete, p.keep) = (true, false);
         let (again, o) = s.go(&p);
         assert!(again.is_empty(), "{again:?}");
         assert_eq!((o.copied, o.lists, o.failed), (3, 1, 0), "{o:?}");

@@ -15,6 +15,7 @@ pub mod id3v1;
 mod id3v2;
 mod picture;
 mod place;
+mod sound;
 mod tail;
 mod version;
 
@@ -23,6 +24,7 @@ pub use field::{Field, Fields};
 pub use head::Head;
 pub use picture::{image, with_front, Raw};
 pub use place::move_file;
+pub use sound::same_sound;
 
 use crate::track::main_tag;
 use crate::{read_track, Track};

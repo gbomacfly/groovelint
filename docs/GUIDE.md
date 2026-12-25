@@ -304,9 +304,47 @@ The next time, only new and changed files are copied. For this, groovelint keeps
 itself. *Remove copies that no longer belong there* is off at first. If the drive is not mounted, nothing
 happens.
 
-If a new tag changes the name of a copy, it gets a new place, and DJ software would have to look for
-it. For a drive with stable paths, use a template without tags that change often, or leave the
-template empty. Files are not converted to other formats.
+If there is not enough space, the export does not start. Files are not converted to other formats.
+
+### A drive for DJ software
+
+Traktor, rekordbox and Serato remember where a file is, and write cue points into it. For them there is
+*For DJ software: copies keep their place*, which is on in the preset *DJ software*:
+
+- A copy stays where it was put the first time, under the same name, even if you sort the library anew,
+  rename files or change the tags its name was made of. Only new files follow the template.
+- As long as nobody has written into a copy, it is replaced when the file in the library changes.
+- If another program has written into it, only tags and covers that have changed in the library since
+  are put into the copy. Cue points, beat grids and everything else in it stay. BPM, key and comment
+  stay, too, unless they are empty there.
+- If the file in the library is another recording now, for example a longer version, such a copy is left
+  alone, and the export tells you. Delete the copy if you want the new one.
+- What is gone from the library or no longer chosen stays on the drive; the preview lists it.
+
+Close the DJ software before copying. With an export from before version 0.4.8, switch it on under
+*Edit*: the copies that are there keep their places.
+
+### On the command line
+
+```sh
+docker exec groovelint /groovelint export                         # list the exports
+docker exec groovelint /groovelint export "DJ software" --dry-run  # what there is to do
+docker exec groovelint /groovelint export "DJ software"
+```
+
+It reads new and changed files first. With `--to DIR`, the target is another one. The exit code is 0 if
+all went well, otherwise 2.
+
+If the drive is connected to a Mac and the music is on a network drive, groovelint can run on the Mac, with
+a database of its own:
+
+```sh
+groovelint scan /Volumes/Music
+groovelint export --preset dj --to /Volumes/DRIVE --dry-run
+groovelint export --preset dj --to /Volumes/DRIVE
+```
+
+Always use the same groovelint for a drive.
 
 ## Action groups
 

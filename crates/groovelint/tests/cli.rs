@@ -214,3 +214,46 @@ fn configuration_file() {
     assert_eq!(o.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&o.stderr).contains("cover-smal"));
 }
+
+/// Copies for DJ software from the command line, without anything set up before.
+#[test]
+fn export_for_dj_software() {
+    let env = Env::new();
+    env.library(30, 0);
+    let music = env.music();
+    env.json(&["scan", "--json", music.to_str().unwrap()]);
+    let drive = env.dir.path().join("drive");
+    fs::create_dir(&drive).unwrap();
+    let before = snapshot(&music);
+    let go = |more: &[&str]| {
+        let args = ["export", "--preset", "dj", "--to", drive.to_str().unwrap()];
+        let o = env.run(&[&args[..], more].concat());
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    };
+    let n = groovelint_core::walk(&music).audio.len();
+    let plan = go(&["--dry-run"]);
+    assert!(plan.contains(&format!("{n} to copy")), "{plan}");
+    assert_eq!(fs::read_dir(&drive).unwrap().count(), 0);
+    let done = go(&[]);
+    assert!(
+        done.contains(&format!("{n} copied, 0 with new tags, 0 up")),
+        "{done}"
+    );
+    // the library is somewhere else now, the copies are not
+    let there = snapshot(&drive);
+    for (i, p) in before.keys().enumerate() {
+        let ending = p.extension().unwrap().to_str().unwrap();
+        fs::rename(music.join(p), music.join(format!("{i}.{ending}"))).unwrap();
+    }
+    let done = go(&[]);
+    assert!(
+        done.contains(&format!("0 copied, 0 with new tags, {n} up")),
+        "{done}"
+    );
+    assert_eq!(snapshot(&drive), there);
+
+    let wrong = env.run(&["export", "Nope"]);
+    assert_eq!(wrong.status.code(), Some(2));
+    assert!(env.run(&["export"]).status.success());
+}

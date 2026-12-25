@@ -3,6 +3,25 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.8] - 2026-12-25
+
+### Added
+- Exports for DJ software: a copy keeps its place and name for good, even if you sort or rename the
+  library, so that Traktor does not lose its files. On in the preset *DJ software*; for exports you
+  have already, switch it on under *Edit*. (#20)
+- If another program has written into a copy, such as cue points, only the tags that have changed in
+  the library are put into it. BPM, key and comment of the copy stay. (#20)
+- The preview shows how much space is needed and free, and which copies are no longer part of the
+  export. (#20)
+- `groovelint export` runs exports on the command line, for example from a cron job or on a Mac, with
+  `--dry-run` for a preview. (#20)
+
+### Changed
+- An export does not start if there is not enough space on the target. (#20)
+- The list of copies on the target is saved less often, which is faster on USB sticks. (#20)
+- The database can recognise moved files. Older versions cannot open it afterwards; a backup from
+  before can be restored. (#20)
+
 ## [0.4.7] - 2026-12-25
 
 ### Added

@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 25.12.2026. v0.4.7: Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.4: DJ-Laufwerk mit festen Pfaden, Standardpfad für neue Dateien, Alben als eine Datei. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 25.12.2026. v0.4.8: DJ-Laufwerk mit festen Pfaden, Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. Als Nächstes der Rest von v0.4: Standardpfad für neue Dateien, Alben als eine Datei. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -155,9 +155,11 @@ Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 ### M4: Sortieren (v0.4)
 **Fertig in v0.4.6:** Playlists (anzeigen, ändern, reparieren, automatisch nach Regeln), Export als Liste und als Kopie mit gespeicherten Profilen. Noch offen dort: Umwandeln beim Export.
 
+**Fertig in v0.4.8:** DJ-Laufwerk: Kopien behalten ihren Platz, auch nach dem Umsortieren; Cue-Punkte und andere fremde Daten in der Kopie bleiben; Platzbedarf in der Vorschau; `groovelint export` für Cronjob und Mac. Offen: Test mit einer echten Traktor-Sammlung.
+
 **Fertig in v0.4.7:** Smart Playlists mit eigener Seite und Live-Vorschau, Regel „Tage in der Bibliothek“, mehrere Werte pro Regel, Zufall, Grenzen nach Minuten, MB und Künstler, Export direkt aus den Regeln. Später dazu: Regeln für BPM und Tonart, sobald v0.7 sie erkennt.
 
-**Fertig in v0.4.0:** Vorlagen, Vorschau, Begleitdateien, Anpassen von M3U, PLS und Cue, Undo, Presets, Regel `path-wrong`. Offen: neue Dateien sofort einsortieren, DJ-Laufwerk, Alben als eine Datei, Musikordner umziehen.
+**Fertig in v0.4.0:** Vorlagen, Vorschau, Begleitdateien, Anpassen von M3U, PLS und Cue, Undo, Presets, Regel `path-wrong`. Offen: neue Dateien sofort einsortieren, Alben als eine Datei, Musikordner umziehen.
 
 **Pfade aus Tokens**, je eine Vorlage pro Fall statt Bedingungen in einer Zeile:
 
@@ -210,7 +212,7 @@ Einschränkung: Jellyfin erwartet genau ein Album pro Ordner ([Doku](https://jel
 - Umwandeln beim Export (z. B. FLAC → MP3) mit der Tdarr-Anbindung aus M6
 
 **DJ-Platte** (Export-Profil: Kopie für Traktor auf einer externen Festplatte)
-- `groovelint sync /Volumes/PLATTE` kopiert ausgewählte Genres, Ordner oder Playlists; läuft auch auf dem Mac, mit der Musik als Netzlaufwerk
+- `groovelint export` kopiert ausgewählte Genres, Ordner oder Playlists; läuft auch auf dem Mac, mit der Musik als Netzlaufwerk
 - groovelint merkt sich, welche Datei wo auf der Platte liegt. Wird die Sammlung umsortiert, **bleibt der Pfad auf der Platte gleich**, sonst verliert Traktor die Verknüpfung
 - Geänderte Tags und Cover werden auf der Platte nachgezogen, ohne die von Traktor geschriebenen Daten zu überschreiben
 - Nie automatisch löschen: Was in der Sammlung fehlt, wird nur aufgelistet

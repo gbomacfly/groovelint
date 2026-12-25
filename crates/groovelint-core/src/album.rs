@@ -203,6 +203,7 @@ mod tests {
         File {
             size: 0,
             added: 0,
+            uid: 0,
             path: path.into(),
             track: Ok(Track {
                 album: album.map(Into::into),

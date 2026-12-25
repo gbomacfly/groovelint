@@ -148,7 +148,9 @@ fn outcome(result: &Result<Outcome, String>) -> Html {
             Ok(o) => {
                 p {
                     @if o.stopped { strong { "Stopped. " } }
-                    (o.copied) " copied (" (bytes(o.bytes)) "), " (o.same) " up to date"
+                    (o.copied) " copied (" (bytes(o.bytes)) "), "
+                    @if o.updated > 0 { (o.updated) " with new tags, " }
+                    (o.same) " up to date"
                     @if o.lists > 0 { ", " (o.lists) " playlists" }
                     @if o.removed > 0 { ", " (o.removed) " removed" }
                     @if o.failed > 0 { ", " span .bad { (o.failed) " failed" } }
@@ -247,9 +249,13 @@ pub fn copy(
                                     @for v in [3, 4] { option value=(v) selected[p.id3v2 == v] { "ID3v2." (v) } }
                                 }
                             }
+                            label .check { input type="checkbox" name="keep" checked[p.keep];
+                                span { "For DJ software: copies keep their place" br;
+                                    span .muted { "Even if you sort your library anew, so that no program loses a track. What it has written into a copy, such as cue points, stays; only tags you have changed since are added." } }
+                            }
                             label .check { input type="checkbox" name="delete" checked[p.delete];
                                 span { "Remove copies that no longer belong there" br;
-                                    span .muted { "Only files that this export has put there. For DJ software, leave it off if it would lose them." } }
+                                    span .muted { "Only files that this export has put there. Leave it off for DJ software." } }
                             }
                         }
                     }
@@ -277,11 +283,18 @@ pub fn preview(app: &App, view: &View, p: &Profile, plan: &Result<Plan, String>)
                 @match plan {
                     Err(e) => { p .notice { (visible(e)) } p { a .button href={ "/export/copy?" (query(&[("name", &p.name)])) } { "Edit" } } }
                     Ok(plan) => {
+                        @let tags = plan.copies.iter().filter(|c| c.is_update()).count();
                         p {
-                            strong { (plan.copies.len()) " files to copy" } " (" (bytes(plan.bytes())) "), " (plan.same) " are up to date"
+                            strong { (plan.copies.len() - tags) " files to copy" } " (" (bytes(plan.bytes())) "), "
+                            @if tags > 0 { (tags) " to get new tags, " }
+                            (plan.same) " are up to date"
                             @if !plan.lists.is_empty() { ", " (plan.lists.len()) " playlists" }
                             @if !plan.remove.is_empty() { ", " (plan.remove.len()) " copies to remove" }
                         }
+                        @if let Some(space) = plan.space {
+                            p .bad[plan.is_too_much()] .muted[!plan.is_too_much()] { "Needs " (bytes(plan.more)) " more, " (bytes(space)) " are free." @if plan.is_too_much() { " That is not enough." } }
+                        }
+                        @if plan.kept > 0 { p .muted { (plan.kept) " copies stay where they are, although new ones would go elsewhere now." } }
                         div .actions {
                             @if !plan.is_empty() {
                                 form method="post" action="/export/start" {
@@ -301,9 +314,16 @@ pub fn preview(app: &App, view: &View, p: &Profile, plan: &Result<Plan, String>)
                             ul .files { @for path in plan.remove.iter().take(SHOWN) { li { (visible(&path.to_string_lossy())) } } }
                             @if plan.remove.len() > SHOWN { p { "… and " (plan.remove.len() - SHOWN) " more" } }
                         }
+                        @if !plan.left.is_empty() {
+                            details {
+                                summary { (plan.left.len()) " copies are no longer part of this export and stay" }
+                                ul .files { @for path in plan.left.iter().take(SHOWN) { li { (visible(&path.to_string_lossy())) } } }
+                                @if plan.left.len() > SHOWN { p { "… and " (plan.left.len() - SHOWN) " more" } }
+                            }
+                        }
                         @if !plan.copies.is_empty() {
                             h2 { "To copy" }
-                            ul .files { @for c in plan.copies.iter().take(SHOWN) { li { (visible(&c.to.to_string_lossy())) @if c.changed { " " span .muted { "changed" } } } } }
+                            ul .files { @for c in plan.copies.iter().take(SHOWN) { li { (visible(&c.to.to_string_lossy())) @if c.is_update() { " " span .muted { "only tags" } } @else if c.changed { " " span .muted { "changed" } } } } }
                             @if plan.copies.len() > SHOWN { p { "… and " (plan.copies.len() - SHOWN) " more" } }
                         }
                     }

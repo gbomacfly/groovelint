@@ -10,6 +10,7 @@ use clap::{Args, Parser, Subcommand};
 use groovelint_core::album::Kind;
 use groovelint_core::config::Config;
 use groovelint_core::db::{Db, Library};
+use groovelint_core::export::{self, Profile, PRESETS};
 use groovelint_core::scan::{scan, Summary};
 use groovelint_core::text::visible;
 use report::{report, Report};
@@ -93,6 +94,20 @@ enum Command {
     Restore {
         /// File, or "target:folder/file" for rclone
         file: String,
+    },
+    /// Copy music to another drive, as set up in the web UI under "Export"
+    Export {
+        /// Name of the export. Without it: list them
+        name: Option<String>,
+        /// Another target folder than the saved one
+        #[arg(long, value_name = "DIR")]
+        to: Option<PathBuf>,
+        /// Everything for DJ software, a stick or a car radio, without a saved export
+        #[arg(long, value_parser = ["dj", "usb", "car"], requires = "to", conflicts_with = "name")]
+        preset: Option<String>,
+        /// Only show what there is to do
+        #[arg(long)]
+        dry_run: bool,
     },
     /// List known music folders
     Libraries,
@@ -213,6 +228,42 @@ fn run(cli: Cli) -> Result<ExitCode> {
             server::backups::report(&state);
             ExitCode::from(if state.failed() { 2 } else { 0 })
         }
+        Command::Export {
+            name,
+            to,
+            preset,
+            dry_run,
+        } => {
+            let mut config = Config::load(&config_file).map_err(anyhow::Error::msg)?;
+            let mut profile = match (&name, &preset) {
+                (Some(name), _) => {
+                    let found = config.export.iter().position(|p| p.name == *name);
+                    let found = found.with_context(|| format!("there is no export {name:?}"))?;
+                    config.export.swap_remove(found)
+                }
+                (None, Some(id)) => {
+                    let title = PRESETS.iter().find(|(i, ..)| i == id);
+                    let title = title.map_or(id.as_str(), |t| t.1);
+                    Profile {
+                        name: title.to_owned(),
+                        ..Profile::preset(id).unwrap_or_default()
+                    }
+                }
+                (None, None) => {
+                    for p in &config.export {
+                        writeln!(out, "{} -> {}", visible(&p.name), visible(&p.folder))?;
+                    }
+                    out.flush()?;
+                    return Ok(ExitCode::SUCCESS);
+                }
+            };
+            if let Some(to) = to {
+                let to = std::path::absolute(&to)?;
+                profile.folder = to.to_string_lossy().into_owned();
+            }
+            drop(out);
+            return export(&mut db, &db_file, &config, &profile, dry_run);
+        }
         Command::Health { .. } | Command::Restore { .. } => unreachable!("handled above"),
         Command::Libraries => {
             for lib in db.libraries()? {
@@ -232,6 +283,67 @@ fn run(cli: Cli) -> Result<ExitCode> {
     };
     out.flush()?;
     Ok(code)
+}
+
+/// Reads what is new, then copies it.
+fn export(
+    db: &mut Db,
+    db_file: &Path,
+    config: &Config,
+    profile: &Profile,
+    dry_run: bool,
+) -> Result<ExitCode> {
+    let libraries = select(db, &[])?;
+    let mut lists = Vec::new();
+    for lib in &libraries {
+        let s = scan_library(db, lib, false)?;
+        lists.extend(s.summary.playlists.into_iter().map(|p| (lib.id, p)));
+    }
+    let smart = server::export::smart_of(config);
+    let plan = |db: &Db| export::plan(db, &libraries, profile, &lists, &smart);
+    if dry_run {
+        let plan = plan(db).map_err(anyhow::Error::msg)?;
+        let tags = plan.copies.iter().filter(|c| c.is_update()).count();
+        for c in &plan.copies {
+            let what = if c.is_update() { "tags" } else { "copy" };
+            println!("{what}  {}", visible(&c.to.to_string_lossy()));
+        }
+        for p in &plan.remove {
+            println!("remove  {}", visible(&p.to_string_lossy()));
+        }
+        for (p, why) in &plan.notes {
+            println!("note  {}: {}", visible(&p.to_string_lossy()), visible(why));
+        }
+        println!(
+            "{} to copy ({}), {tags} with new tags, {} up to date, {} to remove, {} left there",
+            plan.copies.len() - tags,
+            ui::bytes(plan.bytes()),
+            plan.same,
+            plan.remove.len(),
+            plan.left.len()
+        );
+        if plan.is_too_much() {
+            println!("There is not enough space on the target.");
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+    let tty = io::stderr().is_terminal();
+    let progress = |done: usize, total: usize| {
+        if tty {
+            eprint!("\r{}/{total} files", done + 1);
+        }
+        true
+    };
+    let result = server::export::perform(db_file, profile, &libraries, plan, progress);
+    if tty {
+        eprint!("\r\x1b[K");
+    }
+    let done = result.map_err(anyhow::Error::msg)?;
+    for n in &done.notes {
+        println!("{}", visible(n));
+    }
+    println!("{}", server::export::summary(&done));
+    Ok(ExitCode::from(if done.failed > 0 { 2 } else { 0 }))
 }
 
 fn db_file(file: Option<PathBuf>) -> Result<PathBuf> {

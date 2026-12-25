@@ -3,7 +3,7 @@
 use super::*;
 use groovelint_core::album::group;
 use groovelint_core::db::File;
-use groovelint_core::export::{self as core, Kind, Outcome, Pick, Picked, Profile, Smart};
+use groovelint_core::export::{self as core, Kind, Outcome, Pick, Picked, Plan, Profile, Smart};
 use groovelint_core::playlist::{Entry, Format, Playlist};
 
 /// What the exports are doing.
@@ -50,7 +50,7 @@ fn lines(text: &str) -> Vec<String> {
 }
 
 /// What is needed to find the files of smart playlists.
-fn smart_of(config: &Config) -> Smart<'_> {
+pub fn smart_of(config: &Config) -> Smart<'_> {
     Smart {
         lists: &config.playlists.automatic,
         now: now(),
@@ -392,6 +392,7 @@ fn profile_from(form: &[(String, String)]) -> Profile {
             .into_iter()
             .find(|f| f.ending() == get("playlists")),
         delete: field(form, "delete").is_some(),
+        keep: field(form, "keep").is_some(),
     }
 }
 
@@ -491,40 +492,65 @@ pub(super) async fn stop(State(app): State<Arc<App>>) -> Response {
     Redirect::to("/export#copies").into_response()
 }
 
+/// Copies what is new or has changed. `db_file`: next to it is room for work, and what
+/// keeps two exports from running at the same time.
+pub fn perform(
+    db_file: &Path,
+    profile: &Profile,
+    libraries: &[Library],
+    plan: impl FnOnce(&Db) -> std::result::Result<Plan, String>,
+    progress: impl Fn(usize, usize) -> bool,
+) -> std::result::Result<Outcome, String> {
+    let near = db_file.parent().filter(|p| !p.as_os_str().is_empty());
+    let near = near.unwrap_or(Path::new("."));
+    let failed = |e: &dyn std::fmt::Display| format!("next to the database: {e}");
+    let lock = near.join("export.lock");
+    let lock = std::fs::File::create(lock).map_err(|e| failed(&e))?;
+    if let Err(std::fs::TryLockError::WouldBlock) = lock.try_lock() {
+        return Err("another export is running already".to_owned());
+    }
+    let db = Db::open(db_file).map_err(|e| e.to_string())?;
+    let plan = plan(&db)?;
+    drop(db);
+    if plan.is_too_much() {
+        return Err("there is not enough space on the target".to_owned());
+    }
+    let work = tempfile::Builder::new()
+        .prefix("export-")
+        .tempdir_in(near)
+        .map_err(|e| failed(&e))?;
+    let total = plan.copies.len();
+    let progress = |done| progress(done, total);
+    core::run(profile, libraries, plan, work.path(), progress)
+}
+
+pub fn summary(o: &Outcome) -> String {
+    format!(
+        "{} copied, {} with new tags, {} up to date, {} removed, {} failed",
+        o.copied, o.updated, o.same, o.removed, o.failed
+    )
+}
+
 fn work(app: &App, profile: &Profile) {
-    let go = || -> std::result::Result<Outcome, String> {
-        let db = Db::open(&app.paths.db).map_err(|e| e.to_string())?;
-        let lists = playlists::known(app);
-        let plan = core::plan(
-            &db,
-            &app.libraries,
-            profile,
-            &lists,
-            &smart_of(&app.view().config),
-        )?;
-        drop(db);
-        lock(&app.exports).total = plan.copies.len();
-        let near = app.paths.db.parent().filter(|p| !p.as_os_str().is_empty());
-        let work = tempfile::Builder::new()
-            .prefix("export-")
-            .tempdir_in(near.unwrap_or(Path::new(".")))
-            .map_err(|e| format!("a folder for work next to the database: {e}"))?;
-        let progress = |done| {
+    let go = || {
+        let plan = |db: &Db| {
+            let lists = playlists::known(app);
+            let config = &app.view().config;
+            core::plan(db, &app.libraries, profile, &lists, &smart_of(config))
+        };
+        let progress = |done, total| {
             let mut state = lock(&app.exports);
-            state.done = done;
+            (state.done, state.total) = (done, total);
             !state.stop
         };
-        core::run(profile, &app.libraries, plan, work.path(), progress)
+        perform(&app.paths.db, profile, &app.libraries, plan, progress)
     };
     // a panic must not leave it running forever
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(go));
     let result = result.unwrap_or_else(|_| Err("the export crashed".to_owned()));
     let name = visible(&profile.name);
     match &result {
-        Ok(o) => eprintln!(
-            "groovelint: export {name}: {} copied, {} up to date, {} removed, {} failed",
-            o.copied, o.same, o.removed, o.failed
-        ),
+        Ok(o) => eprintln!("groovelint: export {name}: {}", summary(o)),
         Err(e) => eprintln!("groovelint: export {name} failed: {}", visible(e)),
     }
     let mut state = lock(&app.exports);

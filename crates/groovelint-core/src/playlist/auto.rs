@@ -355,6 +355,7 @@ mod tests {
         let file = |(path, genre, artist, date, s): &(&str, &str, &str, &str, i64)| File {
             size: s * 20_000,
             added: NOW - s * 86_400,
+            uid: 0,
             path: path.into(),
             track: Ok(Track {
                 genre: some(genre),

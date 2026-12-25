@@ -312,9 +312,50 @@ Beim nächsten Mal werden nur neue und geänderte Dateien kopiert. Dafür legt g
 es nie. *Remove copies that no longer belong there* ist zunächst aus. Ist das Laufwerk nicht
 eingebunden, passiert nichts.
 
-Ändert ein neuer Tag den Namen einer Kopie, bekommt sie einen neuen Platz, und DJ-Software müsste sie
-suchen. Für ein Laufwerk mit festen Pfaden nimmst du eine Vorlage ohne Tags, die sich oft ändern, oder
-lässt sie leer. In andere Formate umgewandelt wird nicht.
+Reicht der Platz nicht, startet der Export nicht. In andere Formate umgewandelt wird nicht.
+
+### Ein Laufwerk für DJ-Software
+
+Traktor, rekordbox und Serato merken sich, wo eine Datei liegt, und schreiben Cue-Punkte hinein. Dafür gibt
+es *For DJ software: copies keep their place*, im Preset *DJ software* schon eingeschaltet:
+
+- Eine Kopie bleibt unter demselben Namen da, wo sie zuerst abgelegt wurde, auch wenn du die Sammlung
+  umsortierst, Dateien umbenennst oder die Tags änderst, aus denen ihr Name entstand. Nur neue Dateien
+  folgen der Vorlage.
+- Solange niemand in eine Kopie geschrieben hat, wird sie ersetzt, wenn sich die Datei in der Sammlung
+  ändert.
+- Hat ein anderes Programm hineingeschrieben, kommen nur die Tags und Cover in die Kopie, die sich in der
+  Sammlung seitdem geändert haben. Cue-Punkte, Beatgrid und alles andere darin bleiben. Auch BPM, Tonart
+  und Kommentar bleiben, außer sie sind dort leer.
+- Ist die Datei in der Sammlung inzwischen eine andere Aufnahme, z. B. eine längere Version, bleibt so eine
+  Kopie unverändert, und der Export sagt es dir. Lösch die Kopie, wenn du die neue willst.
+- Was in der Sammlung fehlt oder nicht mehr ausgewählt ist, bleibt auf dem Laufwerk; die Vorschau listet
+  es auf.
+
+Schließ die DJ-Software vor dem Kopieren. Bei einem Export von vor Version 0.4.8 schaltest du es unter
+*Edit* ein: Die vorhandenen Kopien behalten ihre Plätze.
+
+### Auf der Kommandozeile
+
+```sh
+docker exec groovelint /groovelint export                         # Exporte auflisten
+docker exec groovelint /groovelint export "DJ software" --dry-run  # was zu tun ist
+docker exec groovelint /groovelint export "DJ software"
+```
+
+Neue und geänderte Dateien werden vorher eingelesen. Mit `--to ORDNER` geht es an ein anderes Ziel. Der
+Exit-Code ist 0, wenn alles geklappt hat, sonst 2.
+
+Hängt das Laufwerk am Mac und die Musik liegt auf einem Netzlaufwerk, kann groovelint auf dem Mac laufen, mit
+eigener Datenbank:
+
+```sh
+groovelint scan /Volumes/Musik
+groovelint export --preset dj --to /Volumes/PLATTE --dry-run
+groovelint export --preset dj --to /Volumes/PLATTE
+```
+
+Nimm für ein Laufwerk immer dasselbe groovelint.
 
 ## Aktionsgruppen
 
