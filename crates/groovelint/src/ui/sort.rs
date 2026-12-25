@@ -4,7 +4,16 @@ use super::*;
 use groovelint_core::sort::{Sort, Token, PRESETS};
 use std::path::Path;
 
-pub fn page(app: &App, view: &View, sort: &Sort, folder: &str, error: Option<&str>) -> Html {
+/// `waiting`: new files that cannot be sorted yet, and why.
+pub fn page(
+    app: &App,
+    view: &View,
+    sort: &Sort,
+    folder: &str,
+    error: Option<&str>,
+    waiting: &[(i64, PathBuf, String)],
+) -> Html {
+    const SHOWN: usize = 50;
     let examples = sort.examples();
     let current = PRESETS.iter().find(|(name, ..)| {
         let same = |p: Sort| {
@@ -37,6 +46,19 @@ pub fn page(app: &App, view: &View, sort: &Sort, folder: &str, error: Option<&st
                     "and playlists and cue sheets get the new paths. You see a preview before anything changes, and everything can be undone."
                 }
                 @if let Some(e) = error { p .notice role="alert" { strong { "Not saved. " } (visible(e)) } }
+                @if !waiting.is_empty() {
+                    details .notice {
+                        summary { (waiting.len()) " new files cannot be sorted yet" }
+                        p { "They go to their places as soon as their tags allow it." }
+                        ul .files {
+                            @for (lib, path, why) in waiting.iter().take(SHOWN) {
+                                @let path = path.to_string_lossy();
+                                li { (file_link(&view.config, *lib, &path, &path)) ": " (visible(why)) }
+                            }
+                        }
+                        @if waiting.len() > SHOWN { p { "… and " (waiting.len() - SHOWN) " more" } }
+                    }
+                }
                 nav .chips aria-label="Templates to start with" {
                     @for (name, title, about) in PRESETS {
                         a .on[current.is_some_and(|c| c.0 == name)] href={ "/sort?" (query(&[("preset", name), ("folder", folder)])) } title=(about) { (title) }
@@ -75,6 +97,24 @@ pub fn page(app: &App, view: &View, sort: &Sort, folder: &str, error: Option<&st
                                     span .muted { "As the problem " code { "path-wrong" } ", with a button to sort just that album" }
                                 }
                             }
+                        }
+                        fieldset {
+                            legend { "Without asking" }
+                            label .check {
+                                input type="checkbox" name="new_files" checked[sort.new_files];
+                                span {
+                                    "Sort new files" br;
+                                    span .muted { "After each scan, as soon as they are complete. What is there already stays where it is. Files without the needed tags wait." }
+                                }
+                            }
+                            label .check {
+                                input type="checkbox" name="after_changes" checked[sort.after_changes];
+                                span {
+                                    "Move files when their tags change" br;
+                                    span .muted { "Also the rest of the album, for example to the folder of its new genre. Without it, there is a button after each change." }
+                                }
+                            }
+                            p .muted { "Both appear under Changes and can be undone. Exceptions for " code { "path-wrong" } " count here, too. Leave them off for folders that Lidarr or another program manages: it would not find its files any more." }
                         }
                         p .muted {
                             "An album moves as a whole or not at all. Files without the tags a template needs stay where they are, and the preview says why. "

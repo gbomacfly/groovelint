@@ -5,7 +5,7 @@ use groovelint_core::db::{Db, Library};
 use groovelint_core::edit::{self, id3v1::Sync, Field};
 use groovelint_core::journal::{Plan, Status, Values};
 use groovelint_core::scan::scan;
-use groovelint_core::sort::{plan, Sort, Sorted, PRESETS};
+use groovelint_core::sort::{plan, Sort, Sorted, Which, PRESETS};
 use groovelint_testlib::generate::{generate, Options};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -59,7 +59,7 @@ impl Music {
 
     fn plan(&self, sort: &Sort) -> Sorted {
         let files = self.db.files(self.library.id).unwrap();
-        plan(&self.root, &files, sort, Path::new("")).unwrap()
+        plan(&self.root, &files, sort, Which::Below(Path::new(""))).unwrap()
     }
 
     fn run(&mut self, plans: &[Plan]) -> i64 {

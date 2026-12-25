@@ -345,7 +345,7 @@ pub struct Ignore {
 }
 
 impl Ignore {
-    fn matches(&self, rule: &str, album: &Album<'_>) -> bool {
+    pub fn matches(&self, rule: &str, album: &Album<'_>) -> bool {
         self.rule.as_deref().is_none_or(|r| r == rule)
             && self
                 .folder

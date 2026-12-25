@@ -29,6 +29,10 @@ pub struct Sort {
     pub album_from_percent: u8,
     /// Report files that are elsewhere (rule `path-wrong`).
     pub check: bool,
+    /// Move new files to their places as soon as they are complete.
+    pub new_files: bool,
+    /// Move files at once if they belong elsewhere after a change of their tags.
+    pub after_changes: bool,
 }
 
 impl Default for Sort {
@@ -62,6 +66,8 @@ impl Sort {
             single: single.to_owned(),
             album_from_percent: 50,
             check: false,
+            new_files: false,
+            after_changes: false,
         };
         Some(match name {
             "genre" => new(
@@ -376,6 +382,80 @@ impl Places<'_> {
         }
     }
 
+    /// A single new track of an album that is in its place already belongs there, even
+    /// if it has come in another folder.
+    fn join_albums(
+        &mut self,
+        files: &[File],
+        sort: &Sort,
+        new: &HashSet<PathBuf>,
+    ) -> Result<(), String> {
+        let names = |t: &Track| -> Vec<(String, String)> {
+            let Some(title) = t.album.as_deref().map(key).filter(|k| !k.is_empty()) else {
+                return Vec::new();
+            };
+            let artists = [&t.album_artist, &t.artist].into_iter().flatten();
+            artists.map(|a| (title.clone(), key(a))).collect()
+        };
+        let mut late: Vec<(usize, &Track)> = Vec::new();
+        let mut folders: HashMap<(String, String), BTreeSet<&Path>> = HashMap::new();
+        for (i, (f, _)) in self.files.iter().enumerate() {
+            let Ok(t) = &f.track else { continue };
+            if new.contains(&f.path) {
+                if self.albums[i].is_none() {
+                    late.push((i, t));
+                }
+            } else if self.albums[i].is_some() {
+                let folder = f.path.parent().unwrap_or(Path::new(""));
+                for name in names(t) {
+                    folders.entry(name).or_default().insert(folder);
+                }
+            }
+        }
+        // as if they were there already
+        let mut joined: HashMap<PathBuf, usize> = HashMap::new();
+        let mut all: Vec<File> = Vec::new();
+        for (i, t) in late {
+            let found = names(t).into_iter().find_map(|n| folders.get(&n));
+            // on several discs, the tag says to which one it belongs
+            let Some(folder) = found.and_then(BTreeSet::first) else {
+                continue;
+            };
+            let path = &self.files[i].0.path;
+            let ending = path.extension().unwrap_or_default().to_string_lossy();
+            let there = folder.join(format!("\u{1}{i}.{ending}"));
+            if all.is_empty() {
+                all = files.to_vec();
+            }
+            if let Some(f) = all.iter_mut().find(|f| f.path == *path) {
+                f.path.clone_from(&there);
+                joined.insert(there, i);
+            }
+        }
+        if joined.is_empty() {
+            return Ok(());
+        }
+        let then = places(&all, sort)?;
+        let mut disturbed: HashSet<usize> = HashSet::new();
+        for i in 0..then.files.len() {
+            if let (Some(a), true) = (then.albums[i], then.moves(i)) {
+                if !joined.contains_key(&then.files[i].0.path) {
+                    disturbed.insert(a);
+                }
+            }
+        }
+        for ((f, place), album) in then.files.into_iter().zip(then.albums) {
+            let i = joined.get(&f.path).copied();
+            if let (Some(i), Some(a)) = (i, album) {
+                self.files[i].1 = match disturbed.contains(&a) {
+                    false => place,
+                    true => Err("the rest of its album is not in the right place".to_owned()),
+                };
+            }
+        }
+        Ok(())
+    }
+
     fn stay(&mut self, i: usize, why: String) {
         self.files[i].1 = Err(why);
     }
@@ -420,7 +500,7 @@ impl Places<'_> {
             if let (Err(why), Some(a)) = (place, album) {
                 let name = file.path.file_name().unwrap_or_default().to_string_lossy();
                 stuck.entry(*a).or_insert_with(|| match why.as_str() {
-                    "" => "a part of this album is not in the chosen folder".to_owned(),
+                    "" => "another part of this album is somewhere else".to_owned(),
                     why => format!("the album stays together, and {name} cannot move: {why}"),
                 });
             }
@@ -551,16 +631,53 @@ pub struct Sorted {
     pub left_out: Vec<(PathBuf, String)>,
 }
 
-/// Plans to bring the files below `folder` to their places, with everything that
-/// belongs to them. `files` are all files of the library.
-pub fn plan(library: &Path, files: &[File], sort: &Sort, folder: &Path) -> Result<Sorted, String> {
+/// Which files are to be sorted.
+#[derive(Debug, Clone, Copy)]
+pub enum Which<'a> {
+    Below(&'a Path),
+    /// Only these.
+    New(&'a HashSet<PathBuf>),
+    /// These, and the rest of their albums.
+    Changed(&'a HashSet<PathBuf>),
+}
+
+/// Plans to bring files to their places, with everything that belongs to them. `files`
+/// are all files of the library.
+pub fn plan(
+    library: &Path,
+    files: &[File],
+    sort: &Sort,
+    which: Which<'_>,
+) -> Result<Sorted, String> {
     let mut p = places(files, sort)?;
+    if let Which::New(some) = which {
+        p.join_albums(files, sort, some)?;
+    }
+    let albums: HashSet<usize> = match which {
+        Which::Changed(some) => {
+            let all = p.files.iter().zip(&p.albums);
+            let some = all.filter(|((f, _), _)| some.contains(&f.path));
+            some.filter_map(|(_, album)| *album).collect()
+        }
+        _ => HashSet::new(),
+    };
     // the rest keeps its place, silently
     let mut outside = HashSet::new();
     for i in 0..p.files.len() {
-        if !p.files[i].0.path.starts_with(folder) {
+        let path = &p.files[i].0.path;
+        let chosen = match which {
+            Which::Below(folder) => path.starts_with(folder),
+            Which::New(some) => some.contains(path),
+            Which::Changed(some) => {
+                some.contains(path) || p.albums[i].is_some_and(|a| albums.contains(&a))
+            }
+        };
+        if !chosen {
             outside.insert(i);
-            p.stay(i, String::new());
+            // what is in its place already does not keep the rest of the album away
+            if p.moves(i) {
+                p.stay(i, String::new());
+            }
         }
     }
     p.one_copy();

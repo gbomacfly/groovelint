@@ -1,8 +1,11 @@
 //! Moving files to the places that their tags and the path templates name.
 
 use super::*;
-use groovelint_core::is_audio;
-use groovelint_core::sort::{self as core, Sort};
+use groovelint_core::db::File;
+use groovelint_core::journal::{Run, Status};
+use groovelint_core::sort::{self as core, Sort, Which};
+use groovelint_core::{is_audio, Stamp};
+use std::collections::HashSet;
 
 #[derive(Deserialize, Default)]
 #[serde(default)]
@@ -19,7 +22,10 @@ pub(super) async fn page(State(app): State<Arc<App>>, Query(q): Query<SortQuery>
             (sort.album, sort.multidisc) = (preset.album, preset.multidisc);
             (sort.compilation, sort.single) = (preset.compilation, preset.single);
         }
-        Ok(ui::sort::page(&app, &view, &sort, &q.folder, None))
+        let waiting = waiting(&app, &view.config)?;
+        Ok(ui::sort::page(
+            &app, &view, &sort, &q.folder, None, &waiting,
+        ))
     });
     Ok(html(page.await?))
 }
@@ -35,6 +41,8 @@ fn typed(form: &[(String, String)]) -> (Sort, Option<String>) {
         single: get("single"),
         album_from_percent: percent.unwrap_or(50),
         check: field(form, "check").is_some(),
+        new_files: field(form, "new_files").is_some(),
+        after_changes: field(form, "after_changes").is_some(),
     };
     let checked = match percent {
         None => Err("Please enter a whole number of percent up to 100.".to_owned()),
@@ -55,14 +63,23 @@ pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let (sort, error) = typed(&form);
         if error.is_some() {
             let view = app.fresh_view()?;
-            let page = ui::sort::page(&app, &view, &sort, &folder, error.as_deref());
+            let page = ui::sort::page(&app, &view, &sort, &folder, error.as_deref(), &[]);
             return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
         }
+        let new_files = sort.new_files;
         app.change_config(|c| c.sort = sort)?;
+        if !new_files {
+            lock(&app.db).clean_arrivals(true)?;
+        }
         if !preview {
             return Ok(Redirect::to("/sort").into_response());
         }
-        plan(&app, &folder, None)
+        plan(
+            &app,
+            &title(&folder),
+            None,
+            Which::Below(Path::new(&folder)),
+        )
     })
     .await
 }
@@ -77,12 +94,206 @@ pub(super) async fn album(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         // as it is: names can begin or end with a space
         let folder = field(&form, "folder").unwrap_or_default();
         let library = field(&form, "lib").and_then(|l| l.parse::<i64>().ok());
-        plan(&app, folder, library)
+        plan(
+            &app,
+            &title(folder),
+            library,
+            Which::Below(Path::new(folder)),
+        )
     })
     .await
 }
 
-fn plan(app: &App, folder: &str, only: Option<i64>) -> Result<Response> {
+fn title(folder: &str) -> String {
+    match folder {
+        "" => "Sort files".to_owned(),
+        f => format!("Sort files in {f}"),
+    }
+}
+
+/// The button below a change of tags.
+pub(super) async fn after_run(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+    if let Some(r) = still_changing(&app) {
+        return Ok(r);
+    }
+    let form = fields(&body);
+    let run = field(&form, "run").and_then(|r| r.parse::<i64>().ok());
+    blocking(move || {
+        let changed = with_new_tags(&app, run.unwrap_or(0))?;
+        // files of different music folders can have the same path: a preview follows
+        let all = changed.into_values().flatten().collect();
+        plan(&app, "Sort files with new tags", None, Which::Changed(&all))
+    })
+    .await
+}
+
+/// Files whose tags a run has changed, by music folder.
+fn with_new_tags(app: &App, run: i64) -> Result<BTreeMap<i64, HashSet<PathBuf>>> {
+    let mut out: BTreeMap<i64, HashSet<PathBuf>> = BTreeMap::new();
+    for c in lock(&app.db).changes_with(run, &[Status::Done])? {
+        let lib = app.libraries.iter().find(|l| l.path == c.plan.library);
+        if let (Some(lib), Some(_)) = (lib, c.plan.after.tags()) {
+            out.entry(lib.id).or_default().insert(c.plan.path);
+        }
+    }
+    Ok(out)
+}
+
+/// Files in places that the user wants to keep as they are.
+fn exceptions(config: &Config, files: &[File]) -> HashSet<PathBuf> {
+    if config.ignore.is_empty() {
+        return HashSet::new();
+    }
+    let albums = group(files);
+    let kept = albums
+        .iter()
+        .filter(|a| config.ignore.iter().any(|i| i.matches("path-wrong", a)));
+    kept.flat_map(|a| a.files.iter().map(|f| f.path.clone()))
+        .collect()
+}
+
+/// Whether new files of a music folder are to be sorted.
+pub(super) fn wants_new(config: &Config, lib: &Library) -> bool {
+    config.has(Feature::Sort) && config.sort.new_files && config.may_write(&lib.path)
+}
+
+/// How many files belong elsewhere after a run has changed their tags.
+pub(super) fn elsewhere(app: &App, config: &Config, run: &Run) -> Result<usize> {
+    if !config.has(Feature::Sort) || !run.started || run.count(Status::Done) == 0 {
+        return Ok(0);
+    }
+    let mut n = 0;
+    for (id, mut changed) in with_new_tags(app, run.id)? {
+        let files = lock(&app.db).files(id)?;
+        let kept = exceptions(config, &files);
+        changed.retain(|p| !kept.contains(p));
+        let wrong = core::misplaced(&files, &config.sort);
+        n += changed.iter().filter(|p| wrong.contains_key(*p)).count();
+    }
+    Ok(n)
+}
+
+/// Sorts right after a change of tags, if the user wants that.
+pub(super) fn after(app: &App, run: i64) -> Result<()> {
+    let config = Config::load(&app.config_file).map_err(anyhow::Error::msg)?;
+    if !config.has(Feature::Sort) || !config.sort.after_changes {
+        return Ok(());
+    }
+    let mut plans = Vec::new();
+    for (id, mut changed) in with_new_tags(app, run)? {
+        let lib = app.libraries.iter().find(|l| l.id == id);
+        let Some(lib) = lib.filter(|l| config.may_write(&l.path)) else {
+            continue;
+        };
+        let files = lock(&app.db).files(id)?;
+        let kept = exceptions(&config, &files);
+        changed.retain(|p| !kept.contains(p));
+        let sorted = core::plan(&lib.path, &files, &config.sort, Which::Changed(&changed));
+        plans.extend(sorted.map_err(anyhow::Error::msg)?.plans);
+    }
+    start(app, "Sort files with new tags", &plans)
+}
+
+fn start(app: &App, title: &str, plans: &[Plan]) -> Result<()> {
+    if !plans.is_empty() {
+        let run = lock(&app.db).add_run(title, now(), &[], plans)?;
+        app.request(Task::Apply(run));
+    }
+    Ok(())
+}
+
+/// When to look after new files again.
+pub(super) enum Next {
+    Nothing,
+    In(Duration),
+    Scan,
+}
+
+/// Sorts new files that are complete. Those without the needed tags wait until they have
+/// them. After that, a file is not new any more: if somebody moves it, it stays there.
+/// `scanned`: right after a scan, another one would not help.
+pub(super) fn arrivals(app: &App, settle: Duration, scanned: bool) -> Result<Next> {
+    let config = &app.view().config;
+    let mut next = Next::Nothing;
+    lock(&app.db).clean_arrivals(false)?;
+    let mut plans = Vec::new();
+    for lib in app.libraries.iter().filter(|l| wants_new(config, l)) {
+        let new = lock(&app.db).arrivals(lib.id)?;
+        if new.is_empty() {
+            continue;
+        }
+        let known = lock(&app.db).stamps(lib.id)?;
+        // the files of an album come one after the other
+        let mut unfinished: HashSet<&Path> = HashSet::new();
+        let folder = |p: &'_ PathBuf| p.parent().map(Path::to_path_buf).unwrap_or_default();
+        let time = SystemTime::now().duration_since(UNIX_EPOCH)?;
+        for p in &new {
+            let stamp = Stamp::of(&lib.path.join(p)).ok();
+            let changed = stamp.map_or(0, |s| s.ctime_ns.max(0) as u64);
+            // a clock that is wrong must not keep a file waiting forever
+            let age = time
+                .checked_sub(Duration::from_nanos(changed))
+                .unwrap_or(settle);
+            if age < settle {
+                let wait = settle.saturating_sub(age) + Duration::from_millis(100);
+                next = match next {
+                    Next::In(t) => Next::In(t.max(wait)),
+                    Next::Nothing => Next::In(wait),
+                    Next::Scan => Next::Scan,
+                };
+            } else if stamp.as_ref() != known.get(p) {
+                next = match scanned {
+                    true => Next::In(settle * 10),
+                    false => Next::Scan,
+                };
+            } else {
+                continue;
+            }
+            unfinished.insert(p.parent().unwrap_or(Path::new("")));
+        }
+        let ready: Vec<&PathBuf> = new
+            .iter()
+            .filter(|p| !unfinished.contains(folder(p).as_path()))
+            .collect();
+        if ready.is_empty() {
+            continue;
+        }
+        let files = lock(&app.db).files(lib.id)?;
+        let kept = exceptions(config, &files);
+        let some: HashSet<PathBuf> = ready
+            .iter()
+            .filter(|p| !kept.contains(**p))
+            .map(|p| (*p).clone())
+            .collect();
+        let sorted = core::plan(&lib.path, &files, &config.sort, Which::New(&some));
+        let sorted = sorted.map_err(anyhow::Error::msg)?;
+        let waiting: HashSet<&PathBuf> = sorted.left_out.iter().map(|(p, _)| p).collect();
+        let done = ready.into_iter().filter(|p| !waiting.contains(p));
+        let done: Vec<PathBuf> = done.cloned().collect();
+        lock(&app.db).forget_arrivals(lib.id, &done)?;
+        plans.extend(sorted.plans);
+    }
+    start(app, "Sort new files", &plans)?;
+    Ok(next)
+}
+
+/// New files that cannot be sorted yet, and why.
+fn waiting(app: &App, config: &Config) -> Result<Vec<(i64, PathBuf, String)>> {
+    let mut out = Vec::new();
+    for lib in app.libraries.iter().filter(|l| wants_new(config, l)) {
+        let new: HashSet<PathBuf> = lock(&app.db).arrivals(lib.id)?.into_iter().collect();
+        if new.is_empty() {
+            continue;
+        }
+        let files = lock(&app.db).files(lib.id)?;
+        let sorted = core::plan(&lib.path, &files, &config.sort, Which::New(&new));
+        let left = sorted.map_err(anyhow::Error::msg)?.left_out.into_iter();
+        out.extend(left.map(|(p, why)| (lib.id, p, why)));
+    }
+    Ok(out)
+}
+
+fn plan(app: &App, title: &str, only: Option<i64>, which: Which<'_>) -> Result<Response> {
     let config = &app.fresh_view()?.config;
     let mut plans = Vec::new();
     let mut left_out = Vec::new();
@@ -93,7 +304,7 @@ fn plan(app: &App, folder: &str, only: Option<i64>) -> Result<Response> {
         }
         allowed = true;
         let files = lock(&app.db).files(lib.id)?;
-        let sorted = core::plan(&lib.path, &files, &config.sort, Path::new(folder));
+        let sorted = core::plan(&lib.path, &files, &config.sort, which);
         let sorted = sorted.map_err(anyhow::Error::msg)?;
         plans.extend(sorted.plans);
         left_out.push((lib, sorted.left_out));
@@ -110,12 +321,8 @@ fn plan(app: &App, folder: &str, only: Option<i64>) -> Result<Response> {
             .collect();
         return Ok(html(ui::sort::nothing(config, &stay)));
     }
-    let mut title = "Sort files".to_owned();
-    if !folder.is_empty() {
-        title += &format!(" in {folder}");
-    }
     let mut db = lock(&app.db);
-    let run = db.add_run(&title, now(), &[], &plans)?;
+    let run = db.add_run(title, now(), &[], &plans)?;
     for (lib, files) in left_out {
         db.add_left_out(run, &lib.path, &files)?;
     }

@@ -52,6 +52,7 @@ impl Server {
             .arg(dir.path().join("music"))
             .env("GROOVELINT_DB", dir.path().join("g.db"))
             .env("GROOVELINT_TEST_WIKI", wiki)
+            .env("GROOVELINT_SETTLE_SECONDS", "1")
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -2067,6 +2068,140 @@ fn sorting_files() {
     assert!(tree(&s.music()) == before);
     let config = fs::read_to_string(s.dir.path().join("groovelint.toml")).unwrap();
     assert!(config.contains(&format!("folder = {folder:?}")), "{config}");
+}
+
+#[test]
+fn new_files_are_sorted() {
+    let s = small_library(&FILES);
+    let tags = |all: &[(Field, &str)]| -> Fields {
+        let one = all.iter().map(|(f, v)| (*f, vec![(*v).to_owned()]));
+        one.collect()
+    };
+    let add = |path: &str, all: &[(Field, &str)]| {
+        let full = s.music().join(path);
+        fs::create_dir_all(full.parent().unwrap()).unwrap();
+        fs::write(&full, SILENCE).unwrap();
+        edit::write(&full, 1, &tags(all)).unwrap();
+    };
+    let settings = |more: &[(&str, &str)]| {
+        let form = [
+            ("album", "<genre>/<album artist>/<album>/<track> - <title>"),
+            (
+                "multidisc",
+                "<genre>/<album artist>/<album>/<disc>-<track> - <title>",
+            ),
+            ("compilation", "Various/<album>/<track> - <title>"),
+            ("single", "<genre>/<artist> - <title>"),
+            ("percent", "50"),
+            ("action", "save"),
+        ];
+        let a = s.post("/sort", &encode(&[&form[..], more].concat()));
+        assert_eq!(a.status, 303, "{}", a.body);
+    };
+    let there = |path: &str| s.music().join(path).exists();
+    let wait = |path: &str| {
+        let start = std::time::Instant::now();
+        while !there(path) {
+            assert!(
+                start.elapsed().as_secs() < 20,
+                "{:?}",
+                tree(&s.music()).keys()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        s.wait_until_idle();
+    };
+    let full = [
+        (Field::Artist, "Neu"),
+        (Field::Title, "Fünf"),
+        (Field::Genre, "Techno"),
+    ];
+
+    // off at first
+    s.post("/scan", "");
+    add("In/a.mp3", &full);
+    s.post("/scan", "");
+    s.wait_until_idle();
+    settings(&[("new_files", "on")]);
+    add(
+        "In/b.mp3",
+        &[
+            (Field::Artist, "Neu"),
+            (Field::Title, "Sechs"),
+            (Field::Genre, "Techno"),
+        ],
+    );
+    fs::write(s.music().join("In/b.lrc"), "text").unwrap();
+    add(
+        "In/c.mp3",
+        &[(Field::Artist, "Neu"), (Field::Title, "Sieben")],
+    );
+    s.post("/scan", "");
+    wait("Techno/Neu - Sechs.mp3");
+    assert!(there("Techno/Neu - Sechs.lrc"));
+    // what was there before stays, and so does what has no genre
+    assert!(there("In/a.mp3") && there("In/c.mp3") && there("B/vier.mp3"));
+    let page = s.get("/sort").body;
+    assert!(
+        page.contains("1 new files cannot") && page.contains("no genre"),
+        "{page}"
+    );
+    assert!(s.get("/changes").body.contains("Sort new files"));
+
+    // with a genre, it can go
+    edit::write(
+        &s.music().join("In/c.mp3"),
+        1,
+        &tags(&[(Field::Genre, "House")]),
+    )
+    .unwrap();
+    s.post("/scan", "");
+    wait("House/Neu - Sieben.mp3");
+    assert!(!s.get("/sort").body.contains("cannot be sorted yet"));
+
+    // undone, it is not sorted again
+    let run = s.get("/changes").body;
+    let run = run
+        .split("href=\"/changes/")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    s.post(&format!("/changes/{run}"), "action=undo");
+    s.wait_until_idle();
+    assert!(there("In/c.mp3"));
+    s.post("/scan", "");
+    s.wait_until_idle();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    s.wait_until_idle();
+    assert!(there("In/c.mp3"));
+
+    // new tags: first a button, then without asking
+    let merge = |from: &str, to: &str| {
+        let a = s.post("/genres", &encode(&[("genre", from), ("target", to)]));
+        let run = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        let run = run.unwrap_or_else(|| panic!("{}", a.body)).to_owned();
+        s.post(&run, "action=apply");
+        s.wait_until_idle();
+        run
+    };
+    let run = merge("Techno", "Trance");
+    let page = s.get(&run).body;
+    assert!(
+        page.contains("in another folder with the new tags"),
+        "{page}"
+    );
+    assert!(there("Techno/Neu - Sechs.mp3"));
+    let id = run.rsplit('/').next().unwrap();
+    let a = s.post("/sort/after", &encode(&[("run", id)]));
+    assert_eq!(a.status, 303, "{}", a.body);
+    settings(&[("after_changes", "on")]);
+    merge("Trance", "Goa");
+    wait("Goa/Neu - Sechs.mp3");
+    assert!(there("Goa/Neu - Fünf.mp3") && there("Goa/Wer - Vier.mp3"));
+    // nothing else has moved
+    assert!(there("In/c.mp3") && there("A/drei.mp3"));
 }
 
 #[test]

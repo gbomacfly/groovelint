@@ -41,6 +41,8 @@ const SCHEMA_VERSION: i64 = 11;
 const ADDED: &str = "
 ALTER TABLE file ADD COLUMN added INTEGER NOT NULL DEFAULT 0;
 UPDATE file SET added = mtime_ns / 1000000000;";
+/// New files that still have to go to their places, by their uid.
+const ARRIVAL: &str = "CREATE TABLE IF NOT EXISTS arrival (uid INTEGER PRIMARY KEY);";
 const UID: &str = "
 ALTER TABLE file ADD COLUMN uid INTEGER NOT NULL DEFAULT 0;
 UPDATE file SET uid = random();";
@@ -450,6 +452,8 @@ impl Db {
                 )))
             }
         }
+        // unknown tables do not disturb older versions, so this needs no new number
+        tx.execute_batch(ARRIVAL)?;
         tx.commit()?;
         Ok(Self { conn })
     }
@@ -496,6 +500,42 @@ impl Db {
             .conn
             .execute("DELETE FROM library WHERE path = ?1", [blob(root)])?;
         Ok(n > 0)
+    }
+
+    pub fn add_arrivals(&self, library: i64, files: &[PathBuf]) -> Result<()> {
+        let sql = "INSERT OR IGNORE INTO arrival
+                   SELECT uid FROM file WHERE library_id = ?1 AND path = ?2";
+        let mut q = self.conn.prepare(sql)?;
+        for f in files {
+            q.execute(params![library, blob(f)])?;
+        }
+        Ok(())
+    }
+
+    /// New files that are not in their places yet.
+    pub fn arrivals(&self, library: i64) -> Result<Vec<PathBuf>> {
+        let sql = "SELECT path FROM file WHERE library_id = ?1
+                   AND uid IN (SELECT uid FROM arrival) ORDER BY path";
+        let mut q = self.conn.prepare(sql)?;
+        let rows = q.query_map([library], |r| path(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn forget_arrivals(&self, library: i64, files: &[PathBuf]) -> Result<()> {
+        let sql = "DELETE FROM arrival WHERE uid IN
+                   (SELECT uid FROM file WHERE library_id = ?1 AND path = ?2)";
+        let mut q = self.conn.prepare(sql)?;
+        for f in files {
+            q.execute(params![library, blob(f)])?;
+        }
+        Ok(())
+    }
+
+    /// Forgets all, or those whose files are gone.
+    pub fn clean_arrivals(&self, all: bool) -> Result<()> {
+        let sql = "DELETE FROM arrival WHERE ?1 OR uid NOT IN (SELECT uid FROM file)";
+        self.conn.execute(sql, [all])?;
+        Ok(())
     }
 
     /// Since when files are known, and their uid.

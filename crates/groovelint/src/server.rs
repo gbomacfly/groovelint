@@ -55,6 +55,8 @@ pub struct Options {
     pub libraries: Vec<Library>,
     pub listen: SocketAddr,
     pub scan_hours: u32,
+    /// How long a new file must be unchanged before it is sorted.
+    pub settle: Duration,
 }
 
 /// Everything the pages show. Replaced as a whole, never changed.
@@ -267,9 +269,10 @@ pub fn serve(o: Options) -> Result<()> {
     let scan_db = Db::open(&o.db_file)?;
     let scanner = app.clone();
     let pause = Duration::from_secs(u64::from(o.scan_hours) * 3600);
+    let settle = o.settle;
     std::thread::Builder::new()
         .name("scan".into())
-        .spawn(move || work(&scanner, scan_db, &queue, pause))?;
+        .spawn(move || work(&scanner, scan_db, &queue, pause, settle))?;
 
     let backup_db = Db::open(&o.db_file)?;
     let keeper = app.clone();
@@ -385,7 +388,7 @@ async fn stop_signal() {
     }
 }
 
-fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration) {
+fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, settle: Duration) {
     let mut task = Task::Scan;
     let mut last_scan = Instant::now();
     loop {
@@ -417,6 +420,10 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration) {
             let followed = playlists::follow(app, &db, run);
             errors.extend(followed.err().map(|e| format!("{e:#}")));
         }
+        if let Task::Apply(run) = task {
+            let sorted = sort::after(app, run);
+            errors.extend(sorted.err().map(|e| format!("{e:#}")));
+        }
         errors.extend(smart::write_all(app, &db));
         if let Err(e) = app.rebuild() {
             errors.push(format!("{e:#}"));
@@ -447,15 +454,32 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration) {
             },
             ..ScanState::default()
         };
-        let next = if pause.is_zero() {
-            queue.recv().map_err(|_| RecvTimeoutError::Disconnected)
-        } else {
-            queue.recv_timeout(pause.saturating_sub(last_scan.elapsed()))
-        };
-        task = match next {
-            Ok(t) => t,
-            Err(RecvTimeoutError::Timeout) => Task::Scan,
-            Err(RecvTimeoutError::Disconnected) => return,
+        let mut fresh = scanned;
+        task = loop {
+            let next = sort::arrivals(app, settle, fresh).unwrap_or_else(|e| {
+                eprintln!("groovelint: new files: {}", visible(&format!("{e:#}")));
+                sort::Next::Nothing
+            });
+            let look = match next {
+                sort::Next::Scan => break Task::Scan,
+                sort::Next::In(time) => Some(time),
+                sort::Next::Nothing => None,
+            };
+            let scan = (!pause.is_zero()).then(|| pause.saturating_sub(last_scan.elapsed()));
+            let next = match look.into_iter().chain(scan).min() {
+                Some(time) => queue.recv_timeout(time),
+                None => queue.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match next {
+                Ok(t) => break t,
+                Err(RecvTimeoutError::Disconnected) => return,
+                Err(RecvTimeoutError::Timeout) => {
+                    if !pause.is_zero() && last_scan.elapsed() >= pause {
+                        break Task::Scan;
+                    }
+                    fresh = false;
+                }
+            }
         };
     }
 }
@@ -473,6 +497,9 @@ fn scan_all(app: &App, db: &mut Db) -> Vec<String> {
                     s.removed
                 );
                 errors.extend(s.errors);
+                if sort::wants_new(&app.view().config, lib) {
+                    errors.extend(db.add_arrivals(lib.id, &s.new).err().map(|e| e.to_string()));
+                }
                 let mut all = lock(&app.playlists);
                 all.retain(|(l, _)| *l != lib.id);
                 all.extend(s.playlists.into_iter().map(|p| (lib.id, p)));
@@ -582,6 +609,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/fix", post(groups::fix))
         .route("/sort", get(sort::page).post(sort::save))
         .route("/sort/album", post(sort::album))
+        .route("/sort/after", post(sort::after_run))
         .route("/playlists", get(playlists::index))
         .route("/playlists/show", get(playlists::show))
         .route("/playlists/download", get(playlists::download))
@@ -1194,8 +1222,15 @@ async fn run(
         };
         let changes = db.changes(id, q.page.saturating_mul(ui::PER_PAGE), ui::PER_PAGE)?;
         let folders = db.new_folders(id)?;
+        // older ones do not say what is where now
+        let newest = db.runs(0, 1)?.first().is_some_and(|r| r.id == id);
         drop(db);
-        Ok(html(ui::run(&app, &view, &run, &changes, &folders, q.page)))
+        let elsewhere = match newest && !app.scan_state().running {
+            true => sort::elsewhere(&app, &view.config, &run)?,
+            false => 0,
+        };
+        let page = ui::run(&app, &view, &run, &changes, &folders, q.page, elsewhere);
+        Ok(html(page))
     })
     .await
 }

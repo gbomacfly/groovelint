@@ -228,14 +228,35 @@ What you can rely on:
   only one is sorted.
 - Covers, lyrics, booklets and cue sheets come along. Empty folders are removed. A folder that still
   holds something else, even a hidden file such as `.DS_Store`, stays.
-- M3U, M3U8 and PLS playlists and cue sheets in the music folder get the new paths. XSPF is not
-  supported yet.
+- Playlists (M3U, M3U8, PLS, XSPF) and cue sheets in the music folder get the new paths.
 - Characters that Windows, network shares or USB sticks do not allow are replaced: `AC/DC` becomes
   `AC-DC`.
 - Undo brings everything back, also tags you had changed before sorting.
 
 With *Report files that are elsewhere*, such files show up under *Problems* as `path-wrong`, with a
 button to sort just that album.
+
+### Without asking
+
+Both are off at first and use the same templates. Save them with *Only save*. What they do appears under
+*Changes* and can be undone.
+
+**Sort new files** moves files that a scan finds for the first time:
+
+- Only new ones. What is there already stays where it is.
+- groovelint waits until a file and the others in its folder have been unchanged for a minute, so that it
+  does not move an album while it is still being copied (`GROOVELINT_SETTLE_SECONDS`).
+- A late track joins its album if that is in the right place already.
+- Files without the needed tags wait. *Sort* lists them with the reason, and they go as soon as their tags
+  allow it.
+- If you undo it or move a file yourself, it stays there.
+
+New files are found by the scan, every 6 hours (`GROOVELINT_SCAN_HOURS`) or with *Scan now*.
+
+**Move files when their tags change** also moves the rest of the album, for example to the folder of its
+new genre. Without it, the page of the change has a button that shows where the files belong now.
+
+Exceptions for `path-wrong` also count here: such folders are left alone.
 
 **Other programs find your music by its path.** Traktor and rekordbox have to look for the moved files
 again. Leave music that Lidarr manages to Lidarr: it would take moved files for missing. Jellyfin wants

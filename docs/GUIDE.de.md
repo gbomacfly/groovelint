@@ -234,13 +234,36 @@ Darauf kannst du dich verlassen:
   eines Albums wird nur eine einsortiert.
 - Cover, Songtexte, Booklets und Cue-Sheets kommen mit. Leere Ordner verschwinden. Ein Ordner, in dem noch
   etwas liegt, und sei es eine versteckte Datei wie `.DS_Store`, bleibt.
-- Playlists (M3U, M3U8, PLS) und Cue-Sheets im Musikordner bekommen die neuen Pfade. XSPF geht noch nicht.
+- Playlists (M3U, M3U8, PLS, XSPF) und Cue-Sheets im Musikordner bekommen die neuen Pfade.
 - Zeichen, die Windows, Netzlaufwerke oder USB-Sticks nicht erlauben, werden ersetzt: Aus `AC/DC` wird
   `AC-DC`.
 - Undo bringt alles zurück, auch Tags, die du vor dem Sortieren geändert hattest.
 
 Mit *Report files that are elsewhere* erscheinen solche Dateien unter *Problems* als `path-wrong`, mit
 einem Knopf, der nur dieses Album einsortiert.
+
+### Ohne Nachfrage
+
+Beides ist zunächst aus und nutzt dieselben Vorlagen. Gespeichert wird mit *Only save*. Was passiert, steht
+unter *Changes* und lässt sich zurücknehmen.
+
+**Sort new files** verschiebt Dateien, die ein Scan zum ersten Mal findet:
+
+- Nur neue. Was schon da ist, bleibt liegen.
+- groovelint wartet, bis eine Datei und die anderen in ihrem Ordner eine Minute lang unverändert sind,
+  damit es kein Album verschiebt, das noch kopiert wird (`GROOVELINT_SETTLE_SECONDS`).
+- Ein nachgelieferter Track kommt zu seinem Album, wenn das schon am richtigen Platz liegt.
+- Dateien ohne die nötigen Tags warten. *Sort* nennt sie mit Grund, und sie ziehen um, sobald ihre Tags es
+  erlauben.
+- Nimmst du es zurück oder verschiebst du eine Datei selbst, bleibt sie dort.
+
+Neue Dateien findet der Scan, alle 6 Stunden (`GROOVELINT_SCAN_HOURS`) oder mit *Scan now*.
+
+**Move files when their tags change** nimmt auch den Rest des Albums mit, z. B. in den Ordner des neuen
+Genres. Ohne diese Einstellung hat die Seite der Änderung einen Knopf, der zeigt, wo die Dateien jetzt
+hingehören.
+
+Ausnahmen für `path-wrong` gelten auch hier: Solche Ordner bleiben, wie sie sind.
 
 **Andere Programme finden deine Musik über den Pfad.** Traktor und rekordbox müssen die verschobenen
 Dateien neu suchen. Musik, die Lidarr verwaltet, überlass Lidarr: Es hielte verschobene Dateien für

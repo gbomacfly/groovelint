@@ -949,6 +949,7 @@ pub fn run(
     changes: &[Change],
     folders: &BTreeMap<PathBuf, usize>,
     current: usize,
+    elsewhere: usize,
 ) -> Html {
     let url = format!("/changes/{}", run.id);
     let here = match current {
@@ -1000,6 +1001,13 @@ pub fn run(
                     div .notice {
                         strong { "groovelint may not change files here yet. " }
                         "Allow it for " (locked.join(", ")) " in the " a href="/settings" { "settings" } "."
+                    }
+                }
+                @if elsewhere > 0 && !pending {
+                    form .notice method="post" action="/sort/after" {
+                        input type="hidden" name="run" value=(run.id);
+                        p { (elsewhere) @if elsewhere == 1 { " file belongs" } @else { " files belong" } " in another folder with the new tags." }
+                        button { "Show where" }
                     }
                 }
                 @if !pending { div .actions {

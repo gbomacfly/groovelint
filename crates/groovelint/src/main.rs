@@ -19,7 +19,7 @@ use std::io::{self, BufWriter, IsTerminal, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 // The allocator of musl makes parallel scans several times slower.
 #[cfg(target_env = "musl")]
@@ -78,6 +78,14 @@ enum Command {
             value_name = "HOURS"
         )]
         scan_hours: u32,
+        /// How long a new file must be unchanged before it is sorted
+        #[arg(
+            long,
+            env = "GROOVELINT_SETTLE_SECONDS",
+            default_value_t = 60,
+            value_name = "SECONDS"
+        )]
+        settle_seconds: u32,
     },
     /// Check whether the web UI answers (for the container health check)
     #[command(hide = true)]
@@ -209,6 +217,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             dirs,
             listen,
             scan_hours,
+            settle_seconds,
         } => {
             let libraries = select(&db, &dirs)?;
             drop(out);
@@ -219,6 +228,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 libraries,
                 listen,
                 scan_hours,
+                settle: Duration::from_secs(settle_seconds.into()),
             })?;
             return Ok(ExitCode::SUCCESS);
         }

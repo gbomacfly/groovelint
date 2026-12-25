@@ -664,7 +664,7 @@ pub fn plan(
                     compilation: t.clone(),
                     single: t.clone(),
                     album_from_percent: 0,
-                    check: false,
+                    ..Sort::default()
                 };
                 sort::wanted(&db.files(library.id).map_err(text)?, &sort)?
             }

@@ -186,6 +186,8 @@ compilation = "<genre>/Various Artists/<album>[ (<year>)]/[<disc>-]<track> - <ar
 single = "<genre>/<artist>/<artist> - <title>"
 album_from_percent = 50           # less of an album than this: single tracks
 check = false                     # true: rule path-wrong
+new_files = false                 # true: sort new files after each scan
+after_changes = false             # true: move files when their tags change
 
 [playlists]
 folder = "Playlists"              # for new ones, in the music folder

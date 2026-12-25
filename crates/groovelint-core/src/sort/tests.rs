@@ -110,7 +110,13 @@ fn one_folder_for_the_whole_album() {
 
 fn left(list: &[&str]) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
-    let out = plan(dir.path(), &files(list), &Sort::default(), Path::new("")).unwrap();
+    let out = plan(
+        dir.path(),
+        &files(list),
+        &Sort::default(),
+        Which::Below(Path::new("")),
+    )
+    .unwrap();
     let text = |(p, why): &(PathBuf, String)| format!("{}: {why}", p.display());
     out.left_out.iter().map(text).collect()
 }
@@ -161,7 +167,13 @@ fn making_room_first() {
         "Techno/A/A - 3.mp3 | A | | | | 4",
     ]);
     let dir = tempfile::tempdir().unwrap();
-    let out = plan(dir.path(), &list, &Sort::default(), Path::new("")).unwrap();
+    let out = plan(
+        dir.path(),
+        &list,
+        &Sort::default(),
+        Which::Below(Path::new("")),
+    )
+    .unwrap();
     let order: Vec<_> = out.plans.iter().map(|p| p.path.to_str().unwrap()).collect();
     assert_eq!(
         order,
@@ -198,7 +210,13 @@ fn companions_come_along() {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "x").unwrap();
     }
-    let out = plan(dir.path(), &files(&list), &Sort::default(), Path::new("In")).unwrap();
+    let out = plan(
+        dir.path(),
+        &files(&list),
+        &Sort::default(),
+        Which::Below(Path::new("In")),
+    )
+    .unwrap();
     let mut moves: Vec<String> = out
         .plans
         .iter()
@@ -221,4 +239,40 @@ fn companions_come_along() {
             "In/mix/x.lrc -> Techno/B/B - X.lrc".to_owned(),
         ]
     );
+}
+
+#[test]
+fn only_some_files() {
+    let set = |all: &[&str]| -> HashSet<PathBuf> { all.iter().map(PathBuf::from).collect() };
+    let dir = tempfile::tempdir().unwrap();
+    let sort = Sort::default();
+    let whole = [
+        "Techno/X/Y (2021)/01 - T1.mp3 | X | Y | 1/3 | | T1",
+        "Techno/X/Y (2021)/02 - T2.mp3 | X | Y | 2/3 | | T2",
+        "In/3.mp3 | X | Y | 3/3 | | T3",
+    ];
+    let go = |list: &[File], which: Which<'_>| {
+        let out = plan(dir.path(), list, &sort, which).unwrap();
+        let place = |p: &Plan| format!("{} -> {:?}", p.path.display(), p.after);
+        let moved: Vec<String> = out.plans.iter().map(place).collect();
+        (moved, out.left_out.len())
+    };
+    let list = files(&whole);
+    let new = set(&["In/3.mp3"]);
+    let (moved, left) = go(&list, Which::New(&new));
+    assert_eq!((moved.len(), left), (1, 0));
+    assert!(
+        moved[0].contains("Techno/X/Y (2021)/03 - T3.mp3"),
+        "{moved:?}"
+    );
+    // it would be torn apart if the rest is somewhere else
+    let mut wrong = whole;
+    wrong[0] = "Old/1.mp3 | X | Y | 1/3 | | T1";
+    wrong[1] = "Old/2.mp3 | X | Y | 2/3 | | T2";
+    assert_eq!(go(&files(&wrong), Which::New(&new)), (vec![], 1));
+    // new files in the folder of an album move only with it
+    wrong[2] = "Old/3.mp3 | X | Y | 3/3 | | T3";
+    let (new, list) = (set(&["Old/3.mp3"]), files(&wrong));
+    assert_eq!(go(&list, Which::New(&new)), (vec![], 1));
+    assert_eq!(go(&list, Which::Changed(&new)).0.len(), 3);
 }

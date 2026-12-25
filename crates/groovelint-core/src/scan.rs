@@ -23,6 +23,9 @@ pub struct Summary {
     pub errors: Vec<String>,
     #[serde(skip)]
     pub playlists: Vec<PathBuf>,
+    /// Files that were not there before; empty at the first scan.
+    #[serde(skip)]
+    pub new: Vec<PathBuf>,
 }
 
 /// Brings the database up to date with the disk. `progress` gets (done, total).
@@ -100,6 +103,7 @@ pub fn scan(
         let found = found.and_then(|p| origins.get(&p));
         Ok(found.map_or(new, |(added, uid)| (*added, Some(*uid))))
     };
+    let mut new = Vec::new();
     let mut unreadable = 0;
     let mut done = 0;
     for batch in changed.chunks(BATCH) {
@@ -110,7 +114,11 @@ pub fn scan(
         unreadable += tracks.iter().filter(|(_, t)| t.is_err()).count();
         let mut from = HashMap::new();
         for (e, t) in &tracks {
-            from.insert(&e.path, origin(db, e, t.as_ref().ok())?);
+            let old = origin(db, e, t.as_ref().ok())?;
+            if !known.is_empty() && !known.contains_key(&e.path) && old.1.is_none() {
+                new.push(e.path.clone());
+            }
+            from.insert(&e.path, old);
         }
         db.save(library.id, &tracks, |e| from[&e.path])?;
         done += batch.len();
@@ -138,6 +146,7 @@ pub fn scan(
         removed: removed.len(),
         unreadable,
         playlists: found.playlists,
+        new,
         errors: found.errors.into_iter().map(|e| e.message).collect(),
     })
 }

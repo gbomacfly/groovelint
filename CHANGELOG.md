@@ -3,6 +3,21 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.9] - 2026-12-25
+
+### Added
+- *Sort new files*: after each scan, new files go to their places by the templates, together with covers
+  and lyrics, as soon as they are complete. A late track joins its album. Files without the needed tags
+  wait, and *Sort* says why. Off at first. (#16)
+- If files belong elsewhere after a change of their tags, a button on the page of the change shows where.
+  *Move files when their tags change* does it without asking. Off at first. (#16)
+
+### Changed
+- Sorting a single folder also works if the rest of an album is in the right place already. (#16)
+
+### Fixed
+- The guide said that XSPF playlists do not get the new paths; they do since 0.4.6. (#17)
+
 ## [0.4.8] - 2026-12-25
 
 ### Added
