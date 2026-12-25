@@ -732,6 +732,27 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
         found.insert(Field::Date, fields[&Field::Date].clone());
         less_exact = Some(found_date);
     }
+    // some formats keep only the number: "01" is read back as "1"
+    let mut numbers = Vec::new();
+    for f in [
+        Field::TrackNumber,
+        Field::TrackTotal,
+        Field::DiscNumber,
+        Field::DiscTotal,
+    ] {
+        if let (Some([is]), Some([to])) = (
+            found.get(&f).map(Vec::as_slice),
+            fields.get(&f).map(Vec::as_slice),
+        ) {
+            let number = |t: &str| t.parse::<u32>().ok();
+            if is != to && number(is).is_some() && number(is) == number(to) {
+                numbers.push((f, vec![is.clone()]));
+            }
+        }
+    }
+    for (f, _) in &numbers {
+        found.insert(*f, fields[f].clone());
+    }
     if found != *fields {
         return Err("the check failed: the new values are not read back correctly".to_owned());
     }
@@ -753,7 +774,21 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
     for (field, values) in fields {
         field.set(&mut expected, values);
     }
+    for (field, values) in &numbers {
+        field.set(&mut expected, values);
+    }
     expected.several = is.several;
+    // a field of its own for the scan, but not on the list
+    let release = |f: &&Field| {
+        let name = f.name().replace(' ', "").to_lowercase();
+        matches!(f, Field::Other(_))
+            && matches!(&*name, "musicbrainzalbumid" | "musicbrainz_albumid")
+    };
+    if let Some(f) = fields.keys().find(release) {
+        if is.mb_release_id.as_ref() == fields[f].first() {
+            expected.mb_release_id.clone_from(&is.mb_release_id);
+        }
+    }
     if less_exact.is_some() {
         expected.date = less_exact;
     }

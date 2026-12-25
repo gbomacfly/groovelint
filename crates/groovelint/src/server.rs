@@ -10,7 +10,8 @@ pub mod groups;
 pub mod library;
 mod listen;
 mod mapping;
-pub mod online_covers;
+pub mod matching;
+mod online_covers;
 pub mod playlists;
 pub mod setup;
 pub mod smart;
@@ -576,6 +577,9 @@ fn router(app: Arc<App>) -> Router {
         .route("/cover", get(cover))
         .route("/covers", get(covers::overview).post(covers::plan_all))
         .route("/covers/online", post(online_covers::change))
+        .route("/match", get(matching::overview).post(matching::change))
+        .route("/match/album", get(matching::album).post(matching::decide))
+        .route("/match/part", get(matching::part))
         .route("/cover/online", get(online_covers::picture))
         .route(
             "/cover/edit",

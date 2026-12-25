@@ -650,6 +650,10 @@ impl Db {
     pub fn discard_run(&self, run: i64) -> Result<()> {
         self.conn
             .execute("DELETE FROM run WHERE id = ?1 AND started = 0", [run])?;
+        // the number may be given again
+        let sql = "UPDATE match_result SET run = 0
+                   WHERE run = ?1 AND ?1 NOT IN (SELECT id FROM run)";
+        self.conn.execute(sql, [run])?;
         Ok(())
     }
 

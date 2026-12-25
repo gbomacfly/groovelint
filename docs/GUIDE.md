@@ -11,6 +11,7 @@ GitHub.
 - [File browser](#file-browser)
 - [Genres](#genres)
 - [Tags from file names](#tags-from-file-names)
+- [Matching](#matching)
 - [Covers](#covers)
 - [Sorting files](#sorting-files)
 - [Playlists](#playlists)
@@ -196,6 +197,37 @@ A list of allowed genres under *Settings* switches on the rule `genre-unknown`.
 Fields: `<artist>`, `<title>`, `<album>`, `<album artist>`, `<track>`, `<genre>`. There must be
 something between two fields. Files that fit no pattern are listed; a click opens them in the file
 browser.
+
+## Matching
+
+*Compare with MusicBrainz* on the page of an album finds out which release it is, and takes over its tags
+after a preview. groovelint compares the whole album, not single tracks: titles, lengths, order, number of
+tracks, artist and year. Below the hits you see
+
+- the score and the reasons: ✓ fits, ? is doubtful, ✗ does not fit,
+- which file is which track, what is missing here, and which files are not on this release,
+- for each kind of tag: *from MusicBrainz*, *only if empty* or *keep mine*. Your choice is remembered.
+
+A release is one edition of an album. Often several fit equally well, for example the CD and the download.
+If you know yours, choose it at the top.
+
+*Not this album* and *Not this edition* reject a hit for good; *Rejected* at the bottom takes that back. If
+nothing fits, open *Look for something else* and correct artist and title, or paste the address of the
+album or edition from [MusicBrainz](https://musicbrainz.org).
+
+**All albums:** *Matching* in the menu compares them in the background, about 15 per minute, because
+MusicBrainz allows one question per second. You can stop at any time; the results stay. *Hardly any doubt*
+means: 90 % or more, no track missing or left over, no length more than 10 seconds off, and no other album
+that fits nearly as well. For these, *Take over what is sure* makes one preview. If the edition is open, it
+leaves out label, barcode and the ID of the edition, and takes the date of the first edition. Everything
+else is listed under *Please have a look*.
+
+Good to know:
+
+- It needs the switch for information from the internet. Artists and titles are sent, never files.
+- Genres stay as they are. Genres of MusicBrainz are often too rough or missing.
+- Folders with loose tracks and albums in a single file with a cue sheet cannot be compared yet.
+- The IDs have the names that Picard uses. In MP3 files, the ID of the recording is left out.
 
 ## Covers
 

@@ -464,3 +464,16 @@ fieldset textarea { font: .9rem ui-monospace, monospace; }
 .online-search { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem 1rem; margin: 1rem 0; }
 .online-search label { flex: 1 1 14rem; }
 .online-search input { display: block; width: 100%; margin-top: .3rem; }
+.releases { margin-bottom: 1.5rem; }
+.releases a[aria-current] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.verdict .sure { color: var(--accent); font-weight: 600; }
+.reasons { list-style: none; padding: 0; }
+.reasons .sign { display: inline-block; width: 1.4rem; font-weight: 700; color: var(--muted); }
+.reasons .good .sign { color: var(--accent); }
+.match { margin: 0; }
+.match .missing { color: var(--muted); }
+.match del { color: var(--muted); }
+.parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: .8rem 1.2rem; margin-bottom: 1rem; }
+.parts select { display: block; width: 100%; margin: .3rem 0 0; }
+.rejected form { display: inline; }
+.match td.change { min-width: 8rem; }

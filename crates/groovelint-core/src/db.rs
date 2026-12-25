@@ -57,6 +57,26 @@ CREATE TABLE IF NOT EXISTS cue (
     PRIMARY KEY (library_id, path)
 );
 CREATE INDEX IF NOT EXISTS cue_file ON cue (library_id, file);";
+/// What the comparison with MusicBrainz found for an album, and what somebody has said
+/// about it. Files are known by their uid, so that survives renaming.
+const MATCHING: &str = "
+CREATE TABLE IF NOT EXISTS match_result (
+    library_id INTEGER NOT NULL,
+    folder TEXT NOT NULL,
+    album TEXT NOT NULL,
+    release TEXT NOT NULL,
+    about TEXT NOT NULL,
+    score INTEGER NOT NULL,
+    sure INTEGER NOT NULL,
+    editions INTEGER NOT NULL,
+    run INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (library_id, folder, album)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS match_rejected (
+    uid INTEGER NOT NULL,
+    id TEXT NOT NULL,
+    PRIMARY KEY (uid, id)
+) WITHOUT ROWID;";
 const UID: &str = "
 ALTER TABLE file ADD COLUMN uid INTEGER NOT NULL DEFAULT 0;
 UPDATE file SET uid = random();";
@@ -114,6 +134,24 @@ pub struct File {
     pub uid: i64,
     /// The file is a whole album or mix, with its tracks in this cue sheet.
     pub sheet: Option<Box<Sheet>>,
+}
+
+/// See `Db::match_results`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MatchResult {
+    /// The best release; empty: nothing was found.
+    pub release: String,
+    /// Its name for people.
+    pub about: String,
+    pub score: u32,
+    pub sure: bool,
+    /// Several editions fit, so it is open which one it is.
+    pub editions: bool,
+    /// The preview for it, 0: none yet.
+    pub run: i64,
+    pub applied: bool,
+    /// The preview waits for somebody.
+    pub planned: bool,
 }
 
 /// A cover file in an album folder.
@@ -483,6 +521,7 @@ impl Db {
         // unknown tables do not disturb older versions, so this needs no new number
         tx.execute_batch(ARRIVAL)?;
         tx.execute_batch(CUE)?;
+        tx.execute_batch(MATCHING)?;
         tx.commit()?;
         Ok(Self { conn })
     }
@@ -564,6 +603,81 @@ impl Db {
     pub fn clean_arrivals(&self, all: bool) -> Result<()> {
         let sql = "DELETE FROM arrival WHERE ?1 OR uid NOT IN (SELECT uid FROM file)";
         self.conn.execute(sql, [all])?;
+        Ok(())
+    }
+
+    /// Results by library, folder and title of the album.
+    pub fn match_results(&self) -> Result<HashMap<(i64, String, String), MatchResult>> {
+        // a preview that was thrown away is no answer
+        let sql = "SELECT library_id, folder, album, release, about, score, sure, editions, run,
+                     EXISTS (SELECT 1 FROM change WHERE run_id = run AND status = 'done'),
+                     EXISTS (SELECT 1 FROM run WHERE id = match_result.run AND started = 0)
+                   FROM match_result";
+        let mut q = self.conn.prepare(sql)?;
+        let rows = q.query_map([], |r| {
+            let result = MatchResult {
+                release: r.get(3)?,
+                about: r.get(4)?,
+                score: r.get(5)?,
+                sure: r.get(6)?,
+                editions: r.get(7)?,
+                run: r.get(8)?,
+                applied: r.get(9)?,
+                planned: r.get(10)?,
+            };
+            Ok(((r.get(0)?, r.get(1)?, r.get(2)?), result))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn save_match(
+        &self,
+        library: i64,
+        folder: &str,
+        album: &str,
+        m: &MatchResult,
+    ) -> Result<()> {
+        let sql = "INSERT OR REPLACE INTO match_result VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+        let mut q = self.conn.prepare_cached(sql)?;
+        q.execute(params![
+            library, folder, album, m.release, m.about, m.score, m.sure, m.editions, m.run
+        ])?;
+        Ok(())
+    }
+
+    /// Releases and albums that somebody rejected for most of these files.
+    pub fn rejected(&self, uids: &[i64]) -> Result<Vec<String>> {
+        let mut q = self
+            .conn
+            .prepare_cached("SELECT id FROM match_rejected WHERE uid = ?1")?;
+        let mut count: HashMap<String, usize> = HashMap::new();
+        for uid in uids.iter().filter(|u| **u != 0) {
+            for id in q.query_map([uid], |r| r.get::<_, String>(0))? {
+                *count.entry(id?).or_default() += 1;
+            }
+        }
+        let mut out: Vec<String> = count
+            .into_iter()
+            .filter(|(_, n)| n * 2 > uids.len())
+            .map(|(id, _)| id)
+            .collect();
+        out.sort();
+        Ok(out)
+    }
+
+    /// Remembers or, with `not`, forgets that this is the wrong one for these files.
+    pub fn reject(&mut self, uids: &[i64], id: &str, not: bool) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for uid in uids.iter().filter(|u| **u != 0) {
+            tx.execute(
+                match not {
+                    true => "DELETE FROM match_rejected WHERE uid = ?1 AND id = ?2",
+                    false => "INSERT OR IGNORE INTO match_rejected VALUES (?1, ?2)",
+                },
+                params![uid, id],
+            )?;
+        }
+        tx.commit()?;
         Ok(())
     }
 

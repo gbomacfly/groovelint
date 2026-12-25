@@ -2,6 +2,7 @@
 //! or different simply is not shown.
 
 use super::{Album, Artist, Candidate, Group, Track};
+use groovelint_core::matching::{Medium, Release, Song};
 use serde_json::Value;
 
 pub fn text(v: &Value, key: &str) -> String {
@@ -290,4 +291,93 @@ pub fn groups_of_recordings(v: &Value, most: usize) -> Vec<(String, String, Stri
     }
     out.truncate(most);
     out
+}
+
+fn artists(v: &Value) -> Vec<(String, String)> {
+    let one = |c: &Value| (text(c, "name"), text(&c["artist"], "id"));
+    list(v, "artist-credit").map(one).collect()
+}
+
+/// One edition of an album with all its tracks.
+pub fn release(v: &Value) -> Release {
+    let song = |t: &Value| {
+        let recording = &t["recording"];
+        // a track can be named differently than its recording
+        let from = |key| match text(t, key) {
+            own if own.is_empty() => text(recording, key),
+            own => own,
+        };
+        let artist = match credit(t) {
+            own if own.is_empty() => credit(recording),
+            own => own,
+        };
+        let by = match artists(t) {
+            own if own.is_empty() => artists(recording),
+            own => own,
+        };
+        let length = t["length"].as_i64().or(recording["length"].as_i64());
+        Song {
+            id: text(t, "id"),
+            recording: text(recording, "id"),
+            title: from("title"),
+            artist,
+            artists: by,
+            length_ms: length.unwrap_or(0).max(0),
+        }
+    };
+    let video = |t: &&Value| t["recording"]["video"] != true;
+    let medium = |m: &Value| Medium {
+        format: text(m, "format"),
+        tracks: list(m, "tracks").filter(video).map(song).collect(),
+    };
+    let label = list(v, "label-info").next().unwrap_or(&Value::Null);
+    let group = &v["release-group"];
+    let catalog = match text(label, "catalog-number") {
+        c if c == "[none]" => String::new(),
+        c => c,
+    };
+    Release {
+        id: id(&text(v, "id")).unwrap_or_default(),
+        group: id(&text(group, "id")).unwrap_or_default(),
+        title: text(v, "title"),
+        artist: credit(v),
+        artists: artists(v),
+        date: text(v, "date"),
+        first_date: text(group, "first-release-date"),
+        country: text(v, "country"),
+        label: text(&label["label"], "name"),
+        catalog,
+        barcode: text(v, "barcode"),
+        official: v["status"] == "Official",
+        about: text(v, "disambiguation"),
+        media: list(v, "media").map(medium).collect(),
+    }
+}
+
+/// What the search says about an edition, before asking for its tracks.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Hit {
+    pub id: String,
+    pub group: String,
+    pub title: String,
+    pub artist: String,
+    pub tracks: usize,
+    pub date: String,
+    pub official: bool,
+}
+
+pub fn hits(v: &Value) -> Vec<Hit> {
+    let one = |r: &Value| {
+        let tracks = list(r, "media").filter_map(|m| m["track-count"].as_u64());
+        Some(Hit {
+            id: id(&text(r, "id"))?,
+            group: text(&r["release-group"], "id"),
+            title: text(r, "title"),
+            artist: credit(r),
+            tracks: tracks.sum::<u64>() as usize,
+            date: text(r, "date"),
+            official: r["status"] == "Official",
+        })
+    };
+    list(v, "releases").filter_map(one).collect()
 }

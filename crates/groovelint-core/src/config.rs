@@ -4,6 +4,7 @@ use crate::album::{key, Album};
 use crate::check::{REQUIRED, RULES};
 use crate::edit::id3v1::Sync;
 use crate::export::Profile;
+use crate::matching::Take;
 use crate::playlist::auto::Automatic;
 use crate::playlist::{file_name, Format};
 use crate::sort::Sort;
@@ -40,6 +41,7 @@ pub struct Config {
     pub backup: Backup,
     pub sort: Sort,
     pub online: Online,
+    pub matching: Take,
     pub playlists: Playlists,
     pub export: Vec<Profile>,
     pub action_group: Vec<Group>,
@@ -62,6 +64,7 @@ impl Default for Config {
             id3v1: Sync::Off,
             sort: Sort::default(),
             online: Online::default(),
+            matching: Take::default(),
             playlists: Playlists::default(),
             export: Vec::new(),
             action_group: Vec::new(),
@@ -80,6 +83,7 @@ pub enum Feature {
     Listen,
     Genres,
     FileNames,
+    Matching,
     Covers,
     Sort,
     Playlists,
@@ -90,12 +94,13 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Library,
         Self::Files,
         Self::Listen,
         Self::Genres,
         Self::FileNames,
+        Self::Matching,
         Self::Covers,
         Self::Sort,
         Self::Playlists,
@@ -113,6 +118,7 @@ impl Feature {
             Self::Listen => "listen",
             Self::Genres => "genres",
             Self::FileNames => "file_names",
+            Self::Matching => "matching",
             Self::Covers => "covers",
             Self::Sort => "sort",
             Self::Playlists => "playlists",
@@ -130,6 +136,7 @@ impl Feature {
             Self::Listen => "Listen",
             Self::Genres => "Genres",
             Self::FileNames => "File names",
+            Self::Matching => "Matching",
             Self::Covers => "Covers",
             Self::Sort => "Sort",
             Self::Playlists => "Playlists",
@@ -147,6 +154,7 @@ impl Feature {
             Self::Listen => "Play files in the browser",
             Self::Genres => "Merge genres and keep them that way",
             Self::FileNames => "Fill in tags from the names of files and folders",
+            Self::Matching => "Compare albums with MusicBrainz and take over its tags",
             Self::Covers => "Choose, embed and save covers",
             Self::Sort => "Move files to folders built from their tags",
             Self::Playlists => "Create and repair playlists, also by rules",

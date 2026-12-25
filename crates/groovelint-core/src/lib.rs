@@ -13,6 +13,7 @@ pub mod filename;
 pub mod fixes;
 pub mod genre;
 pub mod journal;
+pub mod matching;
 pub mod overview;
 pub mod playlist;
 pub mod scan;

@@ -3023,6 +3023,256 @@ fn imagesize(data: &[u8]) -> u32 {
     image::load_from_memory(data).unwrap().width()
 }
 
+/// An ID with this number.
+fn uuid(kind: u32, n: usize) -> String {
+    format!("{kind:08x}-0000-0000-0000-{n:012x}")
+}
+
+#[test]
+fn matching_with_musicbrainz() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    let opts = Options {
+        tracks: 4000,
+        seed: 1,
+        defect_percent: 0,
+    };
+    generate(&music, &opts).unwrap();
+    // one album of each format; nothing else
+    let mut formats: BTreeMap<String, PathBuf> = BTreeMap::new();
+    for f in contents(&music).into_keys() {
+        let format = f
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let folder = f.parent().unwrap().to_path_buf();
+        if edit::supported(&f) && groovelint_core::read_track(&music.join(&f)).is_ok() {
+            formats.entry(format).or_insert(folder);
+        }
+    }
+    let small = tempfile::tempdir().unwrap();
+    let mut releases: Vec<serde_json::Value> = Vec::new();
+    for (n, (format, folder)) in formats.iter().enumerate() {
+        let to = small.path().join("music").join(format);
+        fs::create_dir_all(&to).unwrap();
+        let mut tracks = Vec::new();
+        let files = contents(&music.join(folder));
+        for (i, file) in files.keys().filter(|f| edit::supported(f)).enumerate() {
+            let target = to.join(format!("{:02}.{format}", i + 1));
+            fs::copy(music.join(folder).join(file), &target).unwrap();
+            let tags = [
+                (Field::Artist, "Ann".to_owned()),
+                (Field::AlbumArtist, "Ann".to_owned()),
+                (Field::Album, format!("Album {format}")),
+                (Field::Title, format!("song {i}")),
+                (Field::TrackNumber, format!("{:02}", i + 1)),
+            ];
+            let tags = tags.into_iter().map(|(f, v)| (f, vec![v]));
+            edit::write(&target, 1, &tags.collect()).unwrap_or_else(|e| panic!("{file:?}: {e}"));
+            let t = groovelint_core::read_track(&target).unwrap();
+            tracks.push(json!({"id": uuid(3, i), "title": format!("Song {i} <b>"), "length": t.duration_ms + 900,
+                "recording": {"id": uuid(4, i), "title": "x"},
+                "artist-credit": [{"name": "Ann", "joinphrase": " & ", "artist": {"id": ANN}},
+                    {"name": "Bob", "artist": {"id": OTHER_ANN}}]}));
+        }
+        releases.push(
+            json!({"id": uuid(1, n), "title": format!("Album {format}"), "status": "Official",
+            "date": "2003-04-05", "country": "DE", "barcode": "123",
+            "artist-credit": [{"name": "Ann", "artist": {"id": ANN}}],
+            "release-group": {"id": uuid(2, n), "first-release-date": "2001"},
+            "label-info": [{"catalog-number": "G 1", "label": {"name": "Good"}}],
+            "media": [{"format": "CD", "track-count": tracks.len(), "tracks": tracks}]}),
+        );
+    }
+    assert!(releases.len() >= 4);
+    let known = releases.clone();
+    let net = Internet::start(move |path, _| {
+        if !path.contains("/ws/2/release") {
+            return None;
+        }
+        let one = known
+            .iter()
+            .find(|r| path.contains(&format!("/release/{}", r["id"].as_str().unwrap())));
+        let v = match one {
+            Some(r) => r.clone(),
+            None if path.contains("/release/") => return None,
+            None => {
+                let found = |r: &&serde_json::Value| {
+                    path.contains(&r["title"].as_str().unwrap().replace(' ', "+"))
+                };
+                let all: Vec<_> = known.iter().filter(found).collect();
+                json!({"releases": all})
+            }
+        };
+        Some(v.to_string().into_bytes())
+    });
+    let config = small.path().join("groovelint.toml");
+    let s = Server::start_with(small, &net.address);
+    s.allow_changes();
+    let text = fs::read_to_string(&config).unwrap();
+    let test = format!("{text}\n[online]\nmusicbrainz = {:?}\n", net.address);
+    fs::write(&config, test).unwrap();
+    let before = contents(&s.music());
+    let others = || -> Vec<_> {
+        let files = before.keys().map(|f| s.music().join(f));
+        files.map(|f| edit::others(&f).unwrap()).collect()
+    };
+    let (old_tags, old_more) = (tags(&s.music()), others());
+
+    let subject = |format: &str| {
+        vec![
+            ("lib", "1".to_owned()),
+            ("folder", format.to_owned()),
+            ("album", format!("Album {format}")),
+        ]
+    };
+    let form = |format: &str, more: &[(&str, &str)]| {
+        let own = subject(format);
+        let own: Vec<(&str, &str)> = own.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        encode(&[&own[..], more].concat())
+    };
+    let part = |format: &str| s.get(&format!("/match/part?{}", form(format, &[]))).body;
+    // nobody is asked before that
+    assert!(part("mp3").contains("Switch on") && s.get("/match").body.contains("Switch on"));
+    s.post("/match", "action=start");
+    assert_eq!(net.count(), 0);
+    assert_eq!(s.post("/match", "action=on").status, 303);
+    let folder = s.get(&format!(
+        "/folder?{}",
+        encode(&[("lib", "1"), ("folder", "mp3")])
+    ));
+    assert!(folder.body.contains("Compare with MusicBrainz"));
+    let page = s.get(&format!("/match/album?{}", form("mp3", &[])));
+    assert_eq!(page.status, 200);
+
+    let found = part("mp3");
+    assert!(found.contains("Hardly any doubt"), "{found}");
+    assert!(
+        found.contains("Song 0 &lt;b&gt;") && !found.contains("<b>"),
+        "{found}"
+    );
+    // the wrong one does not come back
+    let group = uuid(2, formats.keys().position(|f| f == "mp3").unwrap());
+    let reject = |action| {
+        s.post(
+            "/match/album",
+            &form("mp3", &[("action", action), ("wrong", &group)]),
+        )
+    };
+    assert_eq!(reject("reject").status, 303);
+    let gone = part("mp3");
+    assert!(
+        gone.contains("Nothing found") && gone.contains("Allow again"),
+        "{gone}"
+    );
+    assert_eq!(reject("allow").status, 303);
+    assert!(part("mp3").contains("Hardly any doubt"));
+
+    let latest = std::cell::RefCell::new(before.clone());
+    // one album by hand, in each format, and every byte back
+    for (n, format) in formats.keys().enumerate() {
+        let id = uuid(1, n);
+        let more = [
+            ("action", "plan"),
+            ("release", &*id),
+            ("title", "replace"),
+            ("artist", "replace"),
+            ("numbers", "replace"),
+            ("date", "replace"),
+            ("label", "fill"),
+            ("ids", "replace"),
+        ];
+        let a = s.post("/match/album", &form(format, &more));
+        assert_eq!(a.status, 303, "{format}: {}", a.body);
+        let run = a
+            .head
+            .lines()
+            .find_map(|l| l.strip_prefix("location: "))
+            .unwrap();
+        assert!(
+            contents(&s.music()) == *latest.borrow(),
+            "a preview changes nothing"
+        );
+        s.post(run, "action=apply");
+        s.wait_until_idle();
+        let file = s.music().join(format).join(format!("01.{format}"));
+        let t = groovelint_core::read_track(&file).unwrap();
+        assert_eq!(t.mb_release_id.as_deref(), Some(&*id), "{format}");
+        assert_eq!(t.title.as_deref(), Some("Song 0 <b>"));
+        assert_eq!(t.artist.as_deref(), Some("Ann & Bob"));
+        assert_eq!(t.date.as_deref(), Some("2003-04-05"));
+        // the same number stays as it was written
+        assert_eq!(
+            t.track_number.as_deref().map(|n| n.parse::<u32>().unwrap()),
+            Some(1)
+        );
+        let more = [Field::Label, Field::typed("BARCODE").unwrap()];
+        let more = edit::read(&file, more.into_iter()).unwrap();
+        assert!(
+            more.values().any(|v| v == &["Good"]) && more.values().any(|v| v == &["123"]),
+            "{format} {more:?}"
+        );
+        s.post(run, "action=undo");
+        s.wait_until_idle();
+        let bytes = |all: BTreeMap<PathBuf, Vec<u8>>| -> Vec<_> {
+            let mp3 = all.into_iter().filter(|(p, _)| edit::is_mp3(p));
+            mp3.collect()
+        };
+        assert!(
+            bytes(contents(&s.music())) == bytes(before.clone()),
+            "every byte is back"
+        );
+        latest.replace(contents(&s.music()));
+        assert!(
+            tags(&s.music()) == old_tags && others() == old_more,
+            "{format}"
+        );
+    }
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("\"album\","), "not asked to remember: {text}");
+
+    // all of them at once
+    assert_eq!(s.post("/match", "action=start&again=1").status, 303);
+    let end = Instant::now() + Duration::from_secs(60);
+    while s.get("/match").body.contains("id=\"lookup\"") {
+        assert!(Instant::now() < end);
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let page = s.get("/match").body;
+    assert!(
+        page.contains(&format!("Hardly any doubt: {}", formats.len())),
+        "{page}"
+    );
+    let a = s.post("/match", "action=plan");
+    assert_eq!(a.status, 303, "{}", a.body);
+    let run = a
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("location: "))
+        .unwrap();
+    assert!(s.get("/match").body.contains("preview"));
+    // thrown away: they are open again
+    s.post(run, "action=discard");
+    assert!(s
+        .get("/match")
+        .body
+        .contains(&format!("Hardly any doubt: {}", formats.len())));
+    let a = s.post("/match", "action=plan");
+    let run = a
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("location: "))
+        .unwrap();
+    s.post(run, "action=apply");
+    s.wait_until_idle();
+    assert!(s
+        .get("/match")
+        .body
+        .contains(&format!("Already matched: {}", formats.len())));
+}
+
 const SILENCE: &[u8] = include_bytes!("../../testlib/fixtures/silence.mp3");
 
 /// A few files with these paths, artists, titles and genres.

@@ -11,6 +11,7 @@ deren Tag.
 - [Dateibrowser](#dateibrowser)
 - [Genres](#genres)
 - [Tags aus Dateinamen](#tags-aus-dateinamen)
+- [Matching](#matching)
 - [Cover](#cover)
 - [Dateien sortieren](#dateien-sortieren)
 - [Playlists](#playlists)
@@ -200,6 +201,37 @@ Für alles andere gibt es Muster:
 Felder: `<artist>`, `<title>`, `<album>`, `<album artist>`, `<track>`, `<genre>`. Zwischen zwei Feldern
 muss etwas stehen. Dateien, zu denen kein Muster passt, werden aufgelistet; ein Klick öffnet sie im
 Dateibrowser.
+
+## Matching
+
+*Compare with MusicBrainz* auf der Seite eines Albums findet heraus, welche Veröffentlichung es ist, und
+übernimmt nach einer Vorschau deren Tags. Verglichen wird das ganze Album, nicht der einzelne Track: Titel,
+Längen, Reihenfolge, Anzahl der Tracks, Künstler und Jahr. Unter den Treffern siehst du
+
+- die Bewertung und die Gründe: ✓ passt, ? ist zweifelhaft, ✗ passt nicht,
+- welche Datei welcher Track ist, was dir fehlt und welche Dateien nicht dazugehören,
+- je Art von Tag: *from MusicBrainz*, *only if empty* oder *keep mine*. Deine Wahl wird gemerkt.
+
+Ein Treffer ist eine bestimmte Ausgabe eines Albums. Oft passen mehrere gleich gut, etwa CD und Download.
+Kennst du deine, wähl sie oben aus.
+
+*Not this album* und *Not this edition* lehnen einen Treffer dauerhaft ab; *Rejected* ganz unten nimmt das
+zurück. Passt nichts, öffne *Look for something else* und korrigier Künstler und Titel, oder füg die Adresse
+des Albums oder der Ausgabe von [MusicBrainz](https://musicbrainz.org) ein.
+
+**Alle Alben:** *Matching* im Menü vergleicht sie im Hintergrund, etwa 15 pro Minute, denn MusicBrainz
+erlaubt eine Frage pro Sekunde. Du kannst jederzeit anhalten, die Ergebnisse bleiben. *Hardly any doubt*
+heißt: mindestens 90 %, kein Track fehlt oder ist zu viel, keine Länge weicht mehr als 10 Sekunden ab, und
+kein anderes Album passt fast genauso gut. Für diese macht *Take over what is sure* eine gemeinsame
+Vorschau. Ist die Ausgabe offen, bleiben Label, Barcode und die ID der Ausgabe weg, und das Datum ist das der
+Erstausgabe. Alles andere steht unter *Please have a look*.
+
+Gut zu wissen:
+
+- Dafür muss der Schalter für Infos aus dem Netz an sein. Gesendet werden Künstler und Titel, nie Dateien.
+- Genres bleiben, wie sie sind. Die von MusicBrainz sind oft zu grob oder fehlen.
+- Ordner mit losen Tracks und Alben als eine Datei mit Cue-Sheet lassen sich noch nicht vergleichen.
+- Die IDs heißen wie bei Picard. In MP3-Dateien fehlt die ID der Aufnahme.
 
 ## Cover
 

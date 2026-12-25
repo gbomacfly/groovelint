@@ -4,6 +4,7 @@
 mod client;
 pub mod countries;
 pub mod covers;
+pub mod matching;
 pub mod musicbrainz;
 mod wiki;
 
@@ -150,6 +151,9 @@ pub struct State {
     pub error: Option<String>,
 }
 
+/// Only for choosing; not shown later.
+const TEMPORARY: [&str; 3] = ["covers/", "match/", "release/"];
+
 /// Goes by its age, not by a fixed date.
 const BY_AGE: i64 = -1;
 
@@ -175,6 +179,8 @@ pub struct Service {
     pub refresh: Mutex<Progress>,
     /// Of looking for covers.
     pub covers_job: Mutex<CoversJob>,
+    /// Of comparing all albums.
+    pub match_job: Mutex<Progress>,
     client: Client,
     file: PathBuf,
     cache: Mutex<Option<Connection>>,
@@ -199,6 +205,7 @@ impl Service {
             progress: Mutex::default(),
             refresh: Mutex::default(),
             covers_job: Mutex::default(),
+            match_job: Mutex::default(),
             client: Client::new(),
             file: db_file.with_extension("online.db"),
             cache: Mutex::default(),
@@ -234,7 +241,8 @@ impl Service {
                 }
                 // covers to choose from are of no use any more after some time
                 let old = "DELETE FROM answer WHERE until < ?1
-                           AND (name LIKE 'covers/%' OR name LIKE 'picture/%')";
+                           AND (name LIKE 'covers/%' OR name LIKE 'picture/%'
+                             OR name LIKE 'match/%' OR name LIKE 'release/%')";
                 c.execute(old, [now() as i64])?;
                 Ok(c)
             };
@@ -280,7 +288,7 @@ impl Service {
             Found::Hit(_) if data["Hit"]["trouble"].is_string() => after(1),
             // somebody did not answer: only for looking at the page and choosing
             Found::Hit(_) if data["Hit"]["trouble"].get(0).is_some() => made + 600,
-            Found::Hit(_) if name.starts_with("covers/") => after(30),
+            Found::Hit(_) if TEMPORARY.iter().any(|t| name.starts_with(t)) => after(30),
             Found::Hit(_) => BY_AGE,
             _ => after(7),
         };

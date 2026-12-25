@@ -176,7 +176,7 @@ check_case = false                # true: Regel tag-case
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
-features_off = []                 # "library", "files", "genres", "file_names", "covers", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
+features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
 id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
 
 [online]                          # Infos aus dem Netz
@@ -186,6 +186,11 @@ musicbrainz = "https://musicbrainz.org"   # oder ein eigener Mirror
 refresh_days = 30                 # nach dieser Zeit neu fragen; 0: nur von Hand
 refresh = false                   # true: auch im Hintergrund
 covers = []                       # wer nach Covern gefragt wird: "musicbrainz", "deezer", "itunes"
+
+[matching]                        # was beim Matching von MusicBrainz kommt
+replace = ["title", "artist", "album", "album_artist", "numbers", "date", "ids"]   # ersetzt deine Tags
+fill = ["label"]                  # nur wo noch nichts steht
+first_date = false                # true: Datum der Erstausgabe
 
 [sort]                            # was in [ ] steht, fällt weg, wenn das Feld leer ist
 album = "<genre>/<album artist>/<album>[ (<year>)]/<track> - <title>"

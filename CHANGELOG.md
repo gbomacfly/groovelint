@@ -3,6 +3,25 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-25
+
+### Added
+- *Matching* compares whole albums with MusicBrainz: titles, lengths, order, number of tracks, artist and
+  year. Each hit has a score and the reasons for and against it, and a table shows which file is which
+  track. (#23)
+- *Not this album* and *Not this edition* are remembered, also after renaming the files. (#23)
+- For each kind of tag, choose whether to take it from MusicBrainz, only fill gaps, or keep your own. As
+  always, there is a preview first, and undo. (#23)
+- All albums can be compared in the background. What leaves hardly any doubt becomes one preview; the rest
+  is listed for you to decide. If several editions fit equally well, nothing is written that differs
+  between them. (#23)
+- If nothing is found, correct artist and title for the search, or paste an address of MusicBrainz. (#23)
+
+### Fixed
+- Numbers with leading zeros, such as "01", were refused for formats that keep only the number, such as
+  FLAC and M4A. (#23)
+- Fields named like the release ID of MusicBrainz could not be changed. (#23)
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

@@ -1,0 +1,150 @@
+//! Finds the releases that an album could be. The comparison itself happens in the core.
+
+use super::musicbrainz::{self as mb, Hit};
+use super::*;
+use groovelint_core::matching::{alike, is_various, Release};
+
+/// Editions that are compared, and how many of the same album.
+const MOST: usize = 6;
+const OF_ONE_ALBUM: usize = 3;
+/// Without anybody watching, a second per question adds up.
+const MOST_IN_BACKGROUND: usize = 3;
+
+/// What to look for.
+#[derive(Debug, Clone, Default)]
+pub struct Sought {
+    pub artist: String,
+    pub title: String,
+    pub tracks: usize,
+    pub year: String,
+    /// From the tags, or an address that somebody pasted.
+    pub release: Option<String>,
+}
+
+impl Service {
+    /// An edition with all its tracks.
+    pub fn release(&self, config: &Online, id: &str) -> Result<Option<Release>, String> {
+        let Some(id) = mb::id(id) else {
+            return Ok(None);
+        };
+        let found = self.answer(&format!("release/{id}"), 0, || {
+            let inc = "recordings artist-credits labels release-groups";
+            let v = self.ask(config, &format!("release/{id}"), &[("inc", inc)])?;
+            let release = mb::release(&v);
+            Ok(match release.id.is_empty() || release.tracks() == 0 {
+                true => (Found::Nothing, None),
+                false => (Found::Hit(release), None),
+            })
+        })?;
+        Ok(match found {
+            Found::Hit(r) => Some(r),
+            _ => None,
+        })
+    }
+
+    /// Editions of an album by the address of the album.
+    fn editions(&self, config: &Online, group: &str) -> Result<Vec<Hit>, String> {
+        let pairs = [
+            ("release-group", group),
+            ("inc", "media artist-credits release-groups"),
+            ("limit", "50"),
+        ];
+        Ok(mb::hits(&self.ask(config, "release", &pairs)?))
+    }
+
+    fn hits(&self, config: &Online, s: &Sought) -> Result<Vec<Hit>, String> {
+        let name = format!("match/{}", album_name(&s.artist, &s.title));
+        let found = self.answer(&name, 0, || {
+            let title = s.title.trim();
+            let short = title.split([',', '(', '[']).next().unwrap_or(title).trim();
+            let by = match s.artist.trim() {
+                a if a.is_empty() || is_various(a) => String::new(),
+                a => format!(" AND artist:{}", mb::quoted(a)),
+            };
+            let mut queries = vec![format!("release:{}{by}", mb::quoted(title))];
+            if short != title && !short.is_empty() {
+                queries.push(format!("release:{}{by}", mb::quoted(short)));
+            }
+            // the artist may be written in another way
+            if !by.is_empty() {
+                queries.push(format!("release:{}", mb::quoted(title)));
+            }
+            for query in queries {
+                let v = self.ask(config, "release", &[("query", &query), ("limit", "50")])?;
+                let all = mb::hits(&v);
+                if !all.is_empty() {
+                    return Ok((Found::Hit(all), None));
+                }
+            }
+            Ok((Found::Nothing, None))
+        })?;
+        Ok(match found {
+            Found::Hit(all) => all,
+            _ => Vec::new(),
+        })
+    }
+
+    /// The most promising releases with their tracks, and whether there are more editions
+    /// of the first one that look the same.
+    pub fn releases(
+        &self,
+        config: &Online,
+        s: &Sought,
+        rejected: &[String],
+        background: bool,
+    ) -> Result<Vec<Release>, String> {
+        let wrong = |id: &str| rejected.iter().any(|r| r == id);
+        let mut out: Vec<Release> = Vec::new();
+        let mut hits = Vec::new();
+        if let Some(id) = &s.release {
+            match self
+                .release(config, id)?
+                .filter(|r| !wrong(&r.id) && !wrong(&r.group))
+            {
+                Some(r) => out.push(r),
+                // the address of an album
+                None => {
+                    if let Some(id) = mb::id(id) {
+                        hits = self.editions(config, &id)?;
+                    }
+                }
+            }
+            if background && !out.is_empty() {
+                return Ok(out);
+            }
+        }
+        if hits.is_empty() && !s.title.trim().is_empty() {
+            hits = self.hits(config, s)?;
+        }
+        hits.retain(|h| !wrong(&h.id) && !wrong(&h.group));
+        hits.sort_by_cached_key(|h| {
+            let points = |a: f64| (a * 20.0) as u32;
+            let mut n = points(alike(&h.title, &s.title));
+            if !s.artist.is_empty() && !is_various(&s.artist) {
+                n += points(alike(&h.artist, &s.artist));
+            }
+            let exact = s.tracks > 0 && h.tracks == s.tracks;
+            let year = !s.year.is_empty() && h.date.starts_with(&s.year);
+            let date = if h.date.is_empty() {
+                "9999".to_owned()
+            } else {
+                h.date.clone()
+            };
+            std::cmp::Reverse((
+                n + if exact { 10 } else { 0 },
+                year,
+                h.official,
+                std::cmp::Reverse(date),
+            ))
+        });
+        let most = if background { MOST_IN_BACKGROUND } else { MOST };
+        for h in hits {
+            let same = out.iter().filter(|r| r.group == h.group).count();
+            if out.len() >= most || same >= OF_ONE_ALBUM || out.iter().any(|r| r.id == h.id) {
+                continue;
+            }
+            out.extend(self.release(config, &h.id)?);
+        }
+        Ok(out)
+    }
+}

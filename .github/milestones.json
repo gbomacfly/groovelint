@@ -212,7 +212,8 @@
       },
       {
         "title": "Matching with MusicBrainz",
-        "body": "Compares the whole album, shows reasons, remembers rejected hits."
+        "body": "Compares the whole album, shows reasons, remembers rejected hits.",
+        "done": true
       },
       {
         "title": "Match incomplete albums",

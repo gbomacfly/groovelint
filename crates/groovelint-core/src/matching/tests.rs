@@ -1,0 +1,257 @@
+use super::*;
+use crate::album::group;
+use crate::Track;
+
+fn file(path: &str, title: &str, number: u32, seconds: i64) -> File {
+    let text = |s: &str| (!s.is_empty()).then(|| s.to_owned());
+    File {
+        path: path.into(),
+        track: Ok(Track {
+            title: text(title),
+            artist: text("Ann"),
+            album: text("Aura"),
+            track_number: (number > 0).then(|| number.to_string()),
+            date: text("2001"),
+            duration_ms: seconds * 1000,
+            ..Track::default()
+        }),
+        size: 1,
+        added: 0,
+        uid: 0,
+        sheet: None,
+    }
+}
+
+fn release(id: &str, group: &str, songs: &[(&str, i64)]) -> Release {
+    let song = |(title, s): &(&str, i64)| Song {
+        id: format!("t-{title}"),
+        recording: format!("r-{title}"),
+        title: (*title).to_owned(),
+        artist: "Ann".into(),
+        artists: vec![("Ann".into(), "a1".into())],
+        length_ms: s * 1000,
+    };
+    Release {
+        id: id.into(),
+        group: group.into(),
+        title: "Aura".into(),
+        artist: "Ann".into(),
+        artists: vec![("Ann".into(), "a1".into())],
+        date: "2001-05-04".into(),
+        first_date: "2001".into(),
+        label: "Good".into(),
+        catalog: "G 1".into(),
+        official: true,
+        media: vec![Medium {
+            format: "CD".into(),
+            tracks: songs.iter().map(song).collect(),
+        }],
+        ..Release::default()
+    }
+}
+
+const SONGS: [(&str, i64); 4] = [("Sun", 200), ("Moon", 180), ("Stars", 240), ("Rain", 61)];
+
+fn album_files() -> Vec<File> {
+    (1..)
+        .zip(SONGS)
+        .map(|(n, (t, s))| file(&format!("A/{n}.mp3"), t, n, s + 1))
+        .collect()
+}
+
+#[test]
+fn a_clean_album_is_sure() {
+    let files = album_files();
+    let albums = group(&files);
+    let right = release("r1", "g1", &SONGS);
+    let m = compare(&albums[0], &right);
+    assert!(m.good && m.score >= 98, "{m:?}");
+    assert!(
+        m.reasons.iter().all(|(t, _)| *t == Tone::Good),
+        "{:?}",
+        m.reasons
+    );
+    let pairs: Vec<_> = m.pairs.iter().map(|p| (p.file, p.song)).collect();
+    assert_eq!(pairs, [(0, 0), (1, 1), (2, 2), (3, 3)]);
+
+    // another album of the same name, but other music
+    let other = release("r2", "g2", &[("A", 300), ("B", 90), ("C", 10), ("D", 500)]);
+    let r = rank(&albums[0], &[other.clone(), right.clone()]);
+    assert_eq!(r.order[0].0, 1);
+    assert!(r.sure && !r.editions);
+    assert!(!compare(&albums[0], &other).good);
+    // two editions: the album is sure, the edition is not
+    let r = rank(&albums[0], &[right.clone(), release("r3", "g1", &SONGS)]);
+    assert!(r.sure && r.editions);
+    // two different albums that fit equally well: somebody has to look
+    let r = rank(&albums[0], &[right, release("r3", "g3", &SONGS)]);
+    assert!(!r.sure);
+    assert!(!rank(&albums[0], &[]).sure);
+}
+
+#[test]
+fn wrong_order_and_spelling() {
+    let names = ["RAIN", "stars (feat. Bob)", "Moon [2011 Remaster]", "Sun"];
+    let lengths = [61, 240, 181, 199];
+    let files: Vec<File> = (1..)
+        .zip(names.iter().zip(lengths))
+        .map(|(n, (t, s))| file(&format!("A/{n}.mp3"), t, 0, s))
+        .collect();
+    let albums = group(&files);
+    let m = compare(&albums[0], &release("r1", "g1", &SONGS));
+    let pairs: Vec<_> = m.pairs.iter().map(|p| (p.file, p.song)).collect();
+    assert_eq!(pairs, [(3, 0), (2, 1), (1, 2), (0, 3)]);
+    // somebody should look at that
+    let place = "4 tracks at another place";
+    assert!(m.reasons.iter().any(|(_, r)| r == place), "{m:?}");
+    assert!(!m.good && m.score > 80);
+}
+
+#[test]
+fn other_recordings_and_missing_tracks_are_not_sure() {
+    let mut files = album_files();
+    let right = release("r1", "g1", &SONGS);
+    // the live version is a minute longer
+    files[1].track.as_mut().unwrap().duration_ms += 60_000;
+    let albums = group(&files);
+    let m = compare(&albums[0], &right);
+    assert!(!m.good && m.of_file(1).is_none() && m.of_song(1).is_none());
+    // incomplete, but what is there fits
+    let files = album_files();
+    let albums = group(&files[..3]);
+    let m = compare(&albums[0], &right);
+    assert!(!m.good && m.pairs.len() == 3 && m.score > 85, "{m:?}");
+    let has = |t: &str| m.reasons.iter().any(|(_, r)| r.contains(t));
+    assert!(has("1 track of 4 missing here"), "{:?}", m.reasons);
+    // more files than tracks
+    let albums = group(&files);
+    let m = compare(&albums[0], &release("r1", "g1", &SONGS[..2]));
+    assert!(!m.good && m.pairs.len() == 2);
+}
+
+#[test]
+fn untagged_files_by_name_and_discs() {
+    let mut files: Vec<File> = (1..)
+        .zip(SONGS)
+        .map(|(n, (t, s))| file(&format!("A/{n:02} - Ann - {t}.mp3"), "", 0, s))
+        .collect();
+    let albums = group(&files);
+    let m = compare(&albums[0], &release("r1", "g1", &SONGS));
+    assert_eq!(m.pairs.len(), 4);
+    assert!(m.score > 95, "{m:?}");
+
+    // the same titles on both discs: only the folder tells them apart
+    let mut two = release("r1", "g1", &[("Intro", 60), ("Moon", 180)]);
+    two.media.push(two.media[0].clone());
+    files.clear();
+    for d in [2, 1] {
+        for (n, (t, s)) in (1..).zip([("Intro", 60), ("Moon", 180)]) {
+            files.push(file(&format!("A/CD {d}/{n}.mp3"), t, n, s));
+        }
+    }
+    let albums = group(&files);
+    let m = compare(&albums[0], &two);
+    for p in &m.pairs {
+        let path = albums[0].files[p.file].path.to_string_lossy().into_owned();
+        let disc = if p.song < 2 { "CD 1" } else { "CD 2" };
+        assert!(path.contains(disc), "{path} {p:?}");
+    }
+    assert!(m.good);
+}
+
+#[test]
+fn names() {
+    for (a, b) in [
+        ("Größe", "Groesse"),
+        ("Größe", "GROSSE"),
+        ("Björk", "Bjork"),
+        ("Sun (Original Mix)", "Sun"),
+        ("Aura - EP", "Aura"),
+        ("Sun feat. Bob", "Sun"),
+        ("Кино", "Kino"),
+        ("東京", "東京"),
+    ] {
+        assert!(alike(a, b) > 0.95, "{a} {b} {}", alike(a, b));
+    }
+    for (a, b) in [
+        ("Sun (Bob Remix)", "Sun"),
+        ("Sun (Live)", "Sun"),
+        ("Sun", "Moon"),
+        ("Step", "St"),
+        ("Aura (Epilogue)", "Aura"),
+    ] {
+        assert!(alike(a, b) < 0.9, "{a} {b} {}", alike(a, b));
+    }
+    // nothing breaks at odd characters
+    for t in ["", "(", "[)", "İ feat. x", "ß (", "𝔄(ep", "()"] {
+        alike(t, "x (feat. y)");
+        assert!((alike(t, t) - 1.0).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn assignment_is_the_best_one() {
+    // compared with trying all ways
+    let mut seed = 7u64;
+    let mut random = || {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 40) as f64 / f64::from(1 << 24)
+    };
+    fn best(cost: &[Vec<f64>], used: &mut Vec<bool>, row: usize) -> f64 {
+        if row == cost.len() {
+            return 0.0;
+        }
+        let mut least = f64::INFINITY;
+        for j in 0..used.len() {
+            if !used[j] {
+                used[j] = true;
+                least = least.min(cost[row][j] + best(cost, used, row + 1));
+                used[j] = false;
+            }
+        }
+        least
+    }
+    for n in 0..300 {
+        let (rows, columns) = (1 + n % 4, 4 + n % 3);
+        let cost: Vec<Vec<f64>> = (0..rows)
+            .map(|_| (0..columns).map(|_| random()).collect())
+            .collect();
+        let found = assign(&cost);
+        let different: BTreeSet<_> = found.iter().collect();
+        assert_eq!(different.len(), rows);
+        let sum: f64 = found.iter().enumerate().map(|(i, j)| cost[i][*j]).sum();
+        let least = best(&cost, &mut vec![false; columns], 0);
+        assert!((sum - least).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn what_is_already_said() {
+    let s = |v: &[&str]| v.iter().map(|v| (*v).to_owned()).collect::<Vec<_>>();
+    let none: [(String, String); 0] = [];
+    assert!(says(Field::TrackNumber, &s(&["03"]), &s(&["3"]), &none));
+    assert!(!says(Field::TrackNumber, &s(&["A3"]), &s(&["3"]), &none));
+    assert!(says(Field::Date, &s(&["2001-05-04"]), &s(&["2001"]), &none));
+    assert!(!says(
+        Field::Date,
+        &s(&["2001"]),
+        &s(&["2001-05-04"]),
+        &none
+    ));
+    let names = [
+        ("Ann".to_owned(), String::new()),
+        ("Bob".to_owned(), String::new()),
+    ];
+    assert!(says(
+        Field::Artist,
+        &s(&["Ann", "Bob"]),
+        &s(&["Ann & Bob"]),
+        &names
+    ));
+    assert!(!says(
+        Field::Artist,
+        &s(&["Ann", "Cat"]),
+        &s(&["Ann & Bob"]),
+        &names
+    ));
+}

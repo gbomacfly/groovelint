@@ -8,6 +8,7 @@ pub mod files;
 pub mod groups;
 pub mod library;
 pub mod mapping;
+pub mod matching;
 pub mod playlists;
 pub mod setup;
 pub mod smart;
@@ -136,6 +137,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                     (Feature::Files, "/files", "Files"),
                     (Feature::Genres, "/genres", "Genres"),
                     (Feature::FileNames, "/filenames", "File names"),
+                    (Feature::Matching, "/match", "Matching"),
                     (Feature::Covers, "/covers", "Covers"),
                     (Feature::Sort, "/sort", "Sort"),
                     (Feature::Playlists, "/playlists", "Playlists"),
@@ -383,6 +385,9 @@ pub fn folder(
                                         }
                                     }
                                 }
+                            }
+                            @if c.has(Feature::Matching) && matching::possible(album) {
+                                p { a href=(matching::url(lib.id, folder, album.title.as_deref().unwrap_or_default())) { "Compare with MusicBrainz" } }
                             }
                             @if can_ignore && c.has(Feature::FileNames) && findings.iter().any(|f| f.rule == "tag-missing") {
                                 p { a href={ "/filenames?" (query(&[("folder", folder)])) } { "Fill in tags from the file names" } }
@@ -645,7 +650,7 @@ pub fn settings(app: &App, view: &View) -> Html {
                             input type="checkbox" name="online" checked[c.online.enabled];
                             span {
                                 "Ask MusicBrainz and Wikipedia" br;
-                                span .muted { "On the pages of the library. Names of artists, albums and genres are sent there, but only of the pages you open." }
+                                span .muted { "On the pages of the library, and under Matching. Names of artists, albums and genres are sent there, but only of the pages you open and the albums you compare." }
                             }
                         }
                         label { "Language of the texts, such as en or de"
