@@ -83,14 +83,9 @@ impl Lower {
 /// In pieces of eight, so that the compiler can use the wide instructions.
 fn dot(a: &[f32], b: &[f32]) -> f32 {
     let mut sums = [0f32; 8];
-    let (x, y) = (a.chunks_exact(8), b.chunks_exact(8));
-    let rest: f32 = x
-        .remainder()
-        .iter()
-        .zip(y.remainder())
-        .map(|(a, b)| a * b)
-        .sum();
-    for (a, b) in x.zip(y) {
+    let ((x, rest_x), (y, rest_y)) = (a.as_chunks::<8>(), b.as_chunks::<8>());
+    let rest: f32 = rest_x.iter().zip(rest_y).map(|(a, b)| a * b).sum();
+    for (a, b) in x.iter().zip(y) {
         for i in 0..8 {
             sums[i] += a[i] * b[i];
         }
