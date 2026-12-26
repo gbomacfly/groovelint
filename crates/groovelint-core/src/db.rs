@@ -75,6 +75,29 @@ const INBOX: &str = "CREATE TABLE IF NOT EXISTS inbox (
 
 /// New files that still have to go to their places, by their uid.
 const ARRIVAL: &str = "CREATE TABLE IF NOT EXISTS arrival (uid INTEGER PRIMARY KEY);";
+/// Files that Tdarr converts, and what is needed to check the result and to go back.
+/// The uid belongs to the original.
+const TDARR: &str = "
+CREATE TABLE IF NOT EXISTS conversion (
+    id INTEGER PRIMARY KEY,
+    library_id INTEGER NOT NULL,
+    uid INTEGER NOT NULL,
+    path BLOB NOT NULL,
+    created INTEGER NOT NULL,
+    added INTEGER NOT NULL,
+    before TEXT NOT NULL,
+    picture BLOB,
+    state INTEGER NOT NULL DEFAULT 0,
+    run INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS conversion_picture (sum BLOB PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS damaged (
+    library_id INTEGER NOT NULL,
+    path BLOB NOT NULL,
+    PRIMARY KEY (library_id, path)
+) WITHOUT ROWID;";
+
 /// Cue sheets, and the file that each is about. Also filled again by every scan.
 const CUE: &str = "
 CREATE TABLE IF NOT EXISTS cue (
@@ -197,7 +220,7 @@ pub struct Db {
     pub(crate) conn: Connection,
 }
 
-fn blob(p: &Path) -> &[u8] {
+pub(crate) fn blob(p: &Path) -> &[u8] {
     p.as_os_str().as_bytes()
 }
 
@@ -552,6 +575,7 @@ impl Db {
         // unknown tables do not disturb older versions, so this needs no new number
         tx.execute_batch(ARRIVAL)?;
         tx.execute_batch(INBOX)?;
+        tx.execute_batch(TDARR)?;
         tx.execute_batch(CUE)?;
         tx.execute_batch(MATCHING)?;
         tx.commit()?;

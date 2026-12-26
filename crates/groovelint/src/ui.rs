@@ -18,6 +18,7 @@ pub mod setup;
 pub mod smart;
 pub mod sort;
 pub mod sound;
+pub mod tdarr;
 pub mod tools;
 
 use crate::look::{self, Theme};
@@ -190,7 +191,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
     let place = match place {
         "folder" => "",
         "cover" => "covers",
-        "backup" | "access" | "notify" | "programs" => "settings",
+        "backup" | "access" | "notify" | "programs" | "tdarr" => "settings",
         p => p,
     };
     let here = |url: &str| (url[1..] == *place).then_some("page");
@@ -231,6 +232,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                         @if view.config.has(Feature::Backup) { a href="/backup" aria-current=[(back == "/backup").then_some("page")] { (t!("Backup")) } }
                         a href="/notify" aria-current=[(back == "/notify").then_some("page")] { (t!("Notifications")) }
                         a href="/programs" aria-current=[(back == "/programs").then_some("page")] { (t!("Other programs")) }
+                        a href="/tdarr" aria-current=[(back == "/tdarr").then_some("page")] { "Tdarr" }
                         a href="/access" aria-current=[(back == "/access").then_some("page")] { (t!("Login")) }
                         a href={ (GUIDE) (if look::now().language.is_some_and(|l| l.code == "de") { "de/" } else { "" }) } rel="noreferrer" target="_blank" { (t!("Help")) }
                         (look_form(back))
@@ -613,7 +615,7 @@ fn file_link(c: &Config, library: i64, path: &str, text: &str) -> Html {
 fn settings_links(c: &Config, here: &str) -> Html {
     html! {
         nav .chips aria-label=(t!("Settings")) {
-            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/access", t!("Login")), ("/setup", t!("Setup"))] {
+            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/tdarr", "Tdarr"), ("/access", t!("Login")), ("/setup", t!("Setup"))] {
                 @if url != "/backup" || c.has(Feature::Backup) { a .on[url == here] href=(url) { (text) } }
             }
         }

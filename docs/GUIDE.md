@@ -24,6 +24,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Activity](#activity)
 - [Notifications](#notifications)
 - [Other programs](#other-programs)
+- [Tdarr](#tdarr)
 - [Language and colours](#language-and-colours)
 - [Backup and moving to another server](#backup-and-moving-to-another-server)
 - [What goes to the internet](#what-goes-to-the-internet)
@@ -706,6 +707,58 @@ curl -X POST http://SERVER:3230/hook/KEY
 
 It needs no login. Whoever knows it can start a scan, but see and change nothing.
 
+## Tdarr
+
+[Tdarr](https://home.tdarr.io) runs FFmpeg for many files, on one or several computers. groovelint can use it for two
+things, both optional: looking for damaged files, and converting WAV and others to FLAC. *Settings → Tdarr* connects
+them. Enter the address with the port of the web UI, such as `http://tdarr:8265`, and how the music folder is called
+there, for example `/music → /media/music`.
+
+Each of the two needs a library of its own in Tdarr, because a file can only be in one. The page lists what is
+wrong with a library before groovelint uses it. Leave *Hold files after scanning* off.
+
+| In Tdarr, under Libraries | Looking for damage | Converting |
+|---|---|---|
+| Source folder | your music | your music |
+| Folder watch, scan on start, scheduled scan | as you like | off |
+| File types to scan | `mp3,flac,m4a,ogg,opus` … | only `wav,aiff,aif` … |
+| Process transcodes | **off** | on |
+| Process health checks | on | off |
+| Health check | Thorough (FFmpeg) | – |
+| Transcode options | – | classic plugin stack with only the plugin below |
+
+### Looking for damage
+
+Tdarr plays each file through once without sound. What it cannot read becomes a finding under *Problems*, *Tdarr has
+found damage*. New files are looked at without asking, unless you switch that off. If a damaged file has been
+replaced, it is looked at again.
+
+FFmpeg is strict: some MP3 files with a small flaw at the beginning play without any trouble. Listen before
+you throw one away.
+
+### Converting
+
+1. Save [this plugin](https://github.com/gbomacfly/groovelint/blob/main/docs/tdarr/Tdarr_Plugin_groovelint_flac.js) in the folder
+   `server/Tdarr/Plugins/Local` of Tdarr, restart its server, and enter it in the library under *Transcode options → Classic plugin
+   stack* as *Local*, with the name `Tdarr_Plugin_groovelint_flac`. Switch off all others there.
+2. In groovelint, choose the library and the files: WAV, AIFF, Monkey's Audio (APE), WavPack (WV).
+3. *Show files to convert* lists them for a folder or everything. Nothing happens before you confirm.
+
+Before Tdarr gets a file, groovelint notes its tags and cover and keeps the original under a hidden name next to it. On
+the same drive, that takes no space. When the new file is there:
+
+- The **sound** is compared: for WAV and AIFF with 16 or 24 bits, every single sample has to be the same, for others
+  the length.
+- **Tags and cover** that have been lost are restored; that is in *Changes* as *After converting*.
+- **Playlists and cue sheets** lead to the new file.
+- Only then is the original deleted. **That cannot be undone.**
+
+If something is not right, the original stays, and the page asks you: take it back or keep the new file. If Tdarr
+fails or leaves nothing, the original is back after ten minutes at the latest. It also works after a restart in between.
+
+Left out are files in an [inbox](#inbox), in folders that [Lidarr](#lidarr) manages, and those next to a file of the
+same name. Samples with floating point do not fit into FLAC, so the plugin leaves them alone.
+
 ## Language and colours
 
 The menu under *Settings* has both. Every browser chooses for itself; without a choice, groovelint goes by the
@@ -743,6 +796,7 @@ your IP address.
 | Targets of rclone | backups | the backup file |
 | Targets of notifications | [messages](#notifications) | names of files and folders, problems, the address of groovelint if you have entered it |
 | [Other programs](#other-programs) | their scan | the key for the program, names of changed folders if you have entered folders |
+| [Tdarr](#tdarr) | checking and converting | the key, names of files |
 
 Your music itself is never sent. There are no statistics, and groovelint does not look for updates. Your
 browser loads everything from groovelint alone, pictures from the internet as well.

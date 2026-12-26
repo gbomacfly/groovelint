@@ -53,6 +53,7 @@ impl Server {
             .env("GROOVELINT_DB", dir.path().join("g.db"))
             .env("GROOVELINT_TEST_WIKI", wiki)
             .env("GROOVELINT_SETTLE_SECONDS", "1")
+            .env("GROOVELINT_TEST_TDARR", "200")
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
@@ -4958,4 +4959,350 @@ fn asked_for_a_scan() {
     assert_eq!(hook(&path, "not json"), 204);
     assert_eq!(hook(&format!("{path}0"), "{}"), 404);
     assert_eq!(s.get("/hook/x").status, 405);
+}
+
+const TONE: &[u8] = include_bytes!("../../testlib/fixtures/tone.flac");
+
+/// The same tone as in `TONE`, 2 seconds; `off`: a little different.
+fn wave(off: i16) -> Vec<u8> {
+    let mut w = b"RIFF".to_vec();
+    w.extend(32_036u32.to_le_bytes());
+    w.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    w.extend(8000u32.to_le_bytes());
+    w.extend(16_000u32.to_le_bytes());
+    w.extend(b"\x02\0\x10\0data");
+    w.extend(32_000u32.to_le_bytes());
+    for i in 0..16_000i64 {
+        let v = (i * i / 97) % 4000 - 2000;
+        w.extend((v as i16 + off).to_le_bytes());
+    }
+    w
+}
+
+/// Tdarr as far as groovelint needs it. Its files are in /media, and it converts what it is
+/// given at once; the name says how it goes wrong.
+#[derive(Default)]
+struct FakeTdarr {
+    files: BTreeMap<String, serde_json::Value>,
+    calls: Vec<(String, serde_json::Value)>,
+}
+
+fn fake_tdarr(
+    music: &Path,
+    shelves: serde_json::Value,
+) -> (String, std::sync::Arc<std::sync::Mutex<FakeTdarr>>) {
+    use serde_json::{json, Value};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let state = std::sync::Arc::new(std::sync::Mutex::new(FakeTdarr::default()));
+    let (shared, music) = (state.clone(), music.to_owned());
+    std::thread::spawn(move || {
+        for s in listener.incoming() {
+            let mut s = s.unwrap();
+            let mut head = String::new();
+            let mut reader = BufReader::new(s.try_clone().unwrap());
+            while reader.read_line(&mut head).unwrap_or(0) > 2 {}
+            let Some(path) = head.split(' ').nth(1).map(str::to_owned) else {
+                continue;
+            };
+            let small = head.to_lowercase();
+            let length = small
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length: ")?.parse::<usize>().ok());
+            let mut body = vec![0; length.unwrap()];
+            reader.read_exact(&mut body).unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let data = body["data"].clone();
+            let mut t = shared.lock().unwrap();
+            t.calls.push((path.clone(), data.clone()));
+            let here = |id: &str| music.join(id.strip_prefix("/media/").unwrap());
+            let answer = match path.strip_prefix("/api/v2/").unwrap() {
+                _ if !small.contains("x-api-key: tapi_secret") => None,
+                "cruddb" if data["mode"] == "getAll" => Some(shelves.clone()),
+                "cruddb" => {
+                    let file = t.files.get(data["docID"].as_str().unwrap());
+                    Some(file.cloned().unwrap_or(json!({})))
+                }
+                "scan-files" => {
+                    let scan = &data["scanConfig"];
+                    for id in scan["arrayOrPath"].as_array().into_iter().flatten() {
+                        let id = id.as_str().unwrap();
+                        let file = here(id);
+                        let (mut status, name) = ("Queued", file.to_string_lossy().into_owned());
+                        if name.contains("Error") {
+                            status = "Transcode error";
+                        } else if name.contains("Lost") {
+                            fs::remove_file(&file).unwrap();
+                        } else {
+                            // music.flac has no tags
+                            fs::write(file.with_extension("flac"), TONE).unwrap();
+                            fs::remove_file(&file).unwrap();
+                        }
+                        let v = json!({"_id": id, "DB": scan["dbID"],
+                            "TranscodeDecisionMaker": status});
+                        t.files.insert(id.to_owned(), v);
+                    }
+                    Some(json!("OK"))
+                }
+                "client/status-tables" => {
+                    let table = data["opts"]["table"].as_str().unwrap();
+                    let state = match table {
+                        "table4" => "Queued",
+                        "table5" => "Success",
+                        _ => "Error",
+                    };
+                    let shelf = &data["filters"][0]["value"];
+                    let mine = |f: &&Value| f["DB"] == *shelf && f["HealthCheck"] == state;
+                    let all: Vec<&Value> = t.files.values().filter(mine).collect();
+                    let start = data["start"].as_u64().unwrap() as usize;
+                    let page = &all[start.min(all.len())..];
+                    Some(json!({"array": page, "totalCount": all.len()}))
+                }
+                "bulk-update-files" => {
+                    for id in data["fileIds"].as_array().unwrap() {
+                        let file = t.files.get_mut(id.as_str().unwrap()).unwrap();
+                        for (k, v) in data["updatedObj"].as_object().unwrap() {
+                            file[k] = v.clone();
+                        }
+                    }
+                    Some(json!("OK"))
+                }
+                other => panic!("{other}"),
+            };
+            drop(t);
+            let status = if answer.is_some() { "200 OK" } else { "401 No" };
+            let text = answer.map(|a| a.to_string()).unwrap_or_default();
+            let out = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                text.len()
+            );
+            let _ = s.write_all(out.as_bytes());
+        }
+    });
+    (address, state)
+}
+
+fn hidden_files(folder: &Path) -> usize {
+    let all = fs::read_dir(folder).unwrap().flatten();
+    all.filter(|e| e.file_name().to_string_lossy().contains("original"))
+        .count()
+}
+
+#[test]
+fn tdarr_converts_and_nothing_is_lost() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("music/Ann/First");
+    fs::create_dir_all(&folder).unwrap();
+    let picture = {
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(40, 40)
+            .write_to(&mut out, image::ImageFormat::Jpeg)
+            .unwrap();
+        out.into_inner()
+    };
+    let write = |name: &str, off: i16| {
+        let file = folder.join(name);
+        fs::write(&file, wave(off)).unwrap();
+        let tags = [
+            (Field::Artist, "Ann"),
+            (Field::Album, "First"),
+            (Field::Title, "Söng"),
+            (Field::Comment, "from tape"),
+        ];
+        let tags = tags.map(|(f, v)| (f, vec![v.to_owned()]));
+        edit::write(&file, 1, &tags.into_iter().collect()).unwrap();
+        let mut pictures = edit::read_pictures(&file).unwrap();
+        pictures.raw = vec![edit::front(&file, &picture).unwrap()];
+        edit::write_pictures(&file, 1, &pictures).unwrap();
+    };
+    write("1 Good.wav", 0);
+    write("2 Other.wav", 1);
+    write("3 Error.wav", 0);
+    write("4 Lost.wav", 0);
+    write("5 Twice.wav", 0);
+    fs::write(folder.join("5 Twice.flac"), TONE).unwrap();
+    let other = fs::read(folder.join("2 Other.wav")).unwrap();
+    let lost = fs::read(folder.join("4 Lost.wav")).unwrap();
+    fs::write(folder.join("List.m3u8"), "#EXTM3U\n1 Good.wav\n").unwrap();
+    let music = dir.path().join("music").canonicalize().unwrap();
+    let shelf = |id: &str, more: serde_json::Value| {
+        let mut v = json!({"_id": id, "name": format!("Lib {id}"), "folder": "/media",
+            "processLibrary": true, "processTranscodes": false, "processHealthChecks": true,
+            "ffmpegscan": true, "containerFilter": "mp3,flac", "folderWatching": false});
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let shelves = json!([
+        shelf(
+            "good",
+            json!({"processTranscodes": true, "containerFilter": "wav, .AIFF,aif"})
+        ),
+        shelf(
+            "watch",
+            json!({"processTranscodes": true, "containerFilter": "wav,aiff,aif",
+            "folderWatching": true})
+        ),
+    ]);
+    let (at, tdarr) = fake_tdarr(&music, shelves);
+    let mail = Mailbox::start("200 OK");
+    let config = format!(
+        "writable = [{:?}]\n[notify]\nbundle_minutes = 0\nlanguage = \"en\"\n[[notify.target]]\n\
+         name = \"x\"\nkind = \"webhook\"\nurl = {:?}\nevents = [\"problem\"]\n",
+        music.to_str().unwrap(),
+        mail.address
+    );
+    fs::write(dir.path().join("groovelint.toml"), config).unwrap();
+    let s = Server::start_in(dir);
+    let post = |f: &[(&str, &str)]| s.post("/tdarr", &encode(f));
+    let map = format!("{} → /media", music.display());
+    let server = [
+        ("action", "server"),
+        ("url", at.as_str()),
+        ("folders", &map),
+    ];
+    let a = post(&server);
+    assert_eq!(a.status, 400, "no key");
+    assert!(a.body.contains("does not accept the key"));
+    let a = post(&[&server[..], &[("key", "tapi_SECRET")]].concat());
+    assert_eq!(a.status, 303, "{}", a.body);
+    assert!(!s.get("/tdarr").body.contains("SECRET"));
+
+    // a library that converts by itself would do so without a second look
+    let choose = |id: &str| {
+        let form = [("action", "use"), ("check", ""), ("convert", id)];
+        let formats = [("format", "wav"), ("format", "aiff"), ("format", "aif")];
+        assert_eq!(post(&[&form[..], &formats].concat()).status, 303);
+    };
+    choose("watch");
+    let go = [("action", "convert"), ("folder", "Ann")];
+    let a = post(&go);
+    assert_eq!(a.status, 400);
+    assert!(a.body.contains("Folder watch"), "{}", a.body);
+    assert!(folder.join("1 Good.wav").exists());
+    choose("good");
+    let page = s.get("/tdarr?folder=Ann").body;
+    assert!(page.contains("4 files to convert"), "{page}");
+    assert!(page.contains("another file with this name"));
+
+    assert_eq!(post(&go).status, 303);
+    let done = || s.get("/tdarr").body;
+    wait_for("the good one", || {
+        done().contains("Converted since the start: 1")
+    });
+    let flac = folder.join("1 Good.flac");
+    let tags = edit::read(&flac, [Field::Title, Field::Comment].into_iter()).unwrap();
+    assert_eq!(tags[&Field::Title], ["Söng"]);
+    assert_eq!(tags[&Field::Comment], ["from tape"]);
+    assert_eq!(
+        groovelint_core::embedded_cover(&flac).as_deref(),
+        Some(&picture[..])
+    );
+    let list = fs::read_to_string(folder.join("List.m3u8")).unwrap();
+    assert!(list.contains("1 Good.flac"), "{list}");
+
+    // what is not the same music is not accepted, and what is lost comes back
+    wait_for("the others", || {
+        let page = done();
+        page.contains("sound of the new file is different")
+            && page.contains("could not convert it")
+            && page.contains("so the original is back")
+    });
+    assert_eq!(fs::read(folder.join("4 Lost.wav")).unwrap(), lost);
+    assert!(folder.join("3 Error.wav").exists());
+    assert_eq!(hidden_files(&folder), 1, "only the doubtful one");
+    let page = done();
+    let id = page.split("name=\"id\" value=\"").nth(1).unwrap();
+    let id = id.split('"').next().unwrap();
+    assert_eq!(post(&[("action", "back"), ("id", id)]).status, 303);
+    assert_eq!(fs::read(folder.join("2 Other.wav")).unwrap(), other);
+    assert!(!folder.join("2 Other.flac").exists());
+    assert_eq!(post(&[("action", "clear")]).status, 303);
+    assert_eq!(hidden_files(&folder), 0);
+    assert!(!done().contains("Not converted"));
+    let news = mail.all();
+    let news: Vec<String> = news.iter().map(|m| m.1.to_string()).collect();
+    assert!(news.iter().any(|n| n.contains("2 Other.wav")), "{news:?}");
+    // the second time, Tdarr knows the file already and has to be told to try again
+    s.wait_until_idle();
+    tdarr.lock().unwrap().calls.clear();
+    assert_eq!(
+        post(&[("action", "convert"), ("folder", "Ann")]).status,
+        303
+    );
+    wait_for("again", || {
+        let t = tdarr.lock().unwrap();
+        let mut calls = t.calls.iter();
+        calls.any(|c| c.0.ends_with("bulk-update-files") && c.1.to_string().contains("3 Error"))
+    });
+}
+
+#[test]
+fn tdarr_finds_damage() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("music/Ann");
+    fs::create_dir_all(&folder).unwrap();
+    for name in ["a.mp3", "b.mp3", "c.mp3"] {
+        fs::write(folder.join(name), SILENCE).unwrap();
+    }
+    let music = dir.path().join("music").canonicalize().unwrap();
+    let shelves = json!([{"_id": "one", "name": "Music", "folder": "/media", "processLibrary": true,
+        "processTranscodes": false, "processHealthChecks": true, "ffmpegscan": false,
+        "containerFilter": "mp3"}]);
+    let (at, tdarr) = fake_tdarr(&music, shelves);
+    let future = 4_000_000_000_000u64;
+    for (name, state, when) in [
+        ("a", "Error", future),
+        ("b", "Success", future),
+        ("c", "Error", 1),
+    ] {
+        let id = format!("/media/Ann/{name}.mp3");
+        let v = json!({"_id": id, "DB": "one", "HealthCheck": state, "lastHealthCheckDate": when});
+        tdarr.lock().unwrap().files.insert(id, v);
+    }
+    let s = Server::start_in(dir);
+    let post = |f: &[(&str, &str)]| s.post("/tdarr", &encode(f));
+    let map = format!("{} → /media", music.display());
+    let server = [
+        ("action", "server"),
+        ("url", at.as_str()),
+        ("folders", &map),
+    ];
+    let a = post(&[&server[..], &[("key", "tapi_SECRET")]].concat());
+    assert_eq!(a.status, 303, "{}", a.body);
+    let a = post(&[
+        ("action", "use"),
+        ("check", "one"),
+        ("convert", ""),
+        ("format", "wav"),
+    ]);
+    assert_eq!(a.status, 303, "{}", a.body);
+    wait_for("the damaged one", || {
+        s.get("/tdarr").body.contains("damaged: 1")
+    });
+    let page = s.get("/tdarr").body;
+    assert!(page.contains("healthy: 1"));
+    assert!(
+        page.contains("“Thorough”"),
+        "what is wrong in Tdarr: {page}"
+    );
+    let report = s.report();
+    assert_eq!(report["summary"]["by_rule"]["damaged"], 1, "{report}");
+    // the other has changed since, so it is looked at again
+    let c = || tdarr.lock().unwrap().files["/media/Ann/c.mp3"]["HealthCheck"].clone();
+    assert_eq!(c(), "Queued");
+    // no longer damaged, no longer reported
+    tdarr
+        .lock()
+        .unwrap()
+        .files
+        .get_mut("/media/Ann/a.mp3")
+        .unwrap()["HealthCheck"] = json!("Success");
+    assert_eq!(post(&[("action", "look")]).status, 303);
+    wait_for("healed", || {
+        s.report()["summary"]["by_rule"]["damaged"].is_null()
+    });
 }

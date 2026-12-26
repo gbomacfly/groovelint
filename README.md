@@ -22,8 +22,8 @@ code with it.
 
 > [!NOTE]
 > **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
-> change has a preview and can be undone. Next: Tdarr and keeping the
-> database small (v0.6). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
+> change has a preview and can be undone. Next: keeping the database
+> small (v0.6). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
 
 <details>
 <summary>More pictures</summary>
@@ -156,6 +156,9 @@ sorted, what is unclear and what has failed. See the [guide](docs/GUIDE.md#notif
 **Other programs** are told after changes, so that Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi,
 Lyrion and MPD look at the files again. Lidarr can also report new music, and files that it manages stay where they
 are. See the [guide](docs/GUIDE.md#other-programs).
+
+**Tdarr** looks for damaged files and converts WAV, AIFF and others to FLAC. groovelint keeps the originals until it
+has compared the sound sample by sample, and restores lost tags and covers. See the [guide](docs/GUIDE.md#tdarr).
 
 **Playlists** shows, changes and repairs M3U, M3U8, PLS and XSPF files, and has smart playlists that
 fill themselves by rules. **Export** makes lists as CSV, web page or JSON, and keeps copies for DJ software,
@@ -313,6 +316,15 @@ kind = "plex"                     # or jellyfin, emby, subsonic, lidarr,
 url = "http://plex:32400"
 secret = "x"                      # token, API key or password; "user" where needed
 folders = [{ here = "/music", there = "/data/music" }]
+
+[tdarr]                           # easier in the web UI
+url = "http://tdarr:8265"
+key = ""                          # only if Tdarr has a login
+folders = [{ here = "/music", there = "/media/music" }]
+check = ""                        # ID of its library that looks for damage; empty: off
+check_new = true
+convert = ""                      # ID of its library that converts; empty: off
+formats = ["wav", "aiff", "aif"]  # or "ape", "wv"
 
 [[ignore]]                        # everything below this folder
 folder = "Techno/My Mixes"

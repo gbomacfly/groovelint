@@ -166,14 +166,7 @@ impl Program {
         if self.folders.is_empty() || !self.kind.takes_folders() {
             return None;
         }
-        let one = |folder: &Path| {
-            let fits = self
-                .folders
-                .iter()
-                .filter_map(|f| Some((f, folder.strip_prefix(&f.here).ok()?)));
-            let (f, rest) = fits.max_by_key(|(f, _)| f.here.len())?;
-            Some(join(&f.there, rest))
-        };
+        let one = |folder: &Path| there(&self.folders, folder);
         let mut out: Vec<String> = folders.into_iter().filter_map(one).collect();
         out.sort();
         out.dedup();
@@ -182,14 +175,7 @@ impl Program {
 
     /// The other way round: a folder of the other program as it is called here.
     pub fn from_there(&self, path: &str) -> Option<PathBuf> {
-        let clean = |p: &str| p.trim_end_matches(['/', '\\']).to_owned();
-        let path = clean(path);
-        self.folders.iter().find_map(|f| {
-            let rest = path.strip_prefix(&clean(&f.there))?;
-            let inside = rest.is_empty() || rest.starts_with(['/', '\\']);
-            let rest = rest.replace('\\', "/");
-            inside.then(|| Path::new(&f.here).join(rest.trim_start_matches('/')))
-        })
+        here(&self.folders, path)
     }
 
     pub fn check(&self) -> Result<(), String> {
@@ -218,20 +204,48 @@ impl Program {
         {
             return Err(t!("the key or password has characters that cannot be right").to_owned());
         }
-        for f in &self.folders {
-            if !is_absolute(&f.here) || f.there.trim().is_empty() {
-                return Err(t!(
-                    "“{}” is not a whole path, such as /music",
-                    if f.there.trim().is_empty() {
-                        &f.there
-                    } else {
-                        &f.here
-                    }
-                ));
-            }
-        }
-        Ok(())
+        check_folders(&self.folders)
     }
+}
+
+/// The name of a folder or file for the other program.
+pub fn there(folders: &[Folder], path: &Path) -> Option<String> {
+    let fits = folders
+        .iter()
+        .filter_map(|f| Some((f, path.strip_prefix(&f.here).ok()?)));
+    let (f, rest) = fits.max_by_key(|(f, _)| f.here.len())?;
+    Some(join(&f.there, rest))
+}
+
+/// The other way round.
+pub fn here(folders: &[Folder], path: &str) -> Option<PathBuf> {
+    let clean = |p: &str| p.trim_end_matches(['/', '\\']).to_owned();
+    let path = clean(path);
+    folders.iter().find_map(|f| {
+        let rest = path.strip_prefix(&clean(&f.there))?;
+        let inside = rest.is_empty() || rest.starts_with(['/', '\\']);
+        let windows = f.there.contains('\\') || f.there.get(1..2) == Some(":");
+        let rest = match windows {
+            true => rest.replace('\\', "/"),
+            // here it can be part of a name
+            false => rest.to_owned(),
+        };
+        inside.then(|| Path::new(&f.here).join(rest.trim_start_matches('/')))
+    })
+}
+
+pub fn check_folders(folders: &[Folder]) -> Result<(), String> {
+    for f in folders {
+        if !is_absolute(&f.here) || f.there.trim().is_empty() {
+            let wrong = if f.there.trim().is_empty() {
+                &f.there
+            } else {
+                &f.here
+            };
+            return Err(t!("“{}” is not a whole path, such as /music", wrong));
+        }
+    }
+    Ok(())
 }
 
 /// With the separator of the other system.

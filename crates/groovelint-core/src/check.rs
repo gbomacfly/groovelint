@@ -16,6 +16,10 @@ use std::path::{Path, PathBuf};
 pub const RULES: &[(&str, &str)] = &[
     ("unreadable", n!("Damaged files whose tags cannot be read")),
     (
+        "damaged",
+        n!("Files in which Tdarr has found damage (see Tdarr in the settings)"),
+    ),
+    (
         "filename-hidden",
         n!("Invisible or private characters in file or folder names"),
     ),

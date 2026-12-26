@@ -2,9 +2,14 @@
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
+use md5::{Digest, Md5};
 use rusty_chromaprint::{Configuration, FingerprintCompressor, Fingerprinter};
 use std::fs::File;
+use std::io::Read;
 use std::path::Path;
+use symphonia::core::codecs::audio::well_known::{
+    CODEC_ID_PCM_S16BE, CODEC_ID_PCM_S16LE, CODEC_ID_PCM_S24BE, CODEC_ID_PCM_S24LE,
+};
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
@@ -118,6 +123,78 @@ fn read(path: &Path) -> Result<String, String> {
     printer.finish();
     let packed = FingerprintCompressor::from(&config).compress(printer.fingerprint());
     Ok(URL_SAFE_NO_PAD.encode(packed))
+}
+
+/// MD5 of all samples as FLAC computes it, for WAV and AIFF with 16 or 24 bits.
+pub fn digest(path: &Path) -> Option<String> {
+    let e = path.extension()?.to_string_lossy().to_lowercase();
+    if !matches!(e.as_str(), "wav" | "wave" | "aif" | "aiff") {
+        return None;
+    }
+    std::panic::catch_unwind(|| samples(path)).ok().flatten()
+}
+
+fn samples(path: &Path) -> Option<String> {
+    let source = File::open(path).ok()?;
+    let source = MediaSourceStream::new(Box::new(source), MediaSourceStreamOptions::default());
+    let mut hint = Hint::new();
+    hint.with_extension(&path.extension()?.to_string_lossy().to_lowercase());
+    let (format, meta) = (FormatOptions::default(), MetadataOptions::default());
+    let probe = symphonia::default::get_probe();
+    let mut format = probe.probe(&hint, source, format, meta).ok()?;
+    let track = format.default_track(TrackType::Audio)?;
+    let id = track.id;
+    let codec = track.codec_params.as_ref()?.audio()?.clone();
+    // samples with a fraction have no equal in FLAC
+    let bytes = match codec.codec {
+        CODEC_ID_PCM_S16LE | CODEC_ID_PCM_S16BE => 2,
+        CODEC_ID_PCM_S24LE | CODEC_ID_PCM_S24BE => 3,
+        _ => return None,
+    };
+    let mut decoder = symphonia::default::get_codecs()
+        .make_audio_decoder(&codec, &AudioDecoderOptions::default())
+        .ok()?;
+    let mut sum = Md5::new();
+    let mut samples: Vec<i32> = Vec::new();
+    let mut raw = Vec::new();
+    while let Some(packet) = format.next_packet().ok()? {
+        if packet.track_id != id {
+            continue;
+        }
+        decoder
+            .decode(&packet)
+            .ok()?
+            .copy_to_vec_interleaved(&mut samples);
+        raw.clear();
+        for s in &samples {
+            // the value is in the upper bytes
+            raw.extend_from_slice(&s.to_le_bytes()[4 - bytes..]);
+        }
+        sum.update(&raw);
+    }
+    Some(sum.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// What a FLAC file says about its samples.
+pub fn flac_digest(path: &Path) -> Option<String> {
+    let mut head = Vec::new();
+    File::open(path)
+        .ok()?
+        .take(64 << 10)
+        .read_to_end(&mut head)
+        .ok()?;
+    // ID3v2 does not belong there, but exists
+    let start = match head.starts_with(b"ID3") {
+        true => head.windows(4).position(|w| w == b"fLaC")?,
+        false => 0,
+    };
+    let info = head.get(start..start + 42)?;
+    if !info.starts_with(b"fLaC") || info[4] & 0x7f != 0 {
+        return None;
+    }
+    let sum = &info[26..42];
+    let known = sum.iter().any(|b| *b != 0);
+    known.then(|| sum.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 #[cfg(test)]

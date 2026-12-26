@@ -9,7 +9,7 @@ use groovelint_core::db::{Db, File, Library};
 use groovelint_core::sort;
 use groovelint_core::text;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 #[derive(Serialize)]
@@ -83,6 +83,25 @@ impl Misplaced {
     }
 }
 
+/// What Tdarr has found.
+fn damage(damaged: &HashSet<PathBuf>, album: &Album<'_>, config: &Config) -> Option<Finding> {
+    if damaged.is_empty() || !config.wants("damaged", album) {
+        return None;
+    }
+    let files = album.files.iter().filter(|f| damaged.contains(&f.path));
+    let files: Vec<String> = files
+        .map(|f| f.path.to_string_lossy().into_owned())
+        .collect();
+    (!files.is_empty()).then(|| Finding {
+        rule: "damaged",
+        message: text!(
+            "Tdarr has found damage in {} file|Tdarr has found damage in {} files",
+            files.len()
+        ),
+        files,
+    })
+}
+
 pub fn report(db: &Db, libraries: &[Library], config: &Config) -> Result<Report> {
     let mut summary = Totals::default();
     let mut albums = Vec::new();
@@ -93,10 +112,15 @@ pub fn report(db: &Db, libraries: &[Library], config: &Config) -> Result<Report>
         summary.files += files.len();
         groovelint_core::genre::count(&files, &mut genres);
         let misplaced = Misplaced::new(&lib.path, &files, config);
+        let damaged = match config.tdarr.on() && !config.tdarr.check.is_empty() {
+            true => db.damaged(lib.id)?,
+            false => HashSet::new(),
+        };
         for album in group(&files) {
             summary.albums += 1;
             let mut findings = check(&album, &covers, config);
             findings.extend(misplaced.finding(&album, config));
+            findings.extend(damage(&damaged, &album, config));
             if findings.is_empty() {
                 continue;
             }

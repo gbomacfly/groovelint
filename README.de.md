@@ -22,8 +22,8 @@ keinen Code davon.
 
 > [!NOTE]
 > **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
-> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: Tdarr und
-> eine Datenbank, die klein bleibt (v0.6). Plan: [Roadmap](docs/ROADMAP.de.md).
+> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: eine
+> Datenbank, die klein bleibt (v0.6). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 <details>
 <summary>Mehr Bilder</summary>
@@ -161,6 +161,10 @@ was einsortiert wurde, was unklar ist und was nicht geklappt hat. Siehe
 **Andere Programme** erfahren von Änderungen: Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion
 und MPD lesen die Dateien danach neu. Lidarr kann außerdem neue Musik melden, und Dateien, die es verwaltet, bleiben
 an ihrem Ort. Siehe [Anleitung](docs/GUIDE.de.md#andere-programme).
+
+**Tdarr** findet beschädigte Dateien und wandelt WAV, AIFF und andere in FLAC um. groovelint sichert die Originale,
+bis es den Ton Sample für Sample verglichen hat, und stellt verlorene Tags und Cover wieder her. Siehe
+[Anleitung](docs/GUIDE.de.md#tdarr).
 
 **Playlists** zeigt, ändert und repariert M3U-, M3U8-, PLS- und XSPF-Dateien und hat Smart
 Playlists, die sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
@@ -319,6 +323,15 @@ kind = "plex"                     # oder jellyfin, emby, subsonic, lidarr,
 url = "http://plex:32400"
 secret = "x"                      # Token, API-Schlüssel oder Passwort; "user", wo nötig
 folders = [{ here = "/music", there = "/data/music" }]
+
+[tdarr]                           # einfacher in der Oberfläche
+url = "http://tdarr:8265"
+key = ""                          # nur, wenn Tdarr eine Anmeldung hat
+folders = [{ here = "/music", there = "/media/music" }]
+check = ""                        # ID der Bibliothek, die auf Schäden prüft; leer: aus
+check_new = true
+convert = ""                      # ID der Bibliothek, die umwandelt; leer: aus
+formats = ["wav", "aiff", "aif"]  # oder "ape", "wv"
 
 [[ignore]]                        # alles unterhalb dieses Ordners
 folder = "Techno/Meine Mixe"

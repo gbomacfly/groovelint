@@ -13,6 +13,7 @@ use crate::playlist::{file_name, Format};
 use crate::sort::Sort;
 use crate::steps::Group;
 use crate::t;
+use crate::tdarr::Tdarr;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -53,6 +54,7 @@ pub struct Config {
     pub inbox: Vec<Inbox>,
     pub notify: Notify,
     pub connect: Connect,
+    pub tdarr: Tdarr,
     pub ignore: Vec<Ignore>,
 }
 
@@ -79,6 +81,7 @@ impl Default for Config {
             inbox: Vec::new(),
             notify: Notify::default(),
             connect: Connect::default(),
+            tdarr: Tdarr::default(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -514,6 +517,7 @@ impl Config {
         self.backup.validate()?;
         self.notify.check()?;
         self.connect.check()?;
+        self.tdarr.check_all()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {
                 return Err(t!("every action group needs its own name").to_owned());
@@ -566,6 +570,7 @@ impl Config {
             if keys.iter().any(|k| !k.is_empty())
                 || !self.notify.target.is_empty()
                 || !self.connect.key.is_empty()
+                || !self.tdarr.key.is_empty()
                 || !self.connect.program.is_empty()
             {
                 mode &= 0o700;

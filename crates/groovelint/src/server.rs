@@ -22,6 +22,7 @@ pub mod setup;
 pub mod smart;
 pub mod sort;
 pub mod sound;
+pub mod tdarr;
 mod thumbs;
 
 use crate::backup::Paths;
@@ -113,6 +114,9 @@ pub struct App {
     /// Folders in which groovelint has changed something.
     changed: Sender<BTreeSet<PathBuf>>,
     asked: Mutex<programs::Results>,
+    pub tdarr: Mutex<tdarr::Now>,
+    tdarr_wake: Sender<tdarr::Wake>,
+    tdarr_pause: Duration,
     told: Mutex<notify::Results>,
     /// Runs that groovelint has started itself.
     automatic: Mutex<BTreeSet<i64>>,
@@ -209,6 +213,10 @@ impl App {
         let _ = self.tasks.send(task);
     }
 
+    fn is_pending(&self, run: i64) -> bool {
+        lock(&self.pending).contains(&run)
+    }
+
     fn no_longer_pending(&self, run: i64) {
         let mut pending = lock(&self.pending);
         if let Some(i) = pending.iter().position(|r| *r == run) {
@@ -302,6 +310,10 @@ pub fn serve(o: Options) -> Result<()> {
     let (wake, wakes) = mpsc::channel();
     let (news, new) = mpsc::channel();
     let (changed, changes) = mpsc::channel();
+    let (tdarr_wake, tdarr_wakes) = mpsc::channel();
+    // tests cannot wait half a minute
+    let test_pause = std::env::var("GROOVELINT_TEST_TDARR").ok();
+    let test_pause = test_pause.and_then(|t| t.parse().ok());
     // the threads begin before anybody has opened a page
     let language = view.config.notify.language();
     let app = Arc::new(App {
@@ -324,6 +336,9 @@ pub fn serve(o: Options) -> Result<()> {
         news,
         changed,
         asked: Mutex::default(),
+        tdarr: Mutex::default(),
+        tdarr_wake,
+        tdarr_pause: test_pause.map_or(tdarr::SOON, Duration::from_millis),
         told: Mutex::default(),
         automatic: Mutex::default(),
         inbox: Mutex::default(),
@@ -357,6 +372,11 @@ pub fn serve(o: Options) -> Result<()> {
     std::thread::Builder::new()
         .name("notify".into())
         .spawn(move || notify::work(&teller, &new))?;
+
+    let converter = app.clone();
+    std::thread::Builder::new()
+        .name("tdarr".into())
+        .spawn(move || tdarr::work(&converter, &tdarr_wakes))?;
 
     let programs = app.clone();
     std::thread::Builder::new()
@@ -462,6 +482,9 @@ fn introduce(o: &Options, config: &Config, login: &Login, paths: &Paths) -> Resu
     let programs: Vec<&str> = config.connect.program.iter().map(|p| &*p.name).collect();
     if !programs.is_empty() {
         say(format!("tells about changes: {}", programs.join(", ")));
+    }
+    if config.tdarr.on() {
+        say(format!("Tdarr on {}", notify::server(&config.tdarr.url)));
     }
     if !backup.remotes.is_empty() && !crate::backup::has_rclone() {
         say("rclone is missing for external backups, use the image with \"-rclone\"".to_owned());
@@ -625,6 +648,10 @@ fn scan_all(app: &App, db: &mut Db) -> Vec<String> {
                     s.removed
                 );
                 errors.extend(s.errors);
+                let t = &app.view().config.tdarr;
+                if t.on() && t.check_new && !t.check.is_empty() && !s.new.is_empty() {
+                    let _ = app.tdarr_wake.send(tdarr::Wake::Check);
+                }
                 if sort::wants_new(&app.view().config, lib) {
                     errors.extend(db.add_arrivals(lib.id, &s.new).err().map(|e| e.to_string()));
                 }
@@ -741,6 +768,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/filenames", get(filenames).post(plan_filenames))
         .route("/groups", get(groups::page).post(groups::save))
         .route("/groups/run", post(groups::run))
+        .route("/tdarr", get(tdarr::page).post(tdarr::save))
         .route("/programs", get(programs::page).post(programs::save))
         .route("/hook/{key}", post(programs::hook).put(programs::hook))
         .route("/notify", get(notify::page).post(notify::save))

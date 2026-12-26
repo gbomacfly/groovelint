@@ -288,7 +288,8 @@
       },
       {
         "title": "Tdarr",
-        "body": "Convert and check files, both optional."
+        "body": "Convert and check files, both optional.",
+        "done": true
       }
     ]
   },

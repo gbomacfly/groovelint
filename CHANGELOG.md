@@ -3,6 +3,15 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.3] - 2026-12-26
+
+### Added
+- *Settings → Tdarr*: Tdarr can look for damaged files, which then appear under *Problems*, and convert WAV, AIFF,
+  APE and WavPack to FLAC. groovelint keeps every original until it has compared the sound, sample by sample for WAV
+  and AIFF, restores lost tags and covers, and leads playlists and cue sheets to the new files. If something is wrong,
+  the original comes back or you decide. Both are optional. (#30)
+- A plugin for Tdarr that converts without loss, in [docs/tdarr](docs/tdarr). (#30)
+
 ## [0.6.2] - 2026-12-26
 
 ### Added

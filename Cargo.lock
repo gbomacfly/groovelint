@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "argon2",
@@ -608,13 +608,14 @@ dependencies = [
 
 [[package]]
 name = "groovelint-core"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "base64",
  "deunicode",
  "image",
  "imagesize",
  "lofty",
+ "md-5",
  "rayon",
  "regex",
  "rusqlite",
@@ -633,7 +634,7 @@ dependencies = [
 
 [[package]]
 name = "groovelint-testlib"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "anyhow",
  "clap",

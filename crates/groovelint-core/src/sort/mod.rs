@@ -1,6 +1,6 @@
 //! Where files belong according to their tags. Only plans, `apply` moves.
 
-pub(crate) mod lists;
+pub mod lists;
 mod template;
 
 pub use template::{name, Template, Token};

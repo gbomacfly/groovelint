@@ -241,6 +241,12 @@ pub(super) fn arrivals(app: &App, settle: Duration, scanned: bool) -> Result<Nex
         if new.is_empty() {
             continue;
         }
+        // what Tdarr makes has to stay until it has been checked
+        let busy = tdarr::busy(app)?;
+        new.retain(|p| !busy.contains(&(lib.id, p.with_extension(""))));
+        if new.is_empty() {
+            continue;
+        }
         let known = lock(&app.db).stamps(lib.id)?;
         // the files of an album come one after the other
         let mut unfinished: HashSet<&Path> = HashSet::new();
