@@ -283,7 +283,6 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
   - *Umwandeln:* Regeln wie „WAV → FLAC“; groovelint stößt Tdarr per API an und prüft danach, ob Tags und Cover noch da sind. Fehlendes wird aus dem Journal wiederhergestellt
   - *Prüfen:* Dateien auf Defekte testen lassen; Fehler erscheinen als eigener Befund neben `unreadable`
 - Benachrichtigungen über Apprise und einfache Webhooks: Neues einsortiert, etwas unklar, Fehler, Backup fehlgeschlagen; auf Wunsch gebündelt (**fertig**)
-- Prometheus-Endpoint `/metrics`
 - **Fertig, wenn:** eine neue Datei ohne Handgriff richtig getaggt und einsortiert in Jellyfin ankommt
 
 **Weitere Formate**
@@ -292,7 +291,7 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - MKA und WebM (nur Ton): dafür fehlt eine fertige Grundlage, zuerst als Prototyp. MKV und M4V sind Video und bleiben außen vor
 
 ### M7: Qualität und Duplikate (v0.7)
-**Fertig in v0.7.0:** BPM und Tonart mit eigener Seite, Vergleich mit vorhandenen Tags, Schreibweise je Programm. Offen: Gegenprobe mit den DJ-Programmen selbst, als Schritt in Aktionsgruppen und im Eingang.
+**Fertig in v0.7.0:** BPM und Tonart mit eigener Seite, Vergleich mit vorhandenen Tags, Schreibweise je Programm. Offen: Gegenprobe mit den DJ-Programmen selbst.
 
 - **Fertig in v0.7.1:** Duplikate nach Fingerprint, Qualität und Dauer; Deluxe-Discs, Remixe und Live-Versionen gelten nicht als Duplikat
 - **Fertig in v0.7.1:** Derselbe Track in mehreren Formaten oder Bitraten in einem Ordner; Regel, was bleibt
@@ -300,17 +299,31 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - **BPM erkennen (fertig in v0.7.0)** und so schreiben, wie es die in den Einstellungen gewählten Programme lesen (Traktor, rekordbox, Serato, Mixxx, Engine DJ): ganzzahlig, mit Nachkommastellen oder beides, im passenden Feld je Format. Vorhandene Werte bleiben, außer man will sie ersetzen; halbes und doppeltes Tempo werden gemeldet. Vor dem Bau an echten Dateien der Programme prüfen
 - **Tonart erkennen (fertig in v0.7.0)**, im selben Durchgang wie BPM, denn beides braucht das dekodierte Audio. Schreibweise wählbar oder passend zum Programm: musikalisch (`Am`), Camelot (`8A`) oder Open Key (`1m`). Vorhandene Werte bleiben, außer man will sie ersetzen. Unsichere Ergebnisse werden als solche gezeigt; Vergleich mit den Werten aus Traktor an echten Dateien
 - **Qualitätsprüfung (fertig in v0.7.2):** niedrige Bitrate, abgeschnittene oder defekte Dateien, FLAC aus MP3 erkannt am Frequenzverlauf
-- Optionaler Offline-Index aus den MusicBrainz-Dumps, damit der Abgleich nicht am Anfragelimit hängt; zuerst als Prototyp prüfen
 
 ### M8: v1.0
 - **Fertig in v0.8.0:** Regelformat und API stabil, OpenAPI-Beschreibung, DB-Migrationen getestet
 - **Fertig in v0.9.0:** Reverse-Proxy- und OIDC-tauglich, auch unter einem Unterpfad
 - Doku und Regel-Vorlagen
 
+### v1.1: DJ-Paket
+- BPM und Tonart als Schritt in Aktionsgruppen und Eingangsordnern
+- Passende Tracks nach Tonart (Camelot) und BPM vorschlagen, auf Wunsch gleich als Playlist
+- Pfade direkt in Traktor- und rekordbox-Sammlungen anpassen, mit Vorschau, Backup der Sammlung und Rückgängig
+
+### v1.2: Lautheit und Songtexte
+- ReplayGain messen (EBU R128) und in die Tags schreiben, der Ton bleibt unverändert
+- Songtexte ansehen und bearbeiten, in den Tags oder als `.lrc` daneben; Suche im Netz nur auf Wunsch
+
+### v1.3: Zahlen
+- Statistikseite: Genres, Jahre, Formate, Bitraten, Wachstum
+- Prometheus-Endpoint `/metrics`, mit API-Schlüssel und anfangs aus
+
+### v1.4: Abgleich ohne Netz
+- Offline-Index aus den MusicBrainz-Dumps, zuerst als Prototyp
+
 ### Danach
-- **DJ-Paket:** passende Tracks nach BPM und Tonart vorschlagen; Pfade direkt in Traktor- und rekordbox-Sammlungen anpassen
 - **Fertig in v0.8.1:** Themes: hell, dunkel, eigene Farben
-- Statistikseite (Genres, Jahre, Formate, Wachstum), ReplayGain, Lyrics (auch als `.lrc` daneben), Klassik-Regeln, Regeln als Plugin (WASM)
+- Klassik-Regeln, Regeln als Plugin (WASM)
 
 ## Installation
 

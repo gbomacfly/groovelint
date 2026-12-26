@@ -136,7 +136,7 @@
   {
     "title": "v0.4 Sorting and export",
     "description": "Folder structure from tags, playlists and export.",
-    "done": false,
+    "done": true,
     "issues": [
       {
         "title": "Sort files by path templates",
@@ -203,7 +203,7 @@
   {
     "title": "v0.5 Online data",
     "description": "Covers and tags from the internet.",
-    "done": false,
+    "done": true,
     "issues": [
       {
         "title": "Find covers online",
@@ -265,7 +265,7 @@
   {
     "title": "v0.6 Automation",
     "description": "New music is tagged and sorted without a hand.",
-    "done": false,
+    "done": true,
     "issues": [
       {
         "title": "Keep the database small",
@@ -297,7 +297,7 @@
   {
     "title": "v0.7 Quality and analysis",
     "description": "Duplicates, damaged files, BPM.",
-    "done": false,
+    "done": true,
     "issues": [
       {
         "title": "Detect BPM",
@@ -355,6 +355,66 @@
         "title": "One broken tag entry makes the whole file unreadable",
         "body": "An empty IPLS frame is enough, although every player plays the file.",
         "done": true
+      }
+    ]
+  },
+  {
+    "title": "v1.1 DJ package",
+    "description": "For everybody who plays the music.",
+    "done": false,
+    "issues": [
+      {
+        "title": "BPM and key as a step of action groups and inboxes",
+        "body": "New tracks get tempo and key on their way to their place. Only where they are missing, unless you want to replace them."
+      },
+      {
+        "title": "Suggest tracks that fit",
+        "body": "For a track or a playlist: the same or a neighbouring key (Camelot) and a similar tempo, half and double included. The result can become a playlist."
+      },
+      {
+        "title": "Update paths in the collections of Traktor and rekordbox",
+        "body": "After sorting or renaming, tracks stay in their playlists there and keep cue points and beat grids. With preview, backup of the collection and undo; never while the program is running."
+      }
+    ]
+  },
+  {
+    "title": "v1.2 Loudness and lyrics",
+    "description": "What players show and need.",
+    "done": false,
+    "issues": [
+      {
+        "title": "ReplayGain",
+        "body": "Measure track and album loudness (EBU R128) and write it to the tags. The sound stays as it is."
+      },
+      {
+        "title": "Lyrics",
+        "body": "Show and edit them, in the tags or as an .lrc file beside the track. Search online is optional and off at first."
+      }
+    ]
+  },
+  {
+    "title": "v1.3 Numbers",
+    "description": "See how the collection develops.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Statistics page",
+        "body": "Genres, years, formats, bitrates and growth, with links to the files behind each number."
+      },
+      {
+        "title": "Metrics for Prometheus",
+        "body": "Files, problems by rule, jobs, last scan and last backup at /metrics, with a key of the API and switched off at first."
+      }
+    ]
+  },
+  {
+    "title": "v1.4 Offline comparison",
+    "description": "Faster than one request per second.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Offline index of MusicBrainz",
+        "body": "A local index from the MusicBrainz dumps, so that comparing does not wait for the limit of requests. First a prototype: how large it gets, how it is updated, and whether the results are as good."
       }
     ]
   }
