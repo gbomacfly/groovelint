@@ -474,7 +474,9 @@ fn one(
     if some.is_empty() {
         return Ok(false);
     }
-    let sorted = sorting::plan(&lib.path, &here.all, &sort, Which::New(&some));
+    let sorted = sorting::plan_but(&lib.path, &here.all, &sort, Which::New(&some), |p| {
+        config.is_fixed(&lib.path, p)
+    });
     let sorted = sorted.map_err(anyhow::Error::msg)?;
     let why: HashMap<&PathBuf, &String> = sorted.left_out.iter().map(|(p, w)| (p, w)).collect();
     let (stay, go): (Vec<&File>, Vec<&File>) = ready

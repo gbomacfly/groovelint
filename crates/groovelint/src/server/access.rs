@@ -77,7 +77,9 @@ async fn refused(
     headers: HeaderMap,
 ) -> Option<Response> {
     let path = uri.path();
-    let open = matches!(path, "/login" | "/health") || path.starts_with("/static/");
+    let open = matches!(path, "/login" | "/health") || path.starts_with("/static/")
+        // needs a key of its own
+        || path.starts_with("/hook/");
     if open {
         return None;
     }

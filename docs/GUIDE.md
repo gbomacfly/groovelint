@@ -23,6 +23,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Preview and undo](#preview-and-undo)
 - [Activity](#activity)
 - [Notifications](#notifications)
+- [Other programs](#other-programs)
 - [Language and colours](#language-and-colours)
 - [Backup and moving to another server](#backup-and-moving-to-another-server)
 - [What goes to the internet](#what-goes-to-the-internet)
@@ -372,7 +373,7 @@ new genre. Without it, the page of the change has a button that shows where the 
 Exceptions for `path-wrong` also count here: such folders are left alone.
 
 **Other programs find your music by its path.** Traktor and rekordbox have to look for the moved files
-again. Leave music that Lidarr manages to Lidarr: it would take moved files for missing. Jellyfin wants
+again. Protect folders that [Lidarr](#lidarr) manages: it would take moved files for missing. Jellyfin wants
 a folder of its own for each album, so use *Artist first* there.
 
 ## Playlists
@@ -653,6 +654,58 @@ no second try, so that nobody gets a message twice.
 Addresses and services often hold secrets, so the page never shows them again. They are in `groovelint.toml`, which
 only its owner may read once groovelint has saved a target, and in backups.
 
+## Other programs
+
+Media servers and players have to look at your files again after groovelint has changed them. *Settings → Other
+programs* does that by itself: after tags or covers have been changed, files moved, or something undone. groovelint
+waits until nothing has happened for a minute, so that a long run leads to one scan.
+
+| Program | You need | Only changed folders |
+|---|---|---|
+| Plex | the X-Plex-Token | yes |
+| Jellyfin, Emby | an API key | yes |
+| Navidrome, Gonic, Airsonic and others with the API of Subsonic | user and password of an administrator | no, but Navidrome skips what has not changed |
+| Lidarr | the API key | yes |
+| Music Assistant | a long-lived token | no; only sources with files, no streaming services |
+| Kodi | control via HTTP, with user and password if set | yes, if it is one folder |
+| Lyrion Music Server, MPD | a password if set | no |
+| Webhook | – | sends the list |
+
+**Folders:** The same music often has another name in another container. If it is `/music` here and `/data/music`
+in Plex, enter `/music → /data/music`. Then only changed folders are looked at, which is much quicker for large
+libraries. Without it, the program looks at everything.
+
+*Scan now* is also the test. If a program does not answer, groovelint tries again after 1 and 10 minutes, then it is
+a problem for the [notifications](#notifications). *Activity* lists every scan.
+
+**Webhook** is for everything else, such as an automation in Home Assistant. It gets
+`{"event": "changed", "folders": ["/data/music/…"]}`; the list is only there if you have entered folders, and empty if
+there are more than 50.
+
+### Lidarr
+
+Lidarr remembers where its files are. If they are moved, it takes them for missing and might download them again.
+So tell groovelint which folders belong to Lidarr:
+
+1. Add Lidarr under *Other programs*, with folders if they have other names there.
+2. *Scan now* shows the folders of Lidarr. *Move nothing in these folders* protects them: neither *Sort* nor
+   automatic sorting nor an [inbox](#inbox) moves files away from there, and *Problems* does not report their place.
+   Tags and covers can still be changed.
+3. In Lidarr, set *Settings → Metadata → Write metadata to audio files* so that it does not undo your changes, for
+   example to *For new downloads only*.
+
+An inbox may lie inside such a folder, and may sort into it.
+
+**Lidarr tells groovelint:** On network drives, groovelint does not notice new files by itself. Under *Other programs*,
+create an address and enter it in Lidarr under *Settings → Connect → + → Webhook*, method *POST*, with import, upgrade,
+rename and retag. Every other program can use the address as well:
+
+```
+curl -X POST http://SERVER:3230/hook/KEY
+```
+
+It needs no login. Whoever knows it can start a scan, but see and change nothing.
+
 ## Language and colours
 
 The menu under *Settings* has both. Every browser chooses for itself; without a choice, groovelint goes by the
@@ -689,6 +742,7 @@ your IP address.
 | AcoustID | recognizing music by its sound | fingerprint and length of the file, your two keys |
 | Targets of rclone | backups | the backup file |
 | Targets of notifications | [messages](#notifications) | names of files and folders, problems, the address of groovelint if you have entered it |
+| [Other programs](#other-programs) | their scan | the key for the program, names of changed folders if you have entered folders |
 
 Your music itself is never sent. There are no statistics, and groovelint does not look for updates. Your
 browser loads everything from groovelint alone, pictures from the internet as well.

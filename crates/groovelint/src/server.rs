@@ -17,6 +17,7 @@ pub mod notify;
 mod online_covers;
 mod pack;
 pub mod playlists;
+pub mod programs;
 pub mod setup;
 pub mod smart;
 pub mod sort;
@@ -109,6 +110,9 @@ pub struct App {
     queue: Mutex<Vec<Task>>,
     ended: Mutex<VecDeque<activity::Ended>>,
     news: Sender<notify::News>,
+    /// Folders in which groovelint has changed something.
+    changed: Sender<BTreeSet<PathBuf>>,
+    asked: Mutex<programs::Results>,
     told: Mutex<notify::Results>,
     /// Runs that groovelint has started itself.
     automatic: Mutex<BTreeSet<i64>>,
@@ -297,6 +301,7 @@ pub fn serve(o: Options) -> Result<()> {
     let (backup_now, backup_queue) = mpsc::channel();
     let (wake, wakes) = mpsc::channel();
     let (news, new) = mpsc::channel();
+    let (changed, changes) = mpsc::channel();
     // the threads begin before anybody has opened a page
     let language = view.config.notify.language();
     let app = Arc::new(App {
@@ -317,6 +322,8 @@ pub fn serve(o: Options) -> Result<()> {
         queue: Mutex::default(),
         ended: Mutex::default(),
         news,
+        changed,
+        asked: Mutex::default(),
         told: Mutex::default(),
         automatic: Mutex::default(),
         inbox: Mutex::default(),
@@ -350,6 +357,11 @@ pub fn serve(o: Options) -> Result<()> {
     std::thread::Builder::new()
         .name("notify".into())
         .spawn(move || notify::work(&teller, &new))?;
+
+    let programs = app.clone();
+    std::thread::Builder::new()
+        .name("programs".into())
+        .spawn(move || programs::work(&programs, &changes))?;
 
     let watcher = app.clone();
     let poll = o.inbox_poll;
@@ -447,6 +459,10 @@ fn introduce(o: &Options, config: &Config, login: &Login, paths: &Paths) -> Resu
     if !told.is_empty() {
         say(format!("notifications to {}", told.join(", ")));
     }
+    let programs: Vec<&str> = config.connect.program.iter().map(|p| &*p.name).collect();
+    if !programs.is_empty() {
+        say(format!("tells about changes: {}", programs.join(", ")));
+    }
     if !backup.remotes.is_empty() && !crate::backup::has_rclone() {
         say("rclone is missing for external backups, use the image with \"-rclone\"".to_owned());
     }
@@ -530,6 +546,10 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, se
         let scanned = matches!(task, Task::Scan);
         if let Task::Apply(run) = task {
             let told = app.tell_about(&db, run, &errors);
+            errors.extend(told.err().map(|e| format!("{e:#}")));
+        }
+        if let Task::Apply(run) | Task::Undo(run, _) = task {
+            let told = app.tell_programs(&db, run);
             errors.extend(told.err().map(|e| format!("{e:#}")));
         }
         // the same problem every six hours is no news
@@ -721,6 +741,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/filenames", get(filenames).post(plan_filenames))
         .route("/groups", get(groups::page).post(groups::save))
         .route("/groups/run", post(groups::run))
+        .route("/programs", get(programs::page).post(programs::save))
+        .route("/hook/{key}", post(programs::hook).put(programs::hook))
         .route("/notify", get(notify::page).post(notify::save))
         .route("/inbox", get(inbox::page).post(inbox::act))
         .route("/inbox/edit", get(inbox::edit).post(inbox::save))
@@ -848,7 +870,7 @@ async fn folder(State(app): State<Arc<App>>, Query(q): Query<FolderQuery>) -> Re
                 true => db.files(lib.id)?,
                 false => Vec::new(),
             };
-            let misplaced = Misplaced::new(&all, &view.config);
+            let misplaced = Misplaced::new(&lib.path, &all, &view.config);
             (db.files_below(lib.id, path)?, db.covers(lib.id)?, misplaced)
         };
         let covers = Covers::new(&covers);

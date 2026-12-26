@@ -5,7 +5,7 @@ use groovelint_core::t;
 use ui::mapping::Draft;
 
 /// Between old and new in the text form. The first one is also used for writing.
-const ARROWS: [&str; 5] = [" → ", "→", "=>", "\t", "="];
+pub(super) const ARROWS: [&str; 5] = [" → ", "→", "=>", "\t", "="];
 
 #[derive(Deserialize, Default)]
 #[serde(default)]

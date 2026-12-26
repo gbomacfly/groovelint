@@ -22,8 +22,8 @@ code with it.
 
 > [!NOTE]
 > **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
-> change has a preview and can be undone. Next: working with Lidarr, Jellyfin and
-> others (v0.6). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
+> change has a preview and can be undone. Next: Tdarr and keeping the
+> database small (v0.6). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
 
 <details>
 <summary>More pictures</summary>
@@ -152,6 +152,10 @@ like, MusicBrainz, and goes to its place. Unclear files wait for you. See the [g
 
 **Notifications** tell you through Apprise (Telegram, Signal, ntfy, mail and many more) or a webhook what has been
 sorted, what is unclear and what has failed. See the [guide](docs/GUIDE.md#notifications).
+
+**Other programs** are told after changes, so that Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi,
+Lyrion and MPD look at the files again. Lidarr can also report new music, and files that it manages stay where they
+are. See the [guide](docs/GUIDE.md#other-programs).
 
 **Playlists** shows, changes and repairs M3U, M3U8, PLS and XSPF files, and has smart playlists that
 fill themselves by rules. **Export** makes lists as CSV, web page or JSON, and keeps copies for DJ software,
@@ -297,6 +301,18 @@ kind = "apprise"                  # or "webhook"
 url = "http://apprise:8000/notify/groovelint"
 services = []                     # only if Apprise has none stored, such as "ntfy://ntfy.sh/topic"
 events = ["sorted", "unclear", "problem", "backup_failed"]
+
+[connect]                         # easier in the web UI
+wait_seconds = 60                 # so long nothing may have changed before others are told
+fixed = ["/music/Lidarr"]         # nothing is moved in these folders
+
+[[connect.program]]
+name = "Plex"
+kind = "plex"                     # or jellyfin, emby, subsonic, lidarr,
+                                  # music_assistant, lyrion, kodi, mpd, webhook
+url = "http://plex:32400"
+secret = "x"                      # token, API key or password; "user" where needed
+folders = [{ here = "/music", there = "/data/music" }]
 
 [[ignore]]                        # everything below this folder
 folder = "Techno/My Mixes"

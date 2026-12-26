@@ -3,6 +3,16 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.2] - 2026-12-26
+
+### Added
+- *Settings → Other programs*: after groovelint has changed, moved or restored files, Plex, Jellyfin, Emby, Navidrome
+  (and others with the API of Subsonic), Lidarr, Music Assistant, Kodi, Lyrion Music Server and MPD look for changes,
+  or a webhook gets the list. Many changes lead to one scan, and only changed folders are looked at where the
+  program can do that. (#29)
+- Lidarr and others can ask groovelint for a scan at an address with a key of its own. (#29)
+- Folders in which nothing is moved, for music that Lidarr manages. groovelint asks Lidarr which ones that are. (#29)
+
 ## [0.6.1] - 2026-12-26
 
 ### Added

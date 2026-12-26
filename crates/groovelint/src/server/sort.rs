@@ -146,16 +146,18 @@ fn with_new_tags(app: &App, run: i64) -> Result<BTreeMap<i64, HashSet<PathBuf>>>
 }
 
 /// Files in places that the user wants to keep as they are.
-fn exceptions(config: &Config, files: &[File]) -> HashSet<PathBuf> {
-    if config.ignore.is_empty() {
-        return HashSet::new();
+fn exceptions(config: &Config, lib: &Library, files: &[File]) -> HashSet<PathBuf> {
+    let fixed = files.iter().map(|f| &f.path);
+    let fixed = fixed.filter(|p| config.is_fixed(&lib.path, p)).cloned();
+    let mut kept: HashSet<PathBuf> = fixed.collect();
+    if !config.ignore.is_empty() {
+        let albums = group(files);
+        let albums = albums
+            .iter()
+            .filter(|a| config.ignore.iter().any(|i| i.matches("path-wrong", a)));
+        kept.extend(albums.flat_map(|a| a.files.iter().map(|f| f.path.clone())));
     }
-    let albums = group(files);
-    let kept = albums
-        .iter()
-        .filter(|a| config.ignore.iter().any(|i| i.matches("path-wrong", a)));
-    kept.flat_map(|a| a.files.iter().map(|f| f.path.clone()))
-        .collect()
+    kept
 }
 
 /// Whether new files of a music folder are to be sorted.
@@ -170,8 +172,11 @@ pub(super) fn elsewhere(app: &App, config: &Config, run: &Run) -> Result<usize> 
     }
     let mut n = 0;
     for (id, mut changed) in with_new_tags(app, run.id)? {
+        let Some(lib) = app.libraries.iter().find(|l| l.id == id) else {
+            continue;
+        };
         let files = lock(&app.db).files(id)?;
-        let kept = exceptions(config, &files);
+        let kept = exceptions(config, lib, &files);
         changed.retain(|p| !kept.contains(p));
         let wrong = core::misplaced(&files, &config.sort);
         n += changed.iter().filter(|p| wrong.contains_key(*p)).count();
@@ -192,9 +197,15 @@ pub(super) fn after(app: &App, run: i64) -> Result<()> {
             continue;
         };
         let files = lock(&app.db).files(id)?;
-        let kept = exceptions(&config, &files);
+        let kept = exceptions(&config, lib, &files);
         changed.retain(|p| !kept.contains(p) && !inbox::is_in(&config, p));
-        let sorted = core::plan(&lib.path, &files, &config.sort, Which::Changed(&changed));
+        let sorted = core::plan_but(
+            &lib.path,
+            &files,
+            &config.sort,
+            Which::Changed(&changed),
+            |p| config.is_fixed(&lib.path, p),
+        );
         plans.extend(sorted.map_err(anyhow::Error::msg)?.plans);
     }
     start(app, t!("Sort files with new tags"), &plans).map(drop)
@@ -267,13 +278,15 @@ pub(super) fn arrivals(app: &App, settle: Duration, scanned: bool) -> Result<Nex
             continue;
         }
         let files = lock(&app.db).files(lib.id)?;
-        let kept = exceptions(config, &files);
+        let kept = exceptions(config, lib, &files);
         let some: HashSet<PathBuf> = ready
             .iter()
             .filter(|p| !kept.contains(**p))
             .map(|p| (*p).clone())
             .collect();
-        let sorted = core::plan(&lib.path, &files, &config.sort, Which::New(&some));
+        let sorted = core::plan_but(&lib.path, &files, &config.sort, Which::New(&some), |p| {
+            config.is_fixed(&lib.path, p)
+        });
         let sorted = sorted.map_err(anyhow::Error::msg)?;
         let waiting: HashSet<&PathBuf> = sorted.left_out.iter().map(|(p, _)| p).collect();
         let done = ready.into_iter().filter(|p| !waiting.contains(p));
@@ -297,7 +310,9 @@ fn waiting(app: &App, config: &Config) -> Result<Vec<(i64, PathBuf, String)>> {
             continue;
         }
         let files = lock(&app.db).files(lib.id)?;
-        let sorted = core::plan(&lib.path, &files, &config.sort, Which::New(&new));
+        let sorted = core::plan_but(&lib.path, &files, &config.sort, Which::New(&new), |p| {
+            config.is_fixed(&lib.path, p)
+        });
         let left = sorted.map_err(anyhow::Error::msg)?.left_out.into_iter();
         out.extend(left.map(|(p, why)| (lib.id, p, why)));
     }
@@ -315,7 +330,9 @@ fn plan(app: &App, title: &str, only: Option<i64>, which: Which<'_>) -> Result<R
         }
         allowed = true;
         let files = lock(&app.db).files(lib.id)?;
-        let sorted = core::plan(&lib.path, &files, &config.sort, which);
+        let sorted = core::plan_but(&lib.path, &files, &config.sort, which, |p| {
+            config.is_fixed(&lib.path, p)
+        });
         let sorted = sorted.map_err(anyhow::Error::msg)?;
         plans.extend(sorted.plans);
         left_out.push((lib, sorted.left_out));

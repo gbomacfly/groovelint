@@ -10,7 +10,7 @@ use groovelint_core::sort;
 use groovelint_core::text;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Serialize)]
 pub struct Report {
@@ -47,12 +47,16 @@ pub struct AlbumReport {
 pub struct Misplaced(HashMap<PathBuf, PathBuf>);
 
 impl Misplaced {
-    pub fn new(files: &[File], config: &Config) -> Self {
+    pub fn new(library: &Path, files: &[File], config: &Config) -> Self {
         let wanted = config.sort.check
             && config.has(Feature::Sort)
             && !config.disabled.iter().any(|r| r == "path-wrong");
         Self(match wanted {
-            true => sort::misplaced(files, &config.sort),
+            true => {
+                let mut all = sort::misplaced(files, &config.sort);
+                all.retain(|p, _| !config.is_fixed(library, p));
+                all
+            }
             false => HashMap::new(),
         })
     }
@@ -88,7 +92,7 @@ pub fn report(db: &Db, libraries: &[Library], config: &Config) -> Result<Report>
         let covers = Covers::new(&db.covers(lib.id)?);
         summary.files += files.len();
         groovelint_core::genre::count(&files, &mut genres);
-        let misplaced = Misplaced::new(&files, config);
+        let misplaced = Misplaced::new(&lib.path, &files, config);
         for album in group(&files) {
             summary.albums += 1;
             let mut findings = check(&album, &covers, config);

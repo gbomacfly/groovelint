@@ -520,3 +520,4 @@ fieldset { min-width: 0; }
 .names { display: block; margin-bottom: 1rem; }
 .names select { display: block; width: 100%; max-width: 30rem; margin: .3rem 0; }
 .top nav a[aria-current] { font-weight: 600; text-decoration-thickness: 2px; color: inherit; }
+code.long { overflow-wrap: anywhere; user-select: all; }

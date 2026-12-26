@@ -22,8 +22,8 @@ keinen Code davon.
 
 > [!NOTE]
 > **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
-> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: das
-> Zusammenspiel mit Lidarr, Jellyfin und anderen (v0.6). Plan: [Roadmap](docs/ROADMAP.de.md).
+> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: Tdarr und
+> eine Datenbank, die klein bleibt (v0.6). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 <details>
 <summary>Mehr Bilder</summary>
@@ -157,6 +157,10 @@ Wunsch die Daten von MusicBrainz und kommt an seinen Platz. Unklares wartet auf 
 **Benachrichtigungen** melden dir über Apprise (Telegram, Signal, ntfy, E-Mail und viele mehr) oder einen Webhook,
 was einsortiert wurde, was unklar ist und was nicht geklappt hat. Siehe
 [Anleitung](docs/GUIDE.de.md#benachrichtigungen).
+
+**Andere Programme** erfahren von Änderungen: Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion
+und MPD lesen die Dateien danach neu. Lidarr kann außerdem neue Musik melden, und Dateien, die es verwaltet, bleiben
+an ihrem Ort. Siehe [Anleitung](docs/GUIDE.de.md#andere-programme).
 
 **Playlists** zeigt, ändert und repariert M3U-, M3U8-, PLS- und XSPF-Dateien und hat Smart
 Playlists, die sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
@@ -303,6 +307,18 @@ kind = "apprise"                  # oder "webhook"
 url = "http://apprise:8000/notify/groovelint"
 services = []                     # nur falls in Apprise keine gespeichert sind, etwa "ntfy://ntfy.sh/thema"
 events = ["sorted", "unclear", "problem", "backup_failed"]
+
+[connect]                         # einfacher in der Oberfläche
+wait_seconds = 60                 # so lange darf sich nichts geändert haben, bevor es andere erfahren
+fixed = ["/music/Lidarr"]         # in diesen Ordnern wird nichts verschoben
+
+[[connect.program]]
+name = "Plex"
+kind = "plex"                     # oder jellyfin, emby, subsonic, lidarr,
+                                  # music_assistant, lyrion, kodi, mpd, webhook
+url = "http://plex:32400"
+secret = "x"                      # Token, API-Schlüssel oder Passwort; "user", wo nötig
+folders = [{ here = "/music", there = "/data/music" }]
 
 [[ignore]]                        # alles unterhalb dieses Ordners
 folder = "Techno/Meine Mixe"

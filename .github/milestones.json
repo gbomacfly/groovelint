@@ -283,7 +283,8 @@
       },
       {
         "title": "Lidarr, Jellyfin and Navidrome",
-        "body": "Webhook on import, rescan after changes."
+        "body": "Webhook on import, rescan after changes.",
+        "done": true
       },
       {
         "title": "Tdarr",

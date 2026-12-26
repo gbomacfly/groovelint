@@ -684,6 +684,17 @@ pub fn plan(
     sort: &Sort,
     which: Which<'_>,
 ) -> Result<Sorted, String> {
+    plan_but(library, files, sort, which, |_| false)
+}
+
+/// `fixed`: files that must stay where they are.
+pub fn plan_but(
+    library: &Path,
+    files: &[File],
+    sort: &Sort,
+    which: Which<'_>,
+    fixed: impl Fn(&Path) -> bool,
+) -> Result<Sorted, String> {
     let mut p = places(files, sort)?;
     if let Which::New(some) = which {
         p.join_albums(files, sort, some)?;
@@ -713,6 +724,9 @@ pub fn plan(
             if p.moves(i) {
                 p.stay(i, String::new());
             }
+        } else if p.moves(i) && fixed(&p.files[i].0.path) {
+            let why = t!("another program manages this folder, see Other programs");
+            p.stay(i, why.to_owned());
         }
     }
     p.one_copy();

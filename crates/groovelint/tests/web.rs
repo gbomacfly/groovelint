@@ -4704,3 +4704,258 @@ fn notifications() {
     assert_eq!(a.status, 303, "{}", a.body);
     assert!(!fs::read_to_string(&file).unwrap().contains("SECRETKEY"));
 }
+
+type Asked = (String, String, String);
+
+/// Plays the other programs: answers by method and path, and remembers head and body.
+fn programs(
+    answer: impl Fn(&str) -> (&'static str, String) + Send + 'static,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<Asked>>>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = asked.clone();
+    std::thread::spawn(move || {
+        for s in listener.incoming() {
+            let mut s = s.unwrap();
+            let mut head = String::new();
+            let mut reader = BufReader::new(s.try_clone().unwrap());
+            while reader.read_line(&mut head).unwrap_or(0) > 2 {}
+            let line = head.lines().next().unwrap_or_default();
+            let Some((what, _)) = line.rsplit_once(' ') else {
+                continue;
+            };
+            let what = what.to_owned();
+            let length = head
+                .to_lowercase()
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length: ")?.parse::<usize>().ok());
+            let mut body = vec![0; length.unwrap_or(0)];
+            reader.read_exact(&mut body).unwrap();
+            let body = String::from_utf8(body).unwrap();
+            let (status, text) = answer(&what);
+            log.lock().unwrap().push((what, head, body));
+            let out = format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                text.len()
+            );
+            let _ = s.write_all(out.as_bytes());
+        }
+    });
+    (address, asked)
+}
+
+#[test]
+fn other_programs() {
+    use serde_json::{json, Value};
+    let (at, asked) = programs(|what| {
+        let v = match what {
+            "GET /library/sections" => json!({"MediaContainer": {"Directory": [
+                {"key": "1", "type": "movie", "Location": [{"path": "/data"}]},
+                {"key": "7", "type": "artist", "Location": [{"path": "/data/music"}]},
+            ]}}),
+            "GET /ScheduledTasks" => json!([
+                {"Key": "Other", "Id": "a"}, {"Key": "RefreshLibrary", "Id": "b12"}]),
+            "GET /api/v1/rootfolder" => json!([{"path": "/data/music/"}, {"path": "/elsewhere"}]),
+            "POST /api" => json!([
+                {"domain": "spotify", "instance_id": "spotify--1"},
+                {"domain": "filesystem_local", "instance_id": "filesystem_local--2"}]),
+            "POST /jsonrpc" => json!({"id": 1, "result": "OK"}),
+            w if w.starts_with("GET /wrong/rest/") => json!({"subsonic-response":
+                {"status": "failed", "error": {"code": 40, "message": "Wrong username"}}}),
+            w if w.starts_with("GET /rest/") => json!({"subsonic-response": {"status": "ok"}}),
+            w if w.contains("/refused") => return ("401 Unauthorized", String::new()),
+            _ => return ("204 No Content", String::new()),
+        };
+        ("200 OK", v.to_string())
+    });
+    let s = Server::start(20);
+    s.allow_changes();
+    let music = s.music();
+    let map = format!("{} → /data/music", music.display());
+    let post = |f: &[(&str, &str)]| s.post("/programs", &encode(f));
+    let add = |kind: &str, url: &str, more: &[(&str, &str)]| {
+        let mut all = vec![("action", "program"), ("kind", kind), ("url", url)];
+        all.extend(more);
+        post(&all)
+    };
+    let scan = |name: &str| post(&[("action", "scan"), ("old", name)]).body;
+    let new = || std::mem::take(&mut *asked.lock().unwrap());
+    // sorting everything leads to a preview only if something may move
+    let may_move = || {
+        let form = encode(&[
+            ("album", "Sorted/<album artist>/<album>/<track> <title>"),
+            (
+                "multidisc",
+                "Sorted/<album artist>/<album>/<disc>/<track> <title>",
+            ),
+            ("compilation", "Sorted/<album>/<track> <title>"),
+            ("single", "Sorted/<artist>/<title>"),
+            ("percent", "40"),
+            ("folder", ""),
+            ("action", "preview"),
+        ]);
+        let a = s.post("/sort", &form);
+        a.head.contains("location: /changes/")
+    };
+    let key = ("secret", "SECRET");
+
+    for (kind, url, more) in [
+        ("plex", at.as_str(), &[][..]),
+        ("plex", "plex:32400", &[key]),
+        ("subsonic", &at, &[key]),
+        ("jellyfin", &at, &[key, ("folders", "music → /x")]),
+        ("jellyfin", &at, &[key, ("folders", "no arrow")]),
+        ("mpd", "http://mpd", &[]),
+    ] {
+        let a = add(kind, url, more);
+        assert_eq!(a.status, 400, "{kind} {url} {more:?}");
+        assert!(a.body.contains("Not saved."));
+    }
+    let folders = ("folders", map.as_str());
+    for (kind, more) in [
+        ("plex", &[key, folders][..]),
+        ("jellyfin", &[key, folders]),
+        ("emby", &[key]),
+        ("subsonic", &[key, ("user", "ann")]),
+        ("lidarr", &[key, folders]),
+        ("music_assistant", &[key]),
+        ("lyrion", &[]),
+        ("kodi", &[key, ("user", "kodi")]),
+    ] {
+        let a = add(kind, &at, more);
+        assert_eq!(a.status, 303, "{kind}: {}", a.body);
+    }
+    assert_eq!(add("plex", &at, &[key]).status, 400, "the name is taken");
+    let page = s.get("/programs").body;
+    assert!(page.contains("Navidrome") && !page.contains("SECRET"));
+
+    // one after the other
+    let ok = |name: &str| {
+        let page = scan(name);
+        assert!(page.contains("has accepted"), "{name}: {page}");
+        let all = new();
+        assert!(!all.is_empty(), "{name}");
+        all
+    };
+    let all = ok("Plex");
+    assert_eq!(
+        all[1].0,
+        "GET /library/sections/7/refresh?path=%2Fdata%2Fmusic"
+    );
+    assert!(all[1].1.contains("x-plex-token: SECRET") && all.len() == 2);
+    let all = ok("Jellyfin");
+    assert_eq!(all[0].0, "POST /Library/Media/Updated");
+    assert!(all[0].1.contains("Token=\"SECRET\""), "{}", all[0].1);
+    let body: Value = serde_json::from_str(&all[0].2).unwrap();
+    assert_eq!(body["Updates"][0]["Path"], "/data/music");
+    let all = ok("Emby");
+    assert_eq!(all[1].0, "POST /ScheduledTasks/Running/b12");
+    assert!(all[1].1.contains("x-emby-token: SECRET"));
+    let all = ok("Navidrome");
+    assert!(
+        all[0].0.contains("/rest/startScan?u=ann&t="),
+        "{}",
+        all[0].0
+    );
+    assert!(!all[0].0.contains("SECRET"));
+    let all = ok("Music Assistant");
+    let body: Value = serde_json::from_str(&all[1].2).unwrap();
+    assert_eq!(body["args"], json!({"providers": ["filesystem_local--2"]}));
+    let all = ok("Lyrion Music Server");
+    assert!(all[0].2.contains("rescan") && !all[0].1.contains("authorization"));
+    let all = ok("Kodi");
+    assert!(all[0].1.contains("authorization: Basic a29kaTpTRUNSRVQ="));
+
+    // Lidarr says which folders are its own, and nothing is moved there from then on
+    let page = scan("Lidarr");
+    let command = new().into_iter().find(|a| a.0.contains("command")).unwrap();
+    let body: Value = serde_json::from_str(&command.2).unwrap();
+    assert_eq!(body["folders"], json!(["/data/music"]));
+    assert_eq!(body["addNewArtists"], false);
+    let here = music.to_string_lossy().into_owned();
+    assert!(page.contains(&here) && page.contains("not in the music folders"));
+    assert!(!page.contains("nothing is moved there"));
+    assert!(may_move());
+    let a = post(&[("action", "fix"), ("folder", here.trim_end_matches('/'))]);
+    assert_eq!(a.status, 303);
+    assert!(scan("Lidarr").contains("nothing is moved there"));
+    new();
+    assert!(!may_move(), "files stay");
+
+    // an empty field keeps the key, but not for another server
+    let edit = |url: &str| add("emby", url, &[("old", "Emby"), ("name", "Emby")]).status;
+    assert_eq!(edit(&at), 303);
+    assert_eq!(edit("http://evil.example"), 400);
+    // what goes wrong is said
+    let wrong = format!("{at}/wrong");
+    let more = [key, ("user", "bob"), ("name", "Wrong")];
+    assert_eq!(add("subsonic", &wrong, &more).status, 303);
+    assert!(scan("Wrong").contains("Wrong username"));
+    assert_eq!(add("webhook", &format!("{at}/refused"), &[]).status, 303);
+    let page = scan("Webhook");
+    assert!(page.contains("does not accept the key") && !page.contains("/refused"));
+    for name in ["Wrong", "Webhook"] {
+        assert_eq!(post(&[("action", "remove"), ("old", name)]).status, 303);
+    }
+    new();
+
+    // after changes, everybody is asked once
+    let rules = [("action", "general"), ("wait", "1"), ("fixed", "")];
+    assert_eq!(post(&rules).status, 303);
+    let run = s.plan(&[("genre", "Jazz"), ("genre", "Metal"), ("target", "Rock")]);
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    let count = |what: &str| {
+        let all = asked.lock().unwrap();
+        all.iter().filter(|a| a.0.starts_with(what)).count()
+    };
+    wait_for("everybody", || {
+        count("POST /jsonrpc.js") == 1 && count("POST /jsonrpc") == 2 && count("POST /api") >= 3
+    });
+    assert_eq!(count("GET /rest/startScan"), 1);
+    assert_eq!(count("POST /Library/Media/Updated"), 1);
+    let all = new();
+    let folders = all.iter().find(|a| a.0.contains("Media/Updated")).unwrap();
+    assert!(folders.2.contains("/data/music/"), "{}", folders.2);
+    assert!(s.get("/activity").body.contains("Scan of Plex"));
+}
+
+#[test]
+fn asked_for_a_scan() {
+    let s = Server::start(20);
+    let hook = |path: &str, body: &str| {
+        s.request("POST", path, "Content-Type: application/json\r\n", body)
+            .status
+    };
+    assert_eq!(hook("/hook/", "{}"), 404);
+    assert_eq!(hook("/hook/x", "{}"), 404, "off");
+    let a = s.post("/programs", "action=key&old=");
+    assert_eq!(a.status, 303, "{}", a.body);
+    let page = s.get("/programs").body;
+    let key = page.split("/hook/").nth(1).unwrap();
+    let key: String = key
+        .chars()
+        .take_while(char::is_ascii_alphanumeric)
+        .collect();
+    assert_eq!(key.len(), 40);
+    s.wait_until_idle();
+    // a login does not matter, the key does
+    let a = s.post(
+        "/access",
+        &encode(&[("new", "long enough"), ("again", "long enough")]),
+    );
+    assert_eq!(a.status, 303, "{}", a.body);
+    assert_eq!(s.request("POST", "/scan", "", "").status, 401);
+    let path = format!("/hook/{key}");
+    let file = s.music().join("Neu.mp3");
+    fs::write(&file, include_bytes!("../../testlib/fixtures/silence.mp3")).unwrap();
+    assert_eq!(hook(&path, r#"{"eventType":"Test"}"#), 204);
+    assert_eq!(
+        hook(&path, r#"{"eventType":"Download","isUpgrade":false}"#),
+        204
+    );
+    assert_eq!(hook(&path, "not json"), 204);
+    assert_eq!(hook(&format!("{path}0"), "{}"), 404);
+    assert_eq!(s.get("/hook/x").status, 405);
+}

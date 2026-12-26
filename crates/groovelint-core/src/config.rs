@@ -2,6 +2,7 @@
 
 use crate::album::{key, Album};
 use crate::check::{REQUIRED, RULES};
+use crate::connect::Connect;
 use crate::edit::id3v1::Sync;
 use crate::export::Profile;
 use crate::inbox::Inbox;
@@ -51,6 +52,7 @@ pub struct Config {
     pub action_group: Vec<Group>,
     pub inbox: Vec<Inbox>,
     pub notify: Notify,
+    pub connect: Connect,
     pub ignore: Vec<Ignore>,
 }
 
@@ -76,6 +78,7 @@ impl Default for Config {
             action_group: Vec::new(),
             inbox: Vec::new(),
             notify: Notify::default(),
+            connect: Connect::default(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -510,6 +513,7 @@ impl Config {
         }
         self.backup.validate()?;
         self.notify.check()?;
+        self.connect.check()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {
                 return Err(t!("every action group needs its own name").to_owned());
@@ -559,7 +563,11 @@ impl Config {
                 .metadata()
                 .map_or(0o644, |m| m.permissions().mode() & 0o777);
             let keys = [&self.online.acoustid_key, &self.online.acoustid_user];
-            if keys.iter().any(|k| !k.is_empty()) || !self.notify.target.is_empty() {
+            if keys.iter().any(|k| !k.is_empty())
+                || !self.notify.target.is_empty()
+                || !self.connect.key.is_empty()
+                || !self.connect.program.is_empty()
+            {
                 mode &= 0o700;
             }
             f.set_permissions(std::fs::Permissions::from_mode(mode | 0o600))?;
@@ -573,6 +581,18 @@ impl Config {
 
     pub fn may_write(&self, library: &Path) -> bool {
         self.writable.iter().any(|w| Path::new(w) == library)
+    }
+
+    /// Another program knows where this file is, so it must stay there. New music in
+    /// an inbox is not known to anybody yet.
+    pub fn is_fixed(&self, library: &Path, path: &Path) -> bool {
+        let fixed = &self.connect.fixed;
+        let new = |i: &Inbox| {
+            path.starts_with(&i.folder) || (!i.unclear.is_empty() && path.starts_with(&i.unclear))
+        };
+        !fixed.is_empty()
+            && fixed.iter().any(|f| library.join(path).starts_with(f))
+            && !self.inbox.iter().any(new)
     }
 
     pub fn has(&self, feature: Feature) -> bool {

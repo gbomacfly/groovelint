@@ -31,8 +31,10 @@ Only the latest version gets fixes.
   passwords, it does not encrypt them.
 - When adding an SFTP target, enter the host key. Without it, groovelint cannot notice if another
   computer pretends to be your server.
-- `groovelint.toml` can hold your keys for AcoustID and the addresses for notifications. Once groovelint has
-  saved one, only the owner may read the file. Backups contain it. The web UI never shows an address again.
+- `groovelint.toml` can hold your keys for AcoustID, addresses for notifications, and keys and passwords of other
+  programs. Once groovelint has saved one, only the owner may read the file. Backups contain it. The web UI never
+  shows them again.
+- `/hook/KEY` needs no login, but a random key that you have to create first. It can only start a scan.
 - Without a password, groovelint only answers to addresses and names of home networks, so that no website
   can pretend to be your server (DNS rebinding). `GROOVELINT_HOSTS` allows further names; use it only if
   something else in front of it asks for a login.

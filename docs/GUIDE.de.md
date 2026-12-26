@@ -23,6 +23,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [Vorschau und Undo](#vorschau-und-undo)
 - [Aktivität](#aktivität)
 - [Benachrichtigungen](#benachrichtigungen)
+- [Andere Programme](#andere-programme)
 - [Sprache und Farben](#sprache-und-farben)
 - [Backup und Umzug](#backup-und-umzug)
 - [Was ins Internet geht](#was-ins-internet-geht)
@@ -381,7 +382,7 @@ hingehören.
 Ausnahmen für `path-wrong` gelten auch hier: Solche Ordner bleiben, wie sie sind.
 
 **Andere Programme finden deine Musik über den Pfad.** Traktor und rekordbox müssen die verschobenen
-Dateien neu suchen. Musik, die Lidarr verwaltet, überlass Lidarr: Es hielte verschobene Dateien für
+Dateien neu suchen. Schütz Ordner, die [Lidarr](#lidarr) verwaltet: Es hielte verschobene Dateien für
 fehlend. Jellyfin will für jedes Album einen eigenen Ordner; nimm dort *Künstler zuerst*.
 
 ## Playlists
@@ -668,6 +669,58 @@ mehreren Diensten, gibt es keinen zweiten Versuch, damit niemand eine Nachricht 
 In Adressen und Diensten stecken oft Geheimnisse, deshalb zeigt die Seite sie nie wieder an. Sie stehen in der
 `groovelint.toml`, die nur noch ihr Besitzer lesen darf, sobald groovelint ein Ziel gespeichert hat, und in Backups.
 
+## Andere Programme
+
+Medienserver und Player müssen deine Dateien neu lesen, nachdem groovelint sie geändert hat. *Einstellungen → Andere
+Programme* erledigt das von selbst: nach geänderten Tags und Covern, nach dem Verschieben und nach einem Undo.
+groovelint wartet, bis eine Minute lang nichts passiert ist. Ein langer Lauf führt also zu einem einzigen Scan.
+
+| Programm | Du brauchst | Nur geänderte Ordner |
+|---|---|---|
+| Plex | das X-Plex-Token | ja |
+| Jellyfin, Emby | einen API-Schlüssel | ja |
+| Navidrome, Gonic, Airsonic und andere mit der Schnittstelle von Subsonic | Benutzer und Passwort eines Administrators | nein, aber Navidrome überspringt Unverändertes |
+| Lidarr | den API-Schlüssel | ja |
+| Music Assistant | ein langlebiges Token | nein; nur Quellen mit Dateien, keine Streamingdienste |
+| Kodi | Steuerung über HTTP, mit Benutzer und Passwort, falls gesetzt | ja, wenn es ein Ordner ist |
+| Lyrion Music Server, MPD | ein Passwort, falls gesetzt | nein |
+| Webhook | – | schickt die Liste |
+
+**Ordner:** Dieselbe Musik heißt in einem anderen Container oft anders. Ist sie hier `/music` und in Plex
+`/data/music`, trag `/music → /data/music` ein. Dann werden nur geänderte Ordner durchsucht, was bei großen
+Bibliotheken viel schneller geht. Ohne Eintrag durchsucht das Programm alles.
+
+*Jetzt scannen* ist zugleich der Test. Antwortet ein Programm nicht, versucht es groovelint nach 1 und 10 Minuten
+noch einmal, danach ist es ein Problem für die [Benachrichtigungen](#benachrichtigungen). *Aktivität* zeigt jeden Scan.
+
+**Webhook** ist für alles andere, etwa eine Automation in Home Assistant. Er bekommt
+`{"event": "changed", "folders": ["/data/music/…"]}`; die Liste gibt es nur, wenn du Ordner eingetragen hast, und bei
+mehr als 50 ist sie leer.
+
+### Lidarr
+
+Lidarr merkt sich, wo seine Dateien liegen. Verschobene hält es für fehlend und lädt sie womöglich neu. Sag
+groovelint deshalb, welche Ordner zu Lidarr gehören:
+
+1. Füg Lidarr unter *Andere Programme* hinzu, mit Ordnern, falls sie dort anders heißen.
+2. *Jetzt scannen* zeigt die Ordner von Lidarr. *In diesen Ordnern nichts verschieben* schützt sie: Weder *Sortieren*
+   noch das automatische Einsortieren noch ein [Eingang](#eingang) verschiebt Dateien von dort, und *Probleme* meldet
+   ihren Ort nicht. Tags und Cover lassen sich weiter ändern.
+3. Stell in Lidarr *Settings → Metadata → Write metadata to audio files* so ein, dass es deine Änderungen nicht
+   überschreibt, zum Beispiel auf *For new downloads only*.
+
+Ein Eingang darf in so einem Ordner liegen und auch dorthin einsortieren.
+
+**Lidarr meldet sich bei groovelint:** Auf Netzlaufwerken bemerkt groovelint neue Dateien nicht selbst. Erzeug unter
+*Andere Programme* eine Adresse und trag sie in Lidarr unter *Settings → Connect → + → Webhook* ein, Methode *POST*, mit
+Import, Upgrade, Rename und Retag. Jedes andere Programm kann die Adresse auch benutzen:
+
+```
+curl -X POST http://SERVER:3230/hook/SCHLÜSSEL
+```
+
+Sie braucht keine Anmeldung. Wer sie kennt, kann einen Scan starten, aber nichts sehen oder ändern.
+
 ## Sprache und Farben
 
 Beides steht im Menü unter *Einstellungen*. Jeder Browser wählt für sich; ohne Wahl richtet sich groovelint nach
@@ -714,6 +767,7 @@ sieht auch deine IP-Adresse.
 | AcoustID | Erkennen am Klang | Fingerabdruck und Länge der Datei, deine beiden Keys |
 | Ziele von rclone | Backups | die Backup-Datei |
 | Ziele von Benachrichtigungen | [Nachrichten](#benachrichtigungen) | Namen von Dateien und Ordnern, Probleme, die Adresse von groovelint, falls du sie eingetragen hast |
+| [Andere Programme](#andere-programme) | deren Scan | der Schlüssel für das Programm, Namen geänderter Ordner, falls du Ordner eingetragen hast |
 
 Deine Musik selbst wird nie gesendet. Es gibt keine Statistiken, und groovelint sucht nicht nach Updates. Dein
 Browser lädt alles nur von groovelint, auch Bilder aus dem Netz.
