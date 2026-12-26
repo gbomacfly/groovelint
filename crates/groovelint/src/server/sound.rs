@@ -1,5 +1,6 @@
 //! Recognizing files by their sound, for single tracks and for albums without tags.
 
+use super::activity::Background;
 use super::covers::load;
 use super::files::store_plans;
 use super::*;
@@ -9,6 +10,7 @@ use groovelint_core::album::Album;
 use groovelint_core::db::File;
 use groovelint_core::matching::{alike, plan_single, Heard, Single};
 use groovelint_core::sound::supported;
+use groovelint_core::{i18n, t, text};
 
 /// Files on one page.
 pub const MOST_FILES: usize = 500;
@@ -107,7 +109,7 @@ pub(super) async fn show(State(app): State<Arc<App>>, Query(q): Query<Place>) ->
     blocking(move || {
         let view = app.fresh_view()?;
         let Some(all) = load(&app, q.lib, &q.folder)? else {
-            return Ok(not_found("This music folder is unknown."));
+            return Ok(not_found(t!("This music folder is unknown.")));
         };
         let whole = {
             let files = &all.files;
@@ -157,7 +159,7 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let folder = field(&form, "folder").unwrap_or_default().to_owned();
         let back = Redirect::to(&ui::sound::url(lib, &folder)).into_response();
         let Some(all) = load(&app, lib, &folder)? else {
-            return Ok(not_found("This music folder is unknown."));
+            return Ok(not_found(t!("This music folder is unknown.")));
         };
         let mut files = all.files;
         files.retain(|f| f.path.parent() == Some(Path::new(&folder)) && f.sheet.is_none());
@@ -173,8 +175,8 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 let config = app.fresh_view()?.config.clone();
                 if !config.may_write(&all.library.path) {
                     let text =
-                        "groovelint may not change files here yet. Allow it in the settings.";
-                    let page = html(ui::message("This does not work", text));
+                        t!("groovelint may not change files here yet. Allow it in the settings.");
+                    let page = html(ui::message(t!("This does not work"), text));
                     return Ok((StatusCode::BAD_REQUEST, page).into_response());
                 }
                 let replace = field(&form, "mode") == Some("replace");
@@ -196,9 +198,9 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                         Err(e) => left.push(format!("{}: {e}", f.path.display())),
                     }
                 }
-                let title = "Recognized by their sound".to_owned();
+                let title = t!("Recognized by their sound").to_owned();
                 return Ok(match store_plans(&app, title, &plans, &left)? {
-                    Err(e) => html(ui::message("Nothing to do", &e)),
+                    Err(e) => html(ui::message(t!("Nothing to do"), &e)),
                     Ok(run) => to_run(Some(run)),
                 });
             }
@@ -238,21 +240,19 @@ pub(super) fn start(
         return Ok(());
     }
     let (app, root) = (app.clone(), root.to_path_buf());
+    let language = i18n::current();
     std::thread::Builder::new()
         .name("sound".into())
         .spawn(move || {
-            let _end = End(&app);
+            let about = (text!("Recognize by sound"), "/match");
+            let _job = Background::begin(&app, language, about, |o| {
+                let mut job = lock(&o.sound_job);
+                job.progress.running = false;
+                job.progress.clone()
+            });
             listen_to(&app, &root, &files);
         })?;
     Ok(())
-}
-
-struct End<'a>(&'a App);
-
-impl Drop for End<'_> {
-    fn drop(&mut self) {
-        lock(&self.0.online.sound_job).progress.running = false;
-    }
 }
 
 fn listen_to(app: &App, root: &Path, files: &[File]) {

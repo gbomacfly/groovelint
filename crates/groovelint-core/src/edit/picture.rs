@@ -3,6 +3,7 @@
 
 use super::{Format, Result};
 use crate::cover::image_type;
+use crate::t;
 use lofty::config::ParsingMode;
 use lofty::picture::{MimeType, Picture, PictureInformation, PictureType};
 
@@ -17,9 +18,9 @@ const FRONT: u8 = 3;
 
 /// The picture data of a new front cover.
 pub(super) fn front(format: Format, image: &[u8]) -> Result<Raw> {
-    let mime = image_type(image).ok_or("not a picture")?;
+    let mime = image_type(image).ok_or(t!("not a picture"))?;
     if !matches!(mime, "image/jpeg" | "image/png") {
-        return Err("only JPEG and PNG can be embedded".to_owned());
+        return Err(t!("only JPEG and PNG can be embedded").to_owned());
     }
     Ok(match format {
         Format::Ape => {
@@ -117,7 +118,7 @@ pub(super) fn from_ape(item: &[u8]) -> Raw {
 pub(super) fn to_ape(raw: &[u8]) -> Result<Vec<u8>> {
     let item = raw
         .strip_prefix(&[APE])
-        .ok_or("picture of another format")?;
+        .ok_or(t!("picture of another format"))?;
     Ok(item.to_vec())
 }
 
@@ -142,9 +143,9 @@ pub(super) fn from_flac(picture: &Picture, info: PictureInformation) -> Raw {
 pub(super) fn to_flac(raw: &[u8]) -> Result<(Picture, PictureInformation)> {
     let block = raw
         .strip_prefix(&[FLAC])
-        .ok_or("picture of another format")?;
+        .ok_or(t!("picture of another format"))?;
     Picture::from_flac_bytes(block, false, ParsingMode::Strict)
-        .map_err(|e| format!("the picture: {e}"))
+        .map_err(|e| t!("the picture: {}", e))
 }
 
 pub(super) fn from_mp4(picture: &Picture) -> Raw {
@@ -160,7 +161,7 @@ pub(super) fn from_mp4(picture: &Picture) -> Raw {
 
 pub(super) fn to_mp4(raw: &[u8]) -> Result<Picture> {
     let [MP4, mime, data @ ..] = raw else {
-        return Err("picture of another format".to_owned());
+        return Err(t!("picture of another format").to_owned());
     };
     let picture = Picture::unchecked(data.to_vec());
     let mime = match mime {
@@ -180,7 +181,7 @@ pub(super) fn from_id3(flags: [u8; 2], data: &[u8]) -> Raw {
 pub(super) fn to_id3(raw: &[u8]) -> Result<([u8; 2], Vec<u8>)> {
     match raw {
         [ID3, a, b, data @ ..] => Ok(([*a, *b], data.to_vec())),
-        _ => Err("picture of another format".to_owned()),
+        _ => Err(t!("picture of another format").to_owned()),
     }
 }
 

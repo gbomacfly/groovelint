@@ -1,5 +1,7 @@
 //! Path templates such as `<genre>/<artist>/<album>[ (<year>)]/<track> - <title>`.
 
+use crate::i18n::tr;
+use crate::t;
 use std::fmt;
 
 type Result<T> = std::result::Result<T, String>;
@@ -71,26 +73,28 @@ impl Template {
             let mut next = c.len_utf8();
             match c {
                 '<' => {
-                    let end = rest.find('>').ok_or("A “<” has no “>”.")?;
+                    let end = rest.find('>').ok_or(t!("A “<” has no “>”."))?;
                     let name = &rest[1..end];
-                    let token = Token::parse(name)
-                        .ok_or_else(|| format!("There is no field “<{name}>”."))?;
+                    let token =
+                        Token::parse(name).ok_or_else(|| t!("There is no field “<{}>”.", name))?;
                     inner
                         .as_mut()
                         .unwrap_or(&mut outer)
                         .push(Part::Token(token));
                     next = end + 1;
                 }
-                '[' if inner.is_some() => return Err("“[” within “[ ]” is not possible.".into()),
+                '[' if inner.is_some() => {
+                    return Err(t!("“[” within “[ ]” is not possible.").into())
+                }
                 '[' => inner = Some(Vec::new()),
                 ']' => {
-                    let parts = inner.take().ok_or("A “]” has no “[”.")?;
+                    let parts = inner.take().ok_or(t!("A “]” has no “[”."))?;
                     if !parts.iter().any(|p| matches!(p, Part::Token(_))) {
-                        return Err("“[ ]” needs a field, such as [ (<year>)].".into());
+                        return Err(t!("“[ ]” needs a field, such as [ (<year>)].").into());
                     }
                     outer.push(Part::Optional(parts));
                 }
-                '>' => return Err("A “>” has no “<”.".into()),
+                '>' => return Err(t!("A “>” has no “<”.").into()),
                 c => {
                     let to = inner.as_mut().unwrap_or(&mut outer);
                     match to.last_mut() {
@@ -102,11 +106,11 @@ impl Template {
             rest = &rest[next..];
         }
         if inner.is_some() {
-            return Err("A “[” has no “]”.".into());
+            return Err(t!("A “[” has no “]”.").into());
         }
         let out = Self(outer);
         if !out.name_has(Token::Title) {
-            return Err("The file name, after the last “/”, needs <title>.".into());
+            return Err(t!("The file name, after the last “/”, needs <title>.").into());
         }
         Ok(out)
     }
@@ -138,7 +142,7 @@ impl Template {
                 Part::Text(t) => out += t,
                 Part::Token(t) => match value(*t).as_deref().and_then(clean) {
                     Some(v) => out += &v,
-                    None => return Err(format!("no {}", t.describe())),
+                    None => return Err(t!("no {}", tr(t.describe()))),
                 },
                 Part::Optional(inner) => {
                     let texts: Option<Vec<String>> = inner

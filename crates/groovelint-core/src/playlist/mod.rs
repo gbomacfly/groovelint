@@ -8,6 +8,7 @@ pub use repair::Index;
 
 use crate::db::File;
 use crate::sort::lists::{plain, relative};
+use crate::t;
 use std::path::{Path, PathBuf};
 
 /// Larger files are no playlists.
@@ -503,11 +504,11 @@ impl Playlist {
 
 /// Playlists written by a program or person, below this folder.
 pub fn read(library: &Path, path: &Path) -> Result<Playlist, String> {
-    let format = Format::of(path).ok_or("this is no playlist")?;
+    let format = Format::of(path).ok_or(t!("this is no playlist"))?;
     let full = library.join(path);
     let about = std::fs::symlink_metadata(&full).map_err(|e| e.to_string())?;
     if !about.is_file() || about.len() > LARGEST {
-        return Err("this is no playlist".to_owned());
+        return Err(t!("this is no playlist").to_owned());
     }
     let data = std::fs::read(&full).map_err(|e| e.to_string())?;
     Ok(Playlist::parse(&data, format))

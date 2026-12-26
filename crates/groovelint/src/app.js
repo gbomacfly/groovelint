@@ -4,6 +4,8 @@ let edited = false;
 document.addEventListener("input", () => (edited = true));
 // a run of changes that is not finished yet
 const progress = document.getElementById("progress");
+// in the menu: how many jobs run or wait
+const jobs = document.getElementById("jobs");
 // copies for another drive
 const exporting = document.getElementById("export-running");
 let running = status?.dataset.running === "true" || !!document.getElementById("backup-running") || !!exporting;
@@ -19,12 +21,16 @@ async function poll() {
       exporting.textContent = s.export;
     }
     status.textContent = s.text;
+    if (jobs) {
+      jobs.textContent = s.jobs;
+      jobs.hidden = !s.jobs;
+    }
     if (progress) {
       const run = Number(progress.dataset.run);
       if (!s.pending.includes(run)) return location.reload();
       if (s.run === run) progress.textContent = s.text;
     }
-    if (running && !s.running) {
+    if (running && !s.running && !document.getElementById("activity")) {
       // never throw away something typed or ticked
       const typing = document.activeElement?.matches("input, textarea, select") || edited;
       // the file browser keeps its selection
@@ -32,7 +38,7 @@ async function poll() {
     }
     running = s.running || s.backup || !!s.export;
   } catch {
-    status.textContent = "Server not reachable";
+    status.textContent = _("Server not reachable");
   }
   setTimeout(poll, running ? 1000 : 15000);
 }
@@ -51,7 +57,7 @@ document.querySelector('input[type="file"]')?.addEventListener("change", (e) => 
   if (choice && e.target.files.length) choice.checked = true;
   // the server would cut the connection in the middle of the upload
   const large = [...e.target.files].some((f) => f.size > Number(e.target.dataset.max));
-  e.target.setCustomValidity(large ? "This picture is too large." : "");
+  e.target.setCustomValidity(large ? _("This picture is too large.") : "");
   e.target.reportValidity();
 });
 
@@ -73,11 +79,45 @@ if (online && !online.querySelector("form")) {
       online.replaceChildren(...page.body.childNodes);
       for (const img of online.querySelectorAll("img.cover")) img.addEventListener("error", () => img.closest("a").remove());
     })
-    .catch(() => (online.textContent = "The server is not reachable."));
+    .catch(() => (online.textContent = _("The server is not reachable.")));
 }
 
 // artists are being looked up in the background
 if (document.getElementById("lookup")) {
   // never throw away something typed or chosen
   setInterval(() => !edited && !document.activeElement?.matches("select, textarea") && location.reload(), 5000);
+}
+
+// what runs in the background, always as it is now
+const activity = document.getElementById("activity");
+if (activity) {
+  setInterval(async () => {
+    // a button must not vanish under the finger, and the keyboard keeps its place
+    if (document.hidden || activity.querySelector(":active, :focus")) return;
+    try {
+      const answer = await fetch("/activity?part=1");
+      if (answer.status === 401) return location.reload();
+      const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+      activity.replaceChildren(...page.body.childNodes);
+    } catch {
+      // the line at the top says that the server is gone
+    }
+  }, 2000);
+}
+
+// the menus close like all others; without this script only by themselves
+const menus = [...document.querySelectorAll(".top .menu")];
+const closeMenus = (but) => menus.forEach((m) => m !== but && (m.open = false));
+for (const m of menus) m.addEventListener("toggle", () => m.open && closeMenus(m));
+document.addEventListener("click", (e) => closeMenus(e.target.closest(".top .menu")));
+document.addEventListener("keydown", (e) => {
+  const open = menus.find((m) => m.open);
+  if (e.key !== "Escape" || !open) return;
+  open.open = false;
+  open.querySelector("summary").focus();
+});
+// colours and language apply at once
+for (const select of document.querySelectorAll('form[action="/look"] select')) {
+  select.form.querySelector("button").hidden = true;
+  select.addEventListener("change", () => select.form.submit());
 }

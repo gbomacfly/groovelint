@@ -3,6 +3,7 @@
 use super::*;
 use crate::server::matching::{Found, Overview, Row, Subject};
 use groovelint_core::matching::{Names, Part, Release, Tone};
+use groovelint_core::t;
 
 pub use crate::server::matching::possible;
 
@@ -64,8 +65,8 @@ fn hidden(s: &Subject) -> Html {
 
 fn consent() -> Html {
     html! {
-        p { "groovelint can compare your albums with MusicBrainz, a free database of music. Artists and titles of the albums are sent there, and your IP address; never files. This also switches on the information on the pages of the library, which asks MusicBrainz and Wikipedia." }
-        button .primary name="action" value="on" { "Switch on" }
+        p { (t!("groovelint can compare your albums with MusicBrainz, a free database of music. Artists and titles of the albums are sent there, and your IP address; never files. This also switches on the information on the pages of the library, which asks MusicBrainz and Wikipedia.")) }
+        button .primary name="action" value="on" { (t!("Switch on")) }
     }
 }
 
@@ -76,8 +77,8 @@ pub fn switched_off(s: &Subject) -> Html {
 pub fn failed(s: &Subject, error: &str) -> Html {
     html! {
         div .notice {
-            p { "MusicBrainz could not be asked: " (visible(error)) }
-            a href=(full(s, "/match/album", s.release.as_deref())) { "Try again" }
+            p { (t!("MusicBrainz could not be asked: {}", visible(error))) }
+            a href=(full(s, "/match/album", s.release.as_deref())) { (t!("Try again")) }
         }
     }
 }
@@ -86,21 +87,21 @@ pub fn album(app: &App, view: &View, s: &Subject) -> Html {
     let here = url(s.lib, &s.folder, &s.album);
     let part = full(s, "/match/part", s.release.as_deref());
     page(
-        "Matching",
+        t!("Matching"),
         html! {
             (header(app, view, &here))
             main {
-                p { a href=(folder_url(s.lib, &s.folder)) { "Back to the album" } " · " a href="/match" { "All albums" } }
+                p { a href=(folder_url(s.lib, &s.folder)) { (t!("Back to the album")) } " · " a href="/match" { (t!("All albums")) } }
                 h1 { @if s.album.is_empty() { (visible(&folder_name(&s.folder))) } @else { (visible(&s.album)) } }
                 p .path { (visible(&folder_name(&s.folder))) }
                 @let job = lock(&app.online.sound_job).clone();
                 @if job.progress.running && job.place == (s.lib, s.folder.clone()) {
-                    div #lookup .notice { "Listening: " (job.progress.done) " of " (job.progress.total) " files" }
+                    div #lookup .notice { (t!("Listening: {} of {} files", job.progress.done, job.progress.total)) }
                 } @else {
-                @if let (true, Some(e)) = (job.place == (s.lib, s.folder.clone()), &job.progress.error) { p .notice { "Last problem: " (visible(e)) } }
+                @if let (true, Some(e)) = (job.place == (s.lib, s.folder.clone()), &job.progress.error) { p .notice { (t!("Last problem: {}", visible(e))) } }
                 section #online data-src=(part) aria-live="polite" {
-                    p .muted { "Comparing with MusicBrainz … This can take a few seconds, because it answers only one question per second." }
-                    noscript { p { a href=(part) { "Show the comparison" } } }
+                    p .muted { (t!("Comparing with MusicBrainz … This can take a few seconds, because it answers only one question per second.")) }
+                    noscript { p { a href=(part) { (t!("Show the comparison")) } } }
                 }
                 }
             }
@@ -111,18 +112,18 @@ pub fn album(app: &App, view: &View, s: &Subject) -> Html {
 fn search(f: &Found<'_>) -> Html {
     html! {
         details open[f.releases.is_empty()] {
-            summary { "Look for something else" }
+            summary { (t!("Look for something else")) }
             form .online-search method="get" action="/match/album" {
                 (hidden(f.subject))
-                label { "Artist" input type="text" name="artist" value=(f.sought.artist) autocomplete="off"; }
-                label { "Album" input type="text" name="title" value=(f.sought.title) required autocomplete="off"; }
-                button { "Search" }
+                label { (t!("Artist")) input type="text" name="artist" value=(f.sought.artist) autocomplete="off"; }
+                label { (t!("Album")) input type="text" name="title" value=(f.sought.title) required autocomplete="off"; }
+                button { (t!("Search")) }
             }
             form .online-search method="get" action="/match/album" {
                 (hidden(f.subject))
-                label { "Or paste the address of an album or an edition"
+                label { (t!("Or paste the address of an album or an edition"))
                     input type="text" name="id" placeholder="https://musicbrainz.org/release/…" required autocomplete="off"; }
-                button { "Use this" }
+                button { (t!("Use this")) }
             }
         }
     }
@@ -148,7 +149,7 @@ fn edition(r: &Release) -> String {
         (l, "") => l.to_owned(),
         (l, c) => format!("{l} ({c})"),
     };
-    let tracks = format!("{} tracks", r.tracks());
+    let tracks = t!("{} tracks", r.tracks());
     let all = [
         &r.date,
         &r.country,
@@ -206,49 +207,49 @@ pub fn part(f: &Found<'_>) -> Html {
             p { (visible(&edition(r))) " · " a href={ "https://musicbrainz.org/release/" (r.id) } target="_blank" rel="noreferrer" { "MusicBrainz" } }
             p .verdict {
                 strong { (m.score) " %" } " "
-                @if f.shown == 0 && f.ranked.sure { span .sure { "Hardly any doubt" } } @else { "Please have a look" }
+                @if f.shown == 0 && f.ranked.sure { span .sure { (t!("Hardly any doubt")) } } @else { (t!("Please have a look")) }
             }
             ul .reasons {
                 @for (tone, text) in &m.reasons {
-                    @let (class, sign, say) = match tone { Tone::Good => ("good", "✓", "fits"), Tone::Doubt => ("doubt", "?", "doubtful"), Tone::Bad => ("bad", "✗", "does not fit") };
+                    @let (class, sign, say) = match tone { Tone::Good => ("good", "✓", "fits"), Tone::Doubt => ("doubt", "?", "doubtful"), Tone::Bad => ("bad", "✗", t!("does not fit")) };
                     li class=(class) { span .sign aria-hidden="true" { (sign) } span .sr { (say) ": " } (visible(text)) }
                 }
                 @if f.shown == 0 && f.ranked.editions {
-                    li .doubt { span .sign aria-hidden="true" { "?" } "Several editions fit equally well. If you know yours, choose it above; it only matters for date, label, barcode and IDs." }
+                    li .doubt { span .sign aria-hidden="true" { "?" } (t!("Several editions fit equally well. If you know yours, choose it above; it only matters for date, label, barcode and IDs.")) }
                 }
             }
             div .actions {
-                (wrong(f, &r.group, "reject", "Not this album"))
-                (wrong(f, &r.id, "reject", "Not this edition"))
+                (wrong(f, &r.group, "reject", t!("Not this album")))
+                (wrong(f, &r.id, "reject", t!("Not this edition")))
             }
             (table(f, r, m))
             @if f.locked {
                 div .notice {
-                    strong { "groovelint may not change files here yet. " }
-                    "Allow it in the " a href="/settings" { "settings" } "."
+                    strong { (t!("groovelint may not change files here yet.")) " " }
+                    (t!("Allow it in the")) " " a href="/settings" { (t!("settings")) } "."
                 }
             } @else if !m.pairs.is_empty() { (take(f, r)) }
         } @else {
-            p { "Nothing found on MusicBrainz." }
+            p { (t!("Nothing found on MusicBrainz.")) }
         }
         @if f.new > 0 && !f.ranked.sure {
             @if f.can_listen {
                 form method="post" action="/match/album" .actions {
                     (hidden(f.subject))
-                    button name="action" value="listen" { "Recognize by sound" }
-                    span .muted { "Files to listen to: " (f.new) ", about half a second each" }
+                    button name="action" value="listen" { (t!("Recognize by sound")) }
+                    span .muted { (t!("Files to listen to: {}, about half a second each", f.new)) }
                 }
             } @else {
-                p .muted { "groovelint can also recognize music by its sound. " a href="/settings#acoustid" { "Set it up" } }
+                p .muted { (t!("groovelint can also recognize music by its sound.")) " " a href="/settings#acoustid" { (t!("Set it up")) } }
             }
         }
         (search(f))
         @if !f.rejected.is_empty() {
             details {
-                summary { "Rejected: " (f.rejected.len()) }
+                summary { (t!("Rejected: {}", f.rejected.len())) }
                 ul .rejected {
                     @for id in &f.rejected {
-                        li { code { (id) } " " (wrong(f, id, "allow", "Allow again")) }
+                        li { code { (id) } " " (wrong(f, id, "allow", t!("Allow again"))) }
                     }
                 }
             }
@@ -261,7 +262,7 @@ fn table(f: &Found<'_>, r: &Release, m: &groovelint_core::matching::Match) -> Ht
     html! {
         div .scroll {
             table .match {
-                thead { tr { th { "No." } th { "Title" } th { "Artist" } th { "Length" } th { "Yours" } th { "File" } } }
+                thead { tr { th { (t!("No.")) } th { (t!("Title")) } th { (t!("Artist")) } th { (t!("Length")) } th { (t!("Yours")) } th { (t!("File")) } } }
                 tbody {
                     @for (n, (disc, number, song)) in r.songs().enumerate() {
                         @let pair = m.of_song(n);
@@ -273,13 +274,13 @@ fn table(f: &Found<'_>, r: &Release, m: &groovelint_core::matching::Match) -> Ht
                             td .change { (versus(track.and_then(|t| t.artist.as_deref()), &song.artist)) }
                             td { @if song.length_ms > 0 { (duration(song.length_ms)) } }
                             td { @if let Some(t) = track { (duration(t.duration_ms)) } }
-                            td .file { @match file { Some(f) => (visible(&name_of(&f.path))), None => "missing" } }
+                            td .file { @match file { Some(f) => (visible(&name_of(&f.path))), None => (t!("missing")) } }
                         }
                     }
                     @for (_, file) in f.album.files.iter().enumerate().filter(|(i, _)| m.of_file(*i).is_none()) {
                         tr .affected {
                             td {}
-                            td colspan="2" { "Not on this release" }
+                            td colspan="2" { (t!("Not on this release")) }
                             td {}
                             td { @if let Ok(t) = &file.track { (duration(t.duration_ms)) } }
                             td .file { (visible(&name_of(&file.path))) }
@@ -302,29 +303,29 @@ fn take(f: &Found<'_>, r: &Release) -> Html {
             (hidden(f.subject))
             input type="hidden" name="release" value=(r.id);
             fieldset {
-                legend { "What to take over" }
+                legend { (t!("What to take over")) }
                 div .parts {
                     @for p in Part::ALL {
                         label { (p.name())
                             select name=(p.id()) {
-                                option value="replace" selected[f.take.replace.contains(&p)] { "from MusicBrainz" }
-                                option value="fill" selected[f.take.fill.contains(&p)] { "only if empty" }
-                                option value="" selected[!f.take.replace.contains(&p) && !f.take.fill.contains(&p)] { "keep mine" }
+                                option value="replace" selected[f.take.replace.contains(&p)] { (t!("from MusicBrainz")) }
+                                option value="fill" selected[f.take.fill.contains(&p)] { (t!("only if empty")) }
+                                option value="" selected[!f.take.replace.contains(&p) && !f.take.fill.contains(&p)] { (t!("keep mine")) }
                             }
                         }
                     }
                 }
-                label .names { "Names of artists, albums and tracks"
+                label .names { (t!("Names of artists, albums and tracks"))
                     select name="names" {
                         @for n in Names::ALL { option value=(n.id()) selected[f.take.names == n] { (n.title()) } }
                     }
-                    span .muted { "Your language is “" (visible(&f.language)) "”, see " a href="/settings#online" { "settings" } ". Titles have other names only where MusicBrainz has a transliterated edition." }
+                    span .muted { (t!("Your language is “{}”, see", visible(&f.language))) " " a href="/settings#online" { (t!("settings")) } (t!(". Titles have other names only where MusicBrainz has a transliterated edition.")) }
                 }
                 label .check { input type="checkbox" name="first_date" value="1" checked[f.take.first_date];
-                    span { "Date of the first edition" @if !r.first_date.is_empty() { " (" (visible(&r.first_date)) ")" } } }
+                    span { (t!("Date of the first edition")) @if !r.first_date.is_empty() { " (" (visible(&r.first_date)) ")" } } }
                 label .check { input type="checkbox" name="remember" value="1" checked;
-                    span { "Remember this choice" br; span .muted { "Also for many albums at once" } } }
-                div .actions { button .primary name="action" value="plan" { "Preview" } }
+                    span { (t!("Remember this choice")) br; span .muted { (t!("Also for many albums at once")) } } }
+                div .actions { button .primary name="action" value="plan" { (t!("Preview")) } }
             }
         }
     }
@@ -346,65 +347,65 @@ fn list(rows: &[Row]) -> Html {
                 }
             }
         }
-        @if rows.len() > SHOWN { p { "… and " (rows.len() - SHOWN) " more" } }
+        @if rows.len() > SHOWN { p { (t!("… and {} more", rows.len() - SHOWN)) } }
     }
 }
 
 pub fn overview(app: &App, view: &View, o: &Overview) -> Html {
     let p = &o.job;
     page(
-        "Matching",
+        t!("Matching"),
         html! {
             (header(app, view, "/match"))
             main {
-                h1 { "Matching" }
-                p .muted { "Compares whole albums with MusicBrainz: titles, lengths, order and number of tracks. You see a preview before anything changes." }
+                h1 { (t!("Matching")) }
+                p .muted { (t!("Compares whole albums with MusicBrainz: titles, lengths, order and number of tracks. You see a preview before anything changes.")) }
                 @if !view.config.online.enabled {
                     form method="post" action="/match" { fieldset { legend { "MusicBrainz" } (consent()) } }
                 } @else {
                     @if p.running {
                         div #lookup .notice .row {
-                            span { "Comparing: " (p.done) " of " (p.total) " albums. You can leave this page." }
-                            form method="post" action="/match" { button name="action" value="stop" { "Stop" } }
+                            span { (t!("Comparing: {} of {} albums. You can leave this page.", p.done, p.total)) }
+                            form method="post" action="/match" { button name="action" value="stop" { (t!("Stop")) } }
                         }
                     }
-                    @if let Some(e) = &p.error { p .notice { "Last problem: " (visible(e)) } }
+                    @if let Some(e) = &p.error { p .notice { (t!("Last problem: {}", visible(e))) } }
                     p {
-                        "Albums: " (o.albums) ". Already matched: " (o.matched) ". "
-                        @if o.planned > 0 { "In a " a href="/changes" { "preview" } ": " (o.planned) ". " }
-                        "Not compared yet: " (o.open) "."
+                        (t!("Albums: {}. Already matched: {}.", o.albums, o.matched)) " "
+                        @if o.planned > 0 { (t!("In a")) " " a href="/changes" { (t!("preview")) } ": " (o.planned) ". " }
+                        (t!("Not compared yet: {}.", o.open))
                     }
                     div .cards {
                         @if !p.running && o.open + o.unsure.len() + o.nothing.len() > 0 {
                             form method="post" action="/match" {
                                 fieldset {
-                                    legend { "Compare albums" }
-                                    p { "In the background, about 15 albums per minute. What has been found stays, even if you stop." }
+                                    legend { (t!("Compare albums")) }
+                                    p { (t!("In the background, about 15 albums per minute. What has been found stays, even if you stop.")) }
                                     (folder_input(""))
-                                    label .check { input type="checkbox" name="again" value="1"; span { "Also those that have been compared before" } }
+                                    label .check { input type="checkbox" name="again" value="1"; span { (t!("Also those that have been compared before")) } }
                                     @if view.config.online.can_listen() {
-                                        label .check { input type="checkbox" name="listen" value="1"; span { "Listen to the files where the tags are not enough" br; span .muted { "About half a second more per file" } } }
+                                        label .check { input type="checkbox" name="listen" value="1"; span { (t!("Listen to the files where the tags are not enough")) br; span .muted { (t!("About half a second more per file")) } } }
                                     }
-                                    div .actions { button .primary name="action" value="start" { "Start" } }
+                                    div .actions { button .primary name="action" value="start" { (t!("Start")) } }
                                 }
                             }
                         }
                         @if !o.sure.is_empty() && !p.running {
                             form method="post" action="/match" {
                                 fieldset {
-                                    legend { "Take over what is sure" }
-                                    p { "Albums with hardly any doubt: " (o.sure.len()) ". Up to 200 at a time." }
-                                    p .muted { "If it is open which edition you have, label, barcode and the ID of the edition are left out, and the date is that of the first edition." }
+                                    legend { (t!("Take over what is sure")) }
+                                    p { (t!("Albums with hardly any doubt: {}. Up to 200 at a time.", o.sure.len())) }
+                                    p .muted { (t!("If it is open which edition you have, label, barcode and the ID of the edition are left out, and the date is that of the first edition.")) }
                                     (folder_input(""))
-                                    label .check { input type="checkbox" name="incomplete" value="1" checked; span { "Also albums with missing tracks" br; span .muted { "Afterwards, your tags say how many tracks the whole album has, unless the edition is open" } } }
-                                    div .actions { button .primary name="action" value="plan" { "Preview" } }
+                                    label .check { input type="checkbox" name="incomplete" value="1" checked; span { (t!("Also albums with missing tracks")) br; span .muted { (t!("Afterwards, your tags say how many tracks the whole album has, unless the edition is open")) } } }
+                                    div .actions { button .primary name="action" value="plan" { (t!("Preview")) } }
                                 }
                             }
                         }
                     }
-                    @if !o.unsure.is_empty() { h2 { "Please have a look: " (o.unsure.len()) } (list(&o.unsure)) }
-                    @if !o.sure.is_empty() { h2 { "Hardly any doubt: " (o.sure.len()) } (list(&o.sure)) }
-                    @if !o.nothing.is_empty() { h2 { "Nothing found: " (o.nothing.len()) } (list(&o.nothing)) }
+                    @if !o.unsure.is_empty() { h2 { (t!("Please have a look: {}", o.unsure.len())) } (list(&o.unsure)) }
+                    @if !o.sure.is_empty() { h2 { (t!("Hardly any doubt: {}", o.sure.len())) } (list(&o.sure)) }
+                    @if !o.nothing.is_empty() { h2 { (t!("Nothing found: {}", o.nothing.len())) } (list(&o.nothing)) }
                 }
             }
         },

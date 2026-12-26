@@ -7,6 +7,7 @@ use groovelint_core::db::{Column, File};
 use groovelint_core::export::{smart_files, Kind, Picked};
 use groovelint_core::playlist::auto::{Automatic, How, Rule, What};
 use groovelint_core::playlist::{self, file_name, Playlist};
+use groovelint_core::t;
 
 /// Tracks on the page.
 pub const SHOWN: usize = 200;
@@ -94,7 +95,7 @@ pub(super) async fn page(State(app): State<Arc<App>>, RawQuery(q): RawQuery) -> 
                 let mut all = view.config.playlists.automatic.iter();
                 match all.find(|a| a.name == name) {
                     Some(a) => (a.clone(), name),
-                    None => return Ok(not_found("There is no such smart playlist.")),
+                    None => return Ok(not_found(t!("There is no such smart playlist."))),
                 }
             }
             None => (from_form(&form), field(&form, "old").unwrap_or_default()),
@@ -193,7 +194,7 @@ fn delete_file(app: &App, name: &str) -> Result<()> {
         let old = edit::read_file(&library.path.join(&path)).map_err(anyhow::Error::msg)?;
         changes.add(&library, &path, old.as_deref(), None);
     }
-    changes.store(app, &format!("Delete playlist {name}"), true)?;
+    changes.store(app, &t!("Delete playlist {}", name), true)?;
     Ok(())
 }
 
@@ -233,14 +234,14 @@ pub(super) fn write_all(app: &App, db: &Db) -> Vec<String> {
             let result = edit::read_file(&full).and_then(|old| match old {
                 Some(o) if o == data => Ok(()),
                 Some(o) if Playlist::parse(&o, lists.format).automatic.is_none() => {
-                    Err("there is another playlist with this name, which stays".to_owned())
+                    Err(t!("there is another playlist with this name, which stays").to_owned())
                 }
                 None if n == 0 => Ok(()),
                 _ => edit::write_file(&full, 0, Some(&data)),
             });
             match result {
                 Ok(()) => remember(app, l.id, path),
-                Err(e) => errors.push(format!("smart playlist {:?}: {e}", a.name)),
+                Err(e) => errors.push(t!("smart playlist {}: {}", format!("{:?}", a.name), e)),
             }
         }
     }

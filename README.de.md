@@ -11,8 +11,8 @@ reparieren. Selbst gehostet, in Rust, auf Geschwindigkeit ausgelegt. Die Idee st
 keinen Code davon.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/problems-dark.png">
-  <img src="docs/images/problems-light.png" alt="Liste von Alben mit Problemen wie fehlenden Covern, Lücken in der Nummerierung und verschiedenen Schreibweisen">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/de/problems-dark.png">
+  <img src="docs/images/de/problems-light.png" alt="Liste von Alben mit Problemen wie fehlenden Covern, Lücken in der Nummerierung und verschiedenen Schreibweisen">
 </picture>
 
 - **Prüfen:** fehlende Tags und Cover, Lücken, verschiedene Schreibweisen und mehr, jede Regel abschaltbar
@@ -29,13 +29,13 @@ keinen Code davon.
 <summary>Mehr Bilder</summary>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.png">
-  <img src="docs/images/files-light.png" alt="Dateibrowser mit Trackliste, Cover und Feldern für die Tags">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/de/files-dark.png">
+  <img src="docs/images/de/files-light.png" alt="Dateibrowser mit Trackliste, Cover und Feldern für die Tags">
 </picture>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/matching-dark.png">
-  <img src="docs/images/matching-light.png" alt="Vergleich eines Albums mit MusicBrainz, mit Bewertung und Gründen">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/de/matching-dark.png">
+  <img src="docs/images/de/matching-light.png" alt="Vergleich eines Albums mit MusicBrainz, mit Bewertung und Gründen">
 </picture>
 
 </details>
@@ -62,14 +62,15 @@ Wie groovelint Dateien ändern darf, steht unter [Dateien ändern](#dateien-änd
 
 > [!IMPORTANT]
 > Ohne Passwort kann jeder in deinem Netz groovelint benutzen. Setz eins unter
-> *Settings → Login*.
+> *Einstellungen → Anmeldung*.
 
 **Binaries** für Linux und macOS: [Releases](https://github.com/gbomacfly/groovelint/releases).
 Aus dem Quellcode: `cargo install --git https://github.com/gbomacfly/groovelint groovelint`.
 
 ## Benutzung
 
-Die Web-UI erklärt die **[Anleitung](docs/GUIDE.de.md)**. Auf der Kommandozeile:
+Die Web-UI erklärt die **[Anleitung](https://gbomacfly.github.io/groovelint/de/)**, auch
+[auf GitHub](docs/GUIDE.de.md). Auf der Kommandozeile:
 
 ```sh
 groovelint serve /pfad/zur/musik         # Web-UI auf http://127.0.0.1:3230
@@ -103,7 +104,7 @@ Exit-Codes: `0` keine Probleme, `1` Probleme gefunden, `2` Fehler. Die Datenbank
 | `genre-unknown` | Genres, die nicht in deiner Liste stehen (aus, bis du eine anlegst) |
 | `filename-hidden` | unsichtbare Zeichen in Datei- oder Ordnernamen |
 | `cue-wrong` | das Cue-Sheet eines Albums in einer Datei nennt eine andere Datei, z. B. die WAV-Datei von früher |
-| `path-wrong` | Dateien, die nicht dort liegen, wo deine Pfadvorlage sie hinlegt (aus, bis du sie unter *Sort* einschaltest) |
+| `path-wrong` | Dateien, die nicht dort liegen, wo deine Pfadvorlage sie hinlegt (aus, bis du sie unter *Sortieren* einschaltest) |
 | `cover-missing` | weder Cover-Datei (`cover`, `folder`, `front`, `album`) noch eingebettetes Bild |
 
 Ein Album ist ein Ordner; Disc-Ordner wie `CD 01` gehören zum Album darüber.
@@ -112,11 +113,10 @@ Einzelne Tracks ohne gemeinsames Album zählen als lose Tracks.
 ## Dateien ändern
 
 Standardmäßig aus. Zum Einschalten in `docker-compose.yaml` das `:ro` beim Musikordner entfernen,
-sicherstellen, dass der Benutzer dort schreiben darf, und den Ordner unter *Settings →
-Changing files* anhaken. Für Ordner, deren Tags ein anderes Programm wie Lidarr verwaltet,
+sicherstellen, dass der Benutzer dort schreiben darf, und den Ordner unter *Einstellungen → Dateien ändern* anhaken. Für Ordner, deren Tags ein anderes Programm wie Lidarr verwaltet,
 bleibt es besser aus.
 
-- Nichts ändert sich ohne Vorschau. *Changes* listet alles auf und macht es rückgängig.
+- Nichts ändert sich ohne Vorschau. *Änderungen* listet alles auf und macht es rückgängig.
 - Die neue Datei entsteht neben dem Original, wird damit verglichen und ersetzt es erst
   dann in einem Schritt. Würde sich mehr als das gewünschte Feld ändern, bleibt das Original.
 - In MP3-Dateien bleibt alles andere Byte für Byte gleich, auch die Daten von Traktor und
@@ -124,29 +124,29 @@ bleibt es besser aus.
 - Alle Formate lassen sich ändern: MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV, AIFF, AAC, APE,
   Musepack, WavPack, DSF und DFF.
 - Mit Begründung abgelehnt werden: Dateien mit Hardlinks, beschädigte Dateien und solche, die
-  sich inzwischen geändert haben. ID3v2.2 muss erst umgewandelt werden, das macht *ID3 version*.
+  sich inzwischen geändert haben. ID3v2.2 muss erst umgewandelt werden, das macht *ID3-Version*.
 
 Das Programm ist noch jung: Halte ein Backup bereit.
 
 **Genres** führt mehrere Genres zu einem zusammen und merkt es sich für neue Dateien.
-**File names** ergänzt fehlende Tags aus Namen wie `Avoure - Aura.mp3`; Muster können auch
+**Dateinamen** ergänzt fehlende Tags aus Namen wie `Avoure - Aura.mp3`; Muster können auch
 Ordner enthalten: `<genre>/<artist>/<album>/<track> - <title>`. `<skip>` steht für Text, der
 wegbleibt.
 
-**Library** hat eine Seite für jeden Künstler, jedes Album und jedes Genre mit dem, was du davon hast.
+**Bibliothek** hat eine Seite für jeden Künstler, jedes Album und jedes Genre mit dem, was du davon hast.
 Auf Wunsch zeigt sie auch, was MusicBrainz und Wikipedia wissen. Mehr in der
 [Anleitung](docs/GUIDE.de.md#bibliothek).
 
-**Files** ist ein Dateibrowser mit Tag-Editor: Dateien mit Maus oder Tastatur wählen, rechts
+**Dateien** ist ein Dateibrowser mit Tag-Editor: Dateien mit Maus oder Tastatur wählen, rechts
 die Tags ändern, mit einem Klick zurücknehmen. Werkzeuge für viele Dateien: Suchen und Ersetzen,
 Groß- und Kleinschreibung, Aufräumen, Felder kopieren und zusammensetzen, Tracks nummerieren.
 Mit dem Player kannst du sie anhören.
 
-**Actions** sind mehrere dieser Schritte unter einem Namen, mit einer Vorschau und einem Undo.
+**Aktionen** sind mehrere dieser Schritte unter einem Namen, mit einer Vorschau und einem Undo.
 
 **ID3v1 und ID3v2** lassen sich bei jeder Änderung oder von Hand abgleichen, in jede Richtung.
 
-**Sort** verschiebt Dateien in Ordner, die aus ihren Tags entstehen, mit Vorlagen für Alben, mehrere
+**Sortieren** verschiebt Dateien in Ordner, die aus ihren Tags entstehen, mit Vorlagen für Alben, mehrere
 Discs, Compilations und Einzeltracks. Cover, Songtexte und Booklets kommen mit, Playlists und
 Cue-Sheets bekommen die neuen Pfade. Mehr in der [Anleitung](docs/GUIDE.de.md#dateien-sortieren).
 
@@ -155,9 +155,9 @@ Playlists, die sich nach Regeln selbst füllen. **Export** erstellt Listen als C
 für DJ-Software, USB-Sticks und Autoradios aktuell. Kopien für DJ-Software behalten Platz und Cue-Punkte. Mehr in der [Anleitung](docs/GUIDE.de.md#playlists).
 
 **Matching** vergleicht ganze Alben mit MusicBrainz, nennt die Gründe und übernimmt, was du auswählst.
-**Recognize by sound** macht das für Dateien ohne Tags. Siehe [Anleitung](docs/GUIDE.de.md#matching).
+**Am Klang erkennen** macht das für Dateien ohne Tags. Siehe [Anleitung](docs/GUIDE.de.md#matching).
 
-**Covers** findet Cover online, übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
+**Cover** findet Cover online, übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
 Bild, für die Bilddatei im Ordner und für die Tags. Alte Cover bleiben fürs Undo in der
 Datenbank, sie wächst also mit jedem geänderten Cover.
 
@@ -166,7 +166,7 @@ Datenbank, sie wächst also mit jedem geänderten Cover.
 Ist wie in `docker-compose.yaml` ein Ordner als `/backup` eingebunden, sichert groovelint jede Nacht
 die Datenbank mit der ganzen Undo-Historie, alten Covern, Ausnahmen und Einstellungen. Behalten
 werden die letzten 7 Tage, 4 Wochen und 6 Monate. Zeit, Anzahl und Ziele stehen unter
-*Settings → Backup*.
+*Einstellungen → Backup*.
 
 **Externe Ziele** wie SFTP, S3, WebDAV, SMB oder Google Drive laufen über
 [rclone](https://rclone.org). Das steckt nur im Image `ghcr.io/gbomacfly/groovelint:latest-rclone`.
@@ -187,7 +187,7 @@ gehören zu den Einstellungen.
 
 ## Login
 
-Optional, ein Passwort, unter *Settings → Login*. Es kann auch von außen kommen:
+Optional, ein Passwort, unter *Einstellungen → Anmeldung*. Es kann auch von außen kommen:
 `GROOVELINT_PASSWORD_FILE` oder `GROOVELINT_PASSWORD`. Für Skripte:
 `curl -u x:PASSWORT http://<host>:3230/api/report`. Vergessen? `login.json` neben der Datenbank
 löschen und neu starten.
@@ -297,6 +297,12 @@ Für `docker-compose.yaml`. Auf der Kommandozeile gibt es die meisten auch als O
 | `GROOVELINT_CONFIG` | Konfigurationsdatei | `/config/groovelint.toml` |
 | `GROOVELINT_LISTEN` | Adresse und Port | `0.0.0.0:3230` |
 | `TZ` | Zeitzone für die Backups | UTC |
+
+### Sprache
+
+Die Web-UI gibt es auf Deutsch und Englisch, umschaltbar im Menü unter *Einstellungen*. Weitere Sprachen und eigene
+Wörter kommen aus Dateien im Ordner `locales` neben der Konfiguration, siehe [Translating](docs/TRANSLATING.md)
+(englisch). Übersetzungen sind willkommen, dafür braucht es kein Rust.
 
 ## Sicherheit
 

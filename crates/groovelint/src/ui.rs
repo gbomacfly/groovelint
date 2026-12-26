@@ -1,6 +1,7 @@
 //! The pages. Works without JavaScript; `app.js` only adds live scan progress.
 
 pub mod access;
+pub mod activity;
 pub mod backups;
 pub mod covers;
 pub mod export;
@@ -16,6 +17,7 @@ pub mod sort;
 pub mod sound;
 pub mod tools;
 
+use crate::look::{self, Theme};
 use crate::report::AlbumReport;
 use crate::server::{lock, App, Filter, ScanState, View};
 use groovelint_core::album::{key, Album, Kind};
@@ -27,13 +29,15 @@ use groovelint_core::edit::id3v1::{self, Sync};
 use groovelint_core::edit::Fields;
 use groovelint_core::filename::SUGGESTIONS;
 use groovelint_core::fixes;
+use groovelint_core::i18n::{self, tr};
 use groovelint_core::is_cover;
 use groovelint_core::journal::{Change, Hash, Run, Status, Values};
+use groovelint_core::t;
 use groovelint_core::text::visible;
 use maud::{html, Html, DOCTYPE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const PER_PAGE: usize = 100;
 
@@ -55,19 +59,24 @@ fn folder_url(library: i64, folder: &str) -> String {
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/tag/");
-const GUIDE: &str = "https://github.com/gbomacfly/groovelint/blob/";
+const GUIDE: &str = "https://gbomacfly.github.io/groovelint/";
 
 fn page(title: &str, content: Html) -> Html {
+    let look = look::now();
+    let code = look.language.map_or("en", |l| &l.code);
+    let theme = (look.theme != Theme::Auto).then_some(look.theme.id());
+    let scheme = theme.unwrap_or("light dark");
     html! {
         (DOCTYPE)
-        html lang="en" {
+        html lang=(code) data-theme=[theme] {
             head {
                 meta charset="utf-8";
                 meta name="viewport" content="width=device-width, initial-scale=1";
-                meta name="color-scheme" content="light dark";
+                meta name="color-scheme" content=(scheme);
                 title { (title) " · groovelint" }
                 link rel="icon" href="/static/icon.svg" type="image/svg+xml";
                 link rel="stylesheet" href={ "/static/style.css?" (VERSION) };
+                script src={ "/static/texts.js?" (VERSION) "-" (code) } defer {}
                 script src={ "/static/app.js?" (VERSION) } defer {}
             }
             body { (content) }
@@ -82,7 +91,7 @@ pub fn message(title: &str, text: &str) -> Html {
             main .narrow {
                 h1 { (title) }
                 p { (visible(text)) }
-                p { a href="/" { "Back to the overview" } }
+                p { a href="/" { (t!("Back to the overview")) } }
             }
         },
     )
@@ -90,12 +99,12 @@ pub fn message(title: &str, text: &str) -> Html {
 
 pub fn still_changing(run: i64) -> Html {
     page(
-        "Files are still being changed",
+        t!("Files are still being changed"),
         html! {
             main .narrow {
-                h1 { "Files are still being changed" }
-                p { "A new preview is possible as soon as this is finished." }
-                p { a href={ "/changes/" (run) } { "Show the progress" } }
+                h1 { (t!("Files are still being changed")) }
+                p { (t!("A new preview is possible as soon as this is finished.")) }
+                p { a href={ "/changes/" (run) } { (t!("Show the progress")) } }
             }
         },
     )
@@ -104,24 +113,75 @@ pub fn still_changing(run: i64) -> Html {
 pub fn scan_text(s: &ScanState) -> String {
     match (s.running, s.finished) {
         (true, _) if s.total > 0 => {
-            format!("{} {} of {} files", s.activity, s.done, s.total)
+            t!("{} {} of {} files", tr(s.activity), s.done, s.total)
         }
-        (true, _) if s.activity == "Reading" => "Looking for changes".to_owned(),
-        (true, _) => format!("{} files", s.activity),
+        (true, _) if s.activity == "Reading" => t!("Looking for changes").to_owned(),
+        (true, _) => t!("{} files …", tr(s.activity)),
         (false, Some(t)) => {
             let minutes = t.elapsed().as_secs() / 60;
             match minutes {
-                0 => "Scanned just now".to_owned(),
-                1..=119 => format!("Scanned {minutes} min ago"),
-                _ => format!("Scanned {} h ago", minutes / 60),
+                0 => t!("Scanned just now").to_owned(),
+                1..=119 => t!("Scanned {} min ago", minutes),
+                _ => t!("Scanned {} h ago", minutes / 60),
             }
         }
-        (false, None) => "Not scanned yet".to_owned(),
+        (false, None) => t!("Not scanned yet").to_owned(),
+    }
+}
+
+/// A group of the menu. What is switched off is left out; a single one needs no group.
+fn group(view: &View, place: &str, title: &str, all: &[(Feature, &str, &str)]) -> Html {
+    let on = |url: &str| url[1..] == *place;
+    let all: Vec<_> = all.iter().filter(|a| view.config.has(a.0)).collect();
+    let link = |url: &str, title: &str| html! { a href=(url) aria-current=[on(url).then_some("page")] { (title) } };
+    html! {
+        @match all[..] {
+            [] => {},
+            [(_, url, title)] => (link(url, title)),
+            _ => details .menu name="menu" {
+                summary .on[all.iter().any(|a| on(a.1))] { (title) }
+                div { @for (_, url, title) in all { (link(url, title)) } }
+            }
+        }
+    }
+}
+
+/// Colours and language, for this browser only.
+fn look_form(back: &str) -> Html {
+    let look = look::now();
+    let chosen = look.language.filter(|_| look.chosen);
+    html! {
+        form method="post" action="/look" {
+            input type="hidden" name="back" value=(back);
+            label { (t!("Colours"))
+                select name="theme" {
+                    @for theme in Theme::ALL {
+                        option value=(theme.id()) selected[theme == look.theme] {
+                            (match theme {
+                                Theme::Auto => t!("like the system"),
+                                Theme::Light => t!("light"),
+                                Theme::Dark => t!("dark"),
+                            })
+                        }
+                    }
+                }
+            }
+            label { (t!("Language"))
+                select name="language" {
+                    option value="" { (t!("like the browser")) }
+                    @for l in i18n::languages() {
+                        option value=(l.code) lang=(l.code) selected[chosen.is_some_and(|c| c.code == l.code)] { (l.name) }
+                    }
+                }
+            }
+            button { (t!("Apply")) }
+        }
     }
 }
 
 fn header(app: &App, view: &View, back: &str) -> Html {
     let scan = app.scan_state();
+    let jobs = app.busy();
     // where the page belongs in the menu
     let place = back.split(['/', '?']).nth(1).unwrap_or_default();
     let place = match place {
@@ -134,48 +194,59 @@ fn header(app: &App, view: &View, back: &str) -> Html {
     html! {
         header .top {
             a .brand href="/" { img src="/static/icon.svg" alt="" width="24" height="24"; "groovelint" }
-            a .version href={ (RELEASES) "v" (VERSION) } rel="noreferrer" title="Release notes" { "v" (VERSION) }
-            span #scan .muted data-running=(scan.running) role="status" { (scan_text(&scan)) }
+            a .version href={ (RELEASES) "v" (VERSION) } rel="noreferrer" title=(t!("Release notes")) { "v" (VERSION) }
+            a #scan .muted href="/activity" data-running=(scan.running) role="status" { (scan_text(&scan)) }
             form method="post" action="/scan" {
                 input type="hidden" name="back" value=(back);
-                button disabled[scan.running] { "Scan now" }
+                button disabled[scan.running] { (t!("Scan now")) }
             }
-            nav {
-                a href="/" aria-current=[here("/")] { "Problems" }
-                @for (feature, url, title) in [
-                    (Feature::Library, "/library", "Library"),
-                    (Feature::Files, "/files", "Files"),
-                    (Feature::Genres, "/genres", "Genres"),
-                    (Feature::FileNames, "/filenames", "File names"),
-                    (Feature::Matching, "/match", "Matching"),
-                    (Feature::Covers, "/covers", "Covers"),
-                    (Feature::Sort, "/sort", "Sort"),
-                    (Feature::Playlists, "/playlists", "Playlists"),
-                    (Feature::Export, "/export", "Export"),
-                    (Feature::Actions, "/groups", "Actions"),
-                ] {
-                    @if view.config.has(feature) { a href=(url) aria-current=[here(url)] { (title) } }
+            nav aria-label=(t!("Menu")) {
+                a href="/" aria-current=[here("/")] { (t!("Problems")) }
+                (group(view, place, t!("Collection"), &[
+                    (Feature::Library, "/library", t!("Library")),
+                    (Feature::Files, "/files", t!("Files")),
+                    (Feature::Playlists, "/playlists", t!("Playlists")),
+                    (Feature::Export, "/export", t!("Export")),
+                ]))
+                (group(view, place, t!("Tidy up"), &[
+                    (Feature::Genres, "/genres", t!("Genres")),
+                    (Feature::FileNames, "/filenames", t!("File names")),
+                    (Feature::Matching, "/match", t!("Matching")),
+                    (Feature::Covers, "/covers", t!("Covers")),
+                    (Feature::Sort, "/sort", t!("Sort")),
+                    (Feature::Actions, "/groups", t!("Actions")),
+                ]))
+                a href="/changes" aria-current=[here("/changes")] { (t!("Changes")) }
+                a href="/activity" aria-current=[here("/activity")] {
+                    (t!("Activity")) span #jobs hidden[jobs == 0] { (jobs) }
                 }
-                a href="/changes" aria-current=[here("/changes")] { "Changes" }
-                a href="/settings" aria-current=[here("/settings")] { "Settings" }
-                a href={ (GUIDE) "v" (VERSION) "/docs/GUIDE.md" } rel="noreferrer" { "Help" }
+                details .menu name="menu" {
+                    summary .on[place == "settings"] { (t!("Settings")) }
+                    div {
+                        a href="/settings" aria-current=[(back == "/settings").then_some("page")] { (t!("Rules and files")) }
+                        @if view.config.has(Feature::Backup) { a href="/backup" aria-current=[(back == "/backup").then_some("page")] { (t!("Backup")) } }
+                        a href="/access" aria-current=[(back == "/access").then_some("page")] { (t!("Login")) }
+                        a href={ (GUIDE) (if look::now().language.is_some_and(|l| l.code == "de") { "de/" } else { "" }) } rel="noreferrer" target="_blank" { (t!("Help")) }
+                        (look_form(back))
+                    }
+                }
             }
         }
         @if let Some(e) = &view.config_error {
             div .notice {
-                strong { "The configuration file has an error. " }
-                "The last working settings are in use."
+                strong { (t!("The configuration file has an error.")) " " }
+                (t!("The last working settings are in use."))
                 pre { (visible(e)) }
             }
         }
         @if back != "/backup" && view.config.has(Feature::Backup) && app.backups().state.failed_for(&view.config.backup) {
-            div .notice { strong { "The last backup failed. " } a href="/backup" { "Details" } }
+            div .notice { strong { (t!("The last backup failed.")) " " } a href="/backup" { (t!("Details")) } }
         }
         @if !scan.errors.is_empty() {
             div .notice {
-                strong { "The last scan had problems." }
+                strong { (t!("The last scan had problems.")) }
                 ul { @for e in scan.errors.iter().take(10) { li { (visible(e)) } } }
-                @if scan.errors.len() > 10 { p { "… and " (scan.errors.len() - 10) " more" } }
+                @if scan.errors.len() > 10 { p { (t!("… and {} more", scan.errors.len() - 10)) } }
             }
         }
     }
@@ -216,21 +287,21 @@ pub fn index(app: &App, view: &View, filter: &Filter) -> Html {
     };
     let several = app.libraries.len() > 1;
     page(
-        "Problems",
+        t!("Problems"),
         html! {
             (header(app, view, "/"))
             main {
                 h1 {
-                    @if totals.files == 0 { "No music found yet" }
-                    @else if totals.albums_with_findings == 0 { "Everything is fine" }
-                    @else { (totals.albums_with_findings) " of " (totals.albums) " albums need attention" }
+                    @if totals.files == 0 { (t!("No music found yet")) }
+                    @else if totals.albums_with_findings == 0 { (t!("Everything is fine")) }
+                    @else { (t!("{} of {} albums need attention", totals.albums_with_findings, totals.albums)) }
                 }
-                p .muted { (totals.files) " files, " (totals.findings) " problems" }
-                nav .chips aria-label="Filter by rule" {
-                    a .on[filter.rule.is_empty()] href=(link("", 0)) { "All" }
+                p .muted { (t!("{} files, {} problems", totals.files, totals.findings)) }
+                nav .chips aria-label=(t!("Filter by rule")) {
+                    a .on[filter.rule.is_empty()] href=(link("", 0)) { (t!("All")) }
                     @for (rule, about) in RULES {
                         @if let Some(n) = totals.by_rule.get(rule) {
-                            a .on[filter.rule == *rule] href=(link(rule, 0)) title=(about) {
+                            a .on[filter.rule == *rule] href=(link(rule, 0)) title=(tr(about)) {
                                 (rule) " " span { (n) }
                             }
                         }
@@ -238,21 +309,21 @@ pub fn index(app: &App, view: &View, filter: &Filter) -> Html {
                 }
                 form .search {
                     @if !filter.rule.is_empty() { input type="hidden" name="rule" value=(filter.rule); }
-                    input type="search" name="q" value=(filter.q) placeholder="Album, artist or folder"
-                        aria-label="Search";
-                    button { "Search" }
+                    input type="search" name="q" value=(filter.q) placeholder=(t!("Album, artist or folder"))
+                        aria-label=(t!("Search"));
+                    button { (t!("Search")) }
                 }
                 @if view.config.has(Feature::Fixes) && fixes::RULES.contains(&filter.rule.as_str()) && !hits.is_empty() {
-                    div .notice .row { span { "groovelint can fix this everywhere at once, as far as the answer is certain. You see a preview first." } (fix_button(None, "", &filter.rule)) }
+                    div .notice .row { span { (t!("groovelint can fix this everywhere at once, as far as the answer is certain. You see a preview first.")) } (fix_button(None, "", &filter.rule)) }
                 }
-                @if hits.is_empty() && totals.findings > 0 { p { "Nothing matches this filter." } }
+                @if hits.is_empty() && totals.findings > 0 { p { (t!("Nothing matches this filter.")) } }
                 ul .albums {
                     @for a in hits.iter().skip(current * PER_PAGE).take(PER_PAGE) {
                         li {
                             a href=(folder_url(a.library_id, &a.folder)) {
                                 strong { (album_name(a.kind, a.title.as_deref())) }
                                 @if let Some(artist) = &a.artist { " " span { (visible(artist)) } }
-                                @else if a.kind == Kind::Compilation { " " span { "Various artists" } }
+                                @else if a.kind == Kind::Compilation { " " span { (t!("Various artists")) } }
                                 small {
                                     @if several { (visible(&a.library)) "/" }
                                     (folder_name(&a.folder))
@@ -263,10 +334,10 @@ pub fn index(app: &App, view: &View, filter: &Filter) -> Html {
                     }
                 }
                 @if pages > 1 {
-                    nav .pages aria-label="Pages" {
-                        @if current > 0 { a href=(link(&filter.rule, current - 1)) { "Previous" } }
-                        span { "Page " (current + 1) " of " (pages) }
-                        @if current + 1 < pages { a href=(link(&filter.rule, current + 1)) { "Next" } }
+                    nav .pages aria-label=(t!("Pages")) {
+                        @if current > 0 { a href=(link(&filter.rule, current - 1)) { (t!("Previous")) } }
+                        span { (t!("Page {} of {}", current + 1, pages)) }
+                        @if current + 1 < pages { a href=(link(&filter.rule, current + 1)) { (t!("Next")) } }
                     }
                 }
             }
@@ -276,7 +347,7 @@ pub fn index(app: &App, view: &View, filter: &Filter) -> Html {
 
 fn folder_name(folder: &str) -> String {
     if folder.is_empty() {
-        "(music folder)".to_owned()
+        t!("(music folder)").to_owned()
     } else {
         visible(folder)
     }
@@ -284,14 +355,14 @@ fn folder_name(folder: &str) -> String {
 
 fn album_name(kind: Kind, title: Option<&str>) -> String {
     match (kind, title) {
-        (Kind::Loose, _) => "Loose tracks".to_owned(),
+        (Kind::Loose, _) => t!("Loose tracks").to_owned(),
         (_, Some(t)) => visible(t),
-        (_, None) => "Unknown album".to_owned(),
+        (_, None) => t!("Unknown album").to_owned(),
     }
 }
 
 fn finding(f: &Finding) -> Html {
-    html! { code .rule { (f.rule) } " " (visible(&f.message)) }
+    html! { code .rule { (f.rule) } " " (visible(&f.message.to_string())) }
 }
 
 fn ignore_button(entry: &Ignore, back: &str, text: &str) -> Html {
@@ -358,7 +429,7 @@ pub fn folder(
         html! {
             (header(app, view, &here))
             main {
-                p { a href="/" { "All problems" } }
+                p { a href="/" { (t!("All problems")) } }
                 p .path { (visible(&lib.path.join(folder).to_string_lossy())) }
                 @for (i, (album, findings)) in albums.iter().enumerate() {
                     @let affected: BTreeSet<&str> =
@@ -368,9 +439,9 @@ pub fn folder(
                             div .art {
                                 @if album.kind != Kind::Loose {
                                     img .cover src={ "/cover?" (query(&[("lib", &lib.id.to_string()), ("folder", folder)])) }
-                                        alt="Cover" width="160" height="160";
+                                        alt=(t!("Cover")) width="160" height="160";
                                 }
-                                @if c.has(Feature::Covers) { a href=(covers::edit_url(lib.id, folder)) { "Change cover" } }
+                                @if c.has(Feature::Covers) { a href=(covers::edit_url(lib.id, folder)) { (t!("Change cover")) } }
                             }
                         }
                         div {
@@ -378,7 +449,7 @@ pub fn folder(
                             @if let Some(artist) = &album.artist {
                                 p { @if c.has(Feature::Library) { a href=(library::url(library::ARTIST, artist, "")) { (visible(artist)) } } @else { (visible(artist)) } }
                             }
-                            @if findings.is_empty() { p { "No problems, or only ignored ones." } }
+                            @if findings.is_empty() { p { (t!("No problems, or only ignored ones.")) } }
                             ul .findings {
                                 @for f in findings {
                                     li {
@@ -391,31 +462,31 @@ pub fn folder(
                                                 rule: Some(f.rule.to_owned()),
                                                 folder: Some(folder.to_owned()),
                                                 artist: None,
-                                            }, &here, "Ignore here"))
+                                            }, &here, t!("Ignore here")))
                                         }
                                     }
                                 }
                             }
                             @if c.has(Feature::Matching) && album.files.iter().all(|f| f.sheet.is_none()) {
-                                p { a href=(sound::url(lib.id, folder)) { "Recognize by sound" } }
+                                p { a href=(sound::url(lib.id, folder)) { (t!("Recognize by sound")) } }
                             }
                             @if c.has(Feature::Matching) && matching::possible(album) {
-                                p { a href=(matching::url(lib.id, folder, album.title.as_deref().unwrap_or_default())) { "Compare with MusicBrainz" } }
+                                p { a href=(matching::url(lib.id, folder, album.title.as_deref().unwrap_or_default())) { (t!("Compare with MusicBrainz")) } }
                             }
                             @if can_ignore && c.has(Feature::FileNames) && findings.iter().any(|f| f.rule == "tag-missing") {
-                                p { a href={ "/filenames?" (query(&[("folder", folder)])) } { "Fill in tags from the file names" } }
+                                p { a href={ "/filenames?" (query(&[("folder", folder)])) } { (t!("Fill in tags from the file names")) } }
                             }
                             @if can_ignore && !findings.is_empty() {
                                 div .actions {
                                     (ignore_button(&Ignore {
                                         folder: Some(folder.to_owned()),
                                         ..Ignore::default()
-                                    }, &here, "Ignore this folder completely"))
+                                    }, &here, t!("Ignore this folder completely")))
                                     @if let Some(artist) = &album.artist {
                                         (ignore_button(&Ignore {
                                             artist: Some(artist.clone()),
                                             ..Ignore::default()
-                                        }, &here, &format!("Ignore everything by {}", visible(artist))))
+                                        }, &here, &t!("Ignore everything by {}", visible(artist))))
                                     }
                                 }
                             }
@@ -424,9 +495,9 @@ pub fn folder(
                     div .scroll {
                         table {
                             thead { tr {
-                                @if c.has(Feature::Listen) { th { span .sr { "Listen" } } }
-                                th { "Disc" } th { "No." } th { "Title" } th { "Artist" } th { "Album" }
-                                th { "Album artist" } th { "Genre" } th { "Date" } th { "Length" } th { "File" }
+                                @if c.has(Feature::Listen) { th { span .sr { (t!("Listen")) } } }
+                                th { (t!("Disc")) } th { (t!("No.")) } th { (t!("Title")) } th { (t!("Artist")) } th { (t!("Album")) }
+                                th { (t!("Album artist")) } th { (t!("Genre")) } th { (t!("Date")) } th { (t!("Length")) } th { (t!("File")) }
                             } }
                             tbody {
                                 @for f in &album.files {
@@ -446,7 +517,7 @@ pub fn folder(
                                                 td { (tag(t.date.as_deref())) }
                                                 td { (duration(t.duration_ms)) }
                                             }
-                                            Err(e) => { td colspan="9" { "Unreadable: " (visible(e)) } }
+                                            Err(e) => { td colspan="9" { (t!("Unreadable: {}", visible(e))) } }
                                         }
                                         td .file { (file_link(c, lib.id, &path, &short.to_string_lossy())) }
                                     }
@@ -473,8 +544,8 @@ fn play_button(c: &Config, library: i64, f: &File) -> Html {
     let artist = track.and_then(|t| t.artist.as_deref()).unwrap_or_default();
     html! {
         @if c.has(Feature::Listen) {
-            button .play type="button" tabindex="-1" data-play={ (library) ":" (path) } data-title=(visible(title)) data-artist=(visible(artist))
-                aria-label={ "Listen to " (visible(title)) } title="Listen" { "▶" }
+            button .play type="button" tabindex="-1" data-play={ (library) ":" (path) } data-title=(visible(title)) data-artist=(visible(artist)) data-listen=(t!("Listen")) data-pause=(t!("Pause"))
+                aria-label={ (t!("Listen to {}", visible(title))) } title=(t!("Listen")) { "▶" }
         }
     }
 }
@@ -497,16 +568,16 @@ fn songs(c: &Config, library: i64, f: &File, all: &[Song]) -> Html {
     html! {
         @if !all.is_empty() {
             details .songs open[all.len() <= 30] {
-                summary { (all.len()) " tracks in the cue sheet " code { (visible(sheet.rsplit('/').next().unwrap_or(sheet))) } }
+                summary { (t!("{} tracks in the cue sheet", all.len())) " " code { (visible(sheet.rsplit('/').next().unwrap_or(sheet))) } }
                 ol .tracks {
                     @for (i, s) in all.iter().enumerate() {
-                        @let title = s.title.clone().unwrap_or_else(|| format!("Track {}", s.number));
+                        @let title = s.title.clone().unwrap_or_else(|| t!("Track {}", s.number));
                         @let by = s.artist.as_deref().or(artist).unwrap_or_default();
                         @let length = all.get(i + 1).map_or(end, |n| n.start_ms) - s.start_ms;
                         li {
                             @if c.has(Feature::Listen) {
                                 button .play type="button" tabindex="-1" data-play={ (library) ":" (path) } data-from=(s.start_ms as f64 / 1000.0)
-                                    data-title=(visible(&title)) data-artist=(visible(by)) aria-label={ "Listen to " (visible(&title)) } title="Listen" { "▶" }
+                                    data-title=(visible(&title)) data-artist=(visible(by)) aria-label={ (t!("Listen to {}", visible(&title))) } title=(t!("Listen")) { "▶" }
                             }
                             span .number { (s.number) }
                             span .name { (visible(&title)) @if let Some(a) = &s.artist { " " span .muted { (visible(a)) } } }
@@ -535,8 +606,8 @@ fn file_link(c: &Config, library: i64, path: &str, text: &str) -> Html {
 /// The pages that belong to the settings.
 fn settings_links(c: &Config, here: &str) -> Html {
     html! {
-        nav .chips aria-label="Settings" {
-            @for (url, text) in [("/settings", "Rules and files"), ("/backup", "Backup"), ("/access", "Login"), ("/setup", "Setup")] {
+        nav .chips aria-label=(t!("Settings")) {
+            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/access", t!("Login")), ("/setup", t!("Setup"))] {
                 @if url != "/backup" || c.has(Feature::Backup) { a .on[url == here] href=(url) { (text) } }
             }
         }
@@ -546,12 +617,12 @@ fn settings_links(c: &Config, here: &str) -> Html {
 fn rule_fields(c: &Config) -> Html {
     html! {
         fieldset {
-            legend { "Rules" }
+            legend { (t!("Rules")) }
             @for (rule, about) in RULES {
                 label .check {
                     input type="checkbox" name="rule" value=(rule)
                         checked[!c.disabled.iter().any(|d| d == rule)];
-                    span { code { (rule) } br; span .muted { (about) } }
+                    span { code { (rule) } br; span .muted { (tr(about)) } }
                 }
             }
         }
@@ -561,13 +632,13 @@ fn rule_fields(c: &Config) -> Html {
 fn tag_fields(c: &Config) -> Html {
     html! {
         fieldset {
-            legend { "Required tags" }
+            legend { (t!("Required tags")) }
             div .columns {
                 @for (tag, _) in REQUIRED {
                     label .check {
                         input type="checkbox" name="tag" value=(tag)
                             checked[c.required_tags.iter().any(|t| t == tag)];
-                        span { (tag) }
+                        span { (tr(tag)) }
                     }
                 }
             }
@@ -578,16 +649,15 @@ fn tag_fields(c: &Config) -> Html {
 fn writable_fields(app: &App, c: &Config) -> Html {
     html! {
         fieldset {
-            legend { "Changing files" }
+            legend { (t!("Changing files")) }
             p .muted {
-                "Off by default. Leave it off for folders whose tags another program manages, "
-                "such as Lidarr: it would overwrite the changes."
+                (t!("Off by default. Leave it off for folders whose tags another program manages, such as Lidarr: it would overwrite the changes."))
             }
             @for lib in &app.libraries {
                 @let path = lib.path.to_string_lossy();
                 label .check {
                     input type="checkbox" name="writable" value=(path) checked[c.may_write(&lib.path)];
-                    span { "groovelint may change files in " (visible(&path)) }
+                    span { (t!("groovelint may change files in {}", visible(&path))) }
                 }
             }
         }
@@ -597,7 +667,7 @@ fn writable_fields(app: &App, c: &Config) -> Html {
 fn feature_fields(c: &Config) -> Html {
     html! {
         fieldset {
-            legend { "Features" }
+            legend { (t!("Features")) }
             @for f in Feature::ALL {
                 label .check {
                     input type="checkbox" name="feature" value=(f.name()) checked[c.has(f)];
@@ -611,46 +681,46 @@ fn feature_fields(c: &Config) -> Html {
 pub fn settings(app: &App, view: &View) -> Html {
     let c = &view.config;
     page(
-        "Settings",
+        t!("Settings"),
         html! {
             (header(app, view, "/settings"))
             main {
                 (settings_links(c, "/settings"))
-                h1 { "Settings" }
+                h1 { (t!("Settings")) }
                 form .flow method="post" action="/settings" {
                     (rule_fields(c))
                     (tag_fields(c))
                     fieldset {
-                        legend { "Limits" }
+                        legend { (t!("Limits")) }
                         label .check {
                             input type="checkbox" name="always_album_artist" checked[c.always_album_artist];
                             span {
-                                "Always require an album artist" br;
-                                span .muted { "Otherwise only if the tracks have different artists" }
+                                (t!("Always require an album artist")) br;
+                                span .muted { (t!("Otherwise only if the tracks have different artists")) }
                             }
                         }
                         label .check {
                             input type="checkbox" name="check_case" checked[c.check_case];
                             span {
-                                "Report titles in CAPITALS or all in lower case" br;
-                                span .muted { "Only if most titles of an album are like that" }
+                                (t!("Report titles in CAPITALS or all in lower case")) br;
+                                span .muted { (t!("Only if most titles of an album are like that")) }
                             }
                         }
                         label {
-                            "Report missing tracks if at least this much of the album is there (percent)"
+                            (t!("Report missing tracks if at least this much of the album is there (percent)"))
                             input type="number" name="min_album_percent" min="0" max="100" required
                                 value=(c.min_album_percent);
                         }
                         label {
-                            "Smallest acceptable cover (pixels, shorter side)"
+                            (t!("Smallest acceptable cover (pixels, shorter side)"))
                             input type="number" name="min_cover_pixels" min="0" max="10000" required
                                 value=(c.min_cover_pixels);
                         }
                     }
                     fieldset {
-                        legend { "Allowed genres" }
+                        legend { (t!("Allowed genres")) }
                         label {
-                            "One per line. Empty allows all."
+                            (t!("One per line. Empty allows all."))
                             textarea name="genres" rows="8" { (c.genres.join("\n")) }
                         }
                     }
@@ -658,88 +728,87 @@ pub fn settings(app: &App, view: &View) -> Html {
                     input type="hidden" name="features" value="1";
                     (feature_fields(c))
                     fieldset #online {
-                        legend { "Information from the internet" }
+                        legend { (t!("Information from the internet")) }
                         label .check {
                             input type="checkbox" name="online" checked[c.online.enabled];
                             span {
-                                "Ask MusicBrainz and Wikipedia" br;
-                                span .muted { "On the pages of the library, and under Matching. Names of artists, albums and genres are sent there, but only of the pages you open and the albums you compare." }
+                                (t!("Ask MusicBrainz and Wikipedia")) br;
+                                span .muted { (t!("On the pages of the library, and under Matching. Names of artists, albums and genres are sent there, but only of the pages you open and the albums you compare.")) }
                             }
                         }
-                        label { "Language of the texts, such as en or de"
+                        label { (t!("Language of the texts, such as en or de"))
                             input type="text" name="online_language" value=(c.online.language) maxlength="12" required autocomplete="off";
                         }
-                        label { "MusicBrainz server"
+                        label { (t!("MusicBrainz server"))
                             input type="text" name="online_server" value=(c.online.musicbrainz) required autocomplete="off";
                         }
-                        label { "Ask again after this many days (0: only with the Refresh button)"
+                        label { (t!("Ask again after this many days (0: only with the Refresh button)"))
                             input type="number" name="refresh_days" value=(c.online.refresh_days) min="0" max="3650" required;
                         }
                         label .check {
                             input type="checkbox" name="refresh" checked[c.online.refresh];
                             span {
-                                "Refresh in the background" br;
-                                span .muted { "Otherwise, old information is renewed when you open its page. Until there is something new, the old information stays." }
+                                (t!("Refresh in the background")) br;
+                                span .muted { (t!("Otherwise, old information is renewed when you open its page. Until there is something new, the old information stays.")) }
                             }
                         }
                         @let refresh = lock(&app.online.refresh).clone();
                         @let stored = app.online.old(&c.online, false).map_or(0, |o| o.1);
                         @if refresh.running {
-                            p #refreshing { "Refreshing: " (refresh.done) " of " (refresh.total) ". You can leave this page. " }
-                            button name="action" value="stop" formaction="/library/refresh" formnovalidate { "Stop" }
+                            p #refreshing { (t!("Refreshing: {} of {}. You can leave this page.", refresh.done, refresh.total)) " " }
+                            button name="action" value="stop" formaction="/library/refresh" formnovalidate { (t!("Stop")) }
                         } @else if stored > 0 {
-                            p .muted { (stored) " artists, albums and genres are stored." @if let Some(e) = &refresh.error { " Last problem: " (visible(e)) } }
-                            button formaction="/library/refresh" formnovalidate disabled[!c.online.enabled] { "Refresh all now" }
+                            p .muted { (t!("{} artists, albums and genres are stored.", stored)) @if let Some(e) = &refresh.error { " " (t!("Last problem: {}", visible(e))) } }
+                            button formaction="/library/refresh" formnovalidate disabled[!c.online.enabled] { (t!("Refresh all now")) }
                         }
-                        p { strong { "Covers" } br; span .muted { "Asked only when you look for covers. Artist and title are sent there." } }
+                        p { strong { (t!("Covers")) } br; span .muted { (t!("Asked only when you look for covers. Artist and title are sent there.")) } }
                         @for s in CoverSource::ALL {
                             label .check { input type="checkbox" name="covers" value=(s.id()) checked[c.online.covers.contains(&s)]; span { (s.title()) } }
                         }
                     }
                     fieldset #acoustid {
-                        legend { "Recognize music by its sound" }
-                        p .muted { "With AcoustID, for files without usable tags. Asked only when you want it. Fingerprints and lengths of the files are sent there, never the music itself, names or tags." }
-                        p { "Both keys are free: " a href="https://acoustid.org/new-application" target="_blank" rel="noreferrer" { "one for the program" } " and " a href="https://acoustid.org/api-key" target="_blank" rel="noreferrer" { "one of your own" } ". They are kept in the configuration file." }
-                        @for (name, title, set) in [("acoustid_key", "Key of the application", !c.online.acoustid_key.is_empty()), ("acoustid_user", "Your own key", !c.online.acoustid_user.is_empty())] {
+                        legend { (t!("Recognize music by its sound")) }
+                        p .muted { (t!("With AcoustID, for files without usable tags. Asked only when you want it. Fingerprints and lengths of the files are sent there, never the music itself, names or tags.")) }
+                        p { (t!("Both keys are free:")) " " a href="https://acoustid.org/new-application" target="_blank" rel="noreferrer" { (t!("one for the program")) } " " (t!("and")) " " a href="https://acoustid.org/api-key" target="_blank" rel="noreferrer" { (t!("one of your own")) } (t!(". They are kept in the configuration file.")) }
+                        @for (name, title, set) in [("acoustid_key", t!("Key of the application"), !c.online.acoustid_key.is_empty()), ("acoustid_user", t!("Your own key"), !c.online.acoustid_user.is_empty())] {
                             label { (title)
-                                input type="password" name=(name) placeholder=(if set { "saved; enter a new one to change it" } else { "not set" }) autocomplete="new-password";
+                                input type="password" name=(name) placeholder=(if set { t!("saved; enter a new one to change it") } else { t!("not set") }) autocomplete="new-password";
                             }
                         }
-                        @if c.online.can_listen() { label .check { input type="checkbox" name="acoustid_off" value="on"; span { "Remove both keys" } } }
+                        @if c.online.can_listen() { label .check { input type="checkbox" name="acoustid_off" value="on"; span { (t!("Remove both keys")) } } }
                     }
                     fieldset {
-                        legend { "ID3v1 in MP3 files" }
+                        legend { (t!("ID3v1 in MP3 files")) }
                         p .muted {
-                            "What happens to the old tag at the end of the file whenever groovelint changes an MP3. "
-                            "To treat files without another change, use “ID3v1 and ID3v2” in the file browser or an action group."
+                            (t!("What happens to the old tag at the end of the file whenever groovelint changes an MP3. To treat files without another change, use “ID3v1 and ID3v2” in the file browser or an action group."))
                         }
                         @for s in Sync::ALL {
                             label .check {
                                 input type="radio" name="id3v1" value=(tools::sync_name(s)) checked[c.id3v1 == s];
                                 span {
-                                    @if s == Sync::Off { "Only follow where it said the same before" } @else { (s.describe()) }
+                                    @if s == Sync::Off { (t!("Only follow where it said the same before")) } @else { (s.describe()) }
                                 }
                             }
                         }
                     }
-                    button .primary { "Save" }
+                    button .primary { (t!("Save")) }
                 }
-                h2 { "Exceptions" }
+                h2 { (t!("Exceptions")) }
                 @if c.ignore.is_empty() {
-                    p .muted { "None yet. Open an album to ignore a rule, a folder or an artist." }
+                    p .muted { (t!("None yet. Open an album to ignore a rule, a folder or an artist.")) }
                 }
                 ul .findings {
                     @for i in &c.ignore {
                         li {
                             span {
-                                @match &i.rule { Some(r) => code .rule { (r) }, None => "Everything" }
-                                @if let Some(f) = &i.folder { " in " (visible(f)) }
-                                @if let Some(a) = &i.artist { " by " (visible(a)) }
+                                @match &i.rule { Some(r) => code .rule { (r) }, None => (t!("Everything")) }
+                                @if let Some(f) = &i.folder { " " (t!("in {}", visible(f))) }
+                                @if let Some(a) = &i.artist { " " (t!("by {}", visible(a))) }
                             }
                             form method="post" action="/unignore" {
                                 (exception_fields(i))
                                 input type="hidden" name="back" value="/settings";
-                                button { "Remove" }
+                                button { (t!("Remove")) }
                             }
                         }
                     }
@@ -761,58 +830,57 @@ pub fn genres(app: &App, view: &View) -> Html {
         .filter_map(|g| view.report.genres.get(g))
         .sum();
     page(
-        "Genres",
+        t!("Genres"),
         html! {
             (header(app, view, "/genres"))
             main {
-                h1 { (groups.values().map(Vec::len).sum::<usize>()) " genres" }
+                h1 { (t!("{} genres", groups.values().map(Vec::len).sum::<usize>())) }
                 p .muted {
-                    "Select the genres to merge and enter the one they should get. "
-                    "You see a preview before anything changes."
+                    (t!("Select the genres to merge and enter the one they should get. You see a preview before anything changes."))
                 }
                 div .row .spaced {
                     span .muted {
                         @match c.genre_map.len() {
-                            0 => "Nothing is remembered for new files yet.",
-                            1 => "1 genre is remembered for new files.",
-                            n => { (n) " genres are remembered for new files." },
+                            0 => (t!("Nothing is remembered for new files yet.")),
+                            1 => (t!("1 genre is remembered for new files.")),
+                            n => { (t!("{} genres are remembered for new files.", n)) },
                         }
                     }
-                    a .button href="/genres/mapping" { "Edit the mapping" }
+                    a .button href="/genres/mapping" { (t!("Edit the mapping")) }
                 }
                 @if returned > 0 {
                     form .notice .row method="post" action="/genres/again" {
-                        span { "Genres you have merged before are back on " (returned) " tracks." }
-                        button { "Merge them again" }
+                        span { (t!("Genres you have merged before are back on {} tracks.", returned)) }
+                        button { (t!("Merge them again")) }
                     }
                 }
                 form method="post" action="/genres" {
                     div .merge {
-                        label { "New genre"
+                        label { (t!("New genre"))
                             input type="text" name="target" list="known" autocomplete="off" required;
                         }
                         datalist #known {
                             @for g in view.report.genres.keys().filter(|g| !g.is_empty()) { option value=(g) {} }
                         }
-                        label { "If a track has other genres, too"
+                        label { (t!("If a track has other genres, too"))
                             select name="others" {
-                                option value="keep" { "keep them" }
-                                option value="replace" { "remove them" }
+                                option value="keep" { (t!("keep them")) }
+                                option value="replace" { (t!("remove them")) }
                             }
                         }
                         (folder_input(""))
                         label .check {
                             input type="checkbox" name="remember" checked;
-                            span { "Remember for new files" }
+                            span { (t!("Remember for new files")) }
                         }
-                        button .primary { "Preview" }
+                        button .primary { (t!("Preview")) }
                     }
                     ul .genres {
                         @if without > 0 {
                             li {
                                 label .check {
                                     input type="checkbox" name="genre" value="";
-                                    span { em { "No genre" } " " span .muted { (without) } }
+                                    span { em { (t!("No genre")) } " " span .muted { (without) } }
                                 }
                             }
                         }
@@ -835,8 +903,8 @@ pub fn genres(app: &App, view: &View) -> Html {
 
 fn folder_input(value: &str) -> Html {
     html! {
-        label { "Only in this folder"
-            input type="text" name="folder" value=(value) placeholder="everywhere" autocomplete="off";
+        label { (t!("Only in this folder"))
+            input type="text" name="folder" value=(value) placeholder=(t!("everywhere")) autocomplete="off";
         }
     }
 }
@@ -851,24 +919,24 @@ fn unmatched_files(c: &Config, files: &[(i64, PathBuf)]) -> Html {
                 li { (file_link(c, *lib, &path, &path)) }
             }
         }
-        @if files.len() > SHOWN { p { "… and " (files.len() - SHOWN) " more" } }
+        @if files.len() > SHOWN { p { (t!("… and {} more", files.len() - SHOWN)) } }
         p .muted {
-            @if c.has(Feature::Files) { "Click a file to edit its tags. " }
-            "If the folder is named after the artist, use the pattern " code { "<artist>/<title>" }
-            " and enter the folder under “Only in this folder”."
+            @if c.has(Feature::Files) { (t!("Click a file to edit its tags.")) " " }
+            (t!("If the folder is named after the artist, use the pattern")) " " code { "<artist>/<title>" }
+            " " (t!("and enter the folder under “Only in this folder”."))
         }
     }
 }
 
 pub fn no_name_fits(c: &Config, files: &[(i64, PathBuf)]) -> Html {
     page(
-        "No name fits",
+        t!("No name fits"),
         html! {
             main {
-                h1 { "No name fits" }
-                p { "These files need tags, but their names do not fit the pattern:" }
+                h1 { (t!("No name fits")) }
+                p { (t!("These files need tags, but their names do not fit the pattern:")) }
                 (unmatched_files(c, files))
-                p { a href="/filenames" { "Choose another pattern" } }
+                p { a href="/filenames" { (t!("Choose another pattern")) } }
             }
         },
     )
@@ -876,23 +944,22 @@ pub fn no_name_fits(c: &Config, files: &[(i64, PathBuf)]) -> Html {
 
 pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBuf)]) -> Html {
     page(
-        "File names",
+        t!("File names"),
         html! {
             (header(app, view, "/filenames"))
             main {
-                h1 { "Tags from file names" }
+                h1 { (t!("Tags from file names")) }
                 p .muted {
-                    "Fills in what is missing, for example artist and title from “Avoure - Aura.mp3”. "
-                    "You see a preview before anything changes."
+                    (t!("Fills in what is missing, for example artist and title from “Avoure - Aura.mp3”. You see a preview before anything changes."))
                 }
                 form .cards method="post" action="/filenames" {
                     fieldset {
-                        legend { "Pattern" }
+                        legend { (t!("Pattern")) }
                         label .check {
                             input type="radio" name="pattern" value="" checked;
                             span {
-                                "Automatic" br;
-                                span .muted { "Recognises artist, title and track number for files without artist or title" }
+                                (t!("Automatic")) br;
+                                span .muted { (t!("Recognises artist, title and track number for files without artist or title")) }
                             }
                         }
                         @for p in SUGGESTIONS {
@@ -901,32 +968,32 @@ pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBu
                                 code { (p) }
                             }
                         }
-                        label { "Your own pattern"
+                        label { (t!("Your own pattern"))
                             input .wide type="text" name="custom" placeholder="<genre>/<artist>/<title> [<skip>]" autocomplete="off";
                         }
                         p .muted {
-                            "Fields: " code { "<artist> <title> <album> <album artist> <track> <genre>" }
-                            ", and " code { "<skip>" } " for text to leave out. Folders are separated by /."
+                            (t!("Fields:")) " " code { "<artist> <title> <album> <album artist> <track> <genre>" }
+                            (t!(", and")) " " code { "<skip>" } " " (t!("for text to leave out. Folders are separated by /."))
                         }
                     }
                     div {
                     fieldset {
-                        legend { "Options" }
+                        legend { (t!("Options")) }
                         (folder_input(folder))
                         label .check {
                             input type="checkbox" name="brackets";
-                            span { "Remove [text in square brackets] from the end of titles" }
+                            span { (t!("Remove [text in square brackets] from the end of titles")) }
                         }
                         label .check {
                             input type="checkbox" name="overwrite";
-                            span { "Also replace tags that are already there" }
+                            span { (t!("Also replace tags that are already there")) }
                         }
                     }
-                    button .primary { "Preview" }
+                    button .primary { (t!("Preview")) }
                     }
                 }
                 @if !unmatched.is_empty() {
-                    h2 { "Not recognised by “Automatic”: " (unmatched.len()) }
+                    h2 { (t!("Not recognised by “Automatic”: {}", unmatched.len())) }
                     (unmatched_files(&view.config, unmatched))
                 }
             }
@@ -934,11 +1001,21 @@ pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBu
     )
 }
 
+/// Such as "3 min 5 s".
+pub fn long_time(d: Duration) -> String {
+    match d.as_secs() {
+        0 => t!("under a second").to_owned(),
+        s @ 1..=59 => t!("{} s", s),
+        s @ 60..=3599 => t!("{} min {} s", s / 60, s % 60),
+        s => t!("{} h {} min", s / 3600, s / 60 % 60),
+    }
+}
+
 pub fn bytes(n: u64) -> String {
     match n {
         0..=1_048_575 => format!("{} KB", n.div_ceil(1024)),
-        1_048_576..=1_073_741_823 => format!("{:.1} MB", n as f64 / 1_048_576.0),
-        _ => format!("{:.2} GB", n as f64 / 1_073_741_824.0),
+        1_048_576..=1_073_741_823 => t!("{} MB", format!("{:.1}", n as f64 / 1_048_576.0)),
+        _ => t!("{} GB", format!("{:.2}", n as f64 / 1_073_741_824.0)),
     }
 }
 
@@ -950,7 +1027,7 @@ fn fix_button(library: Option<i64>, folder: &str, rule: &str) -> Html {
                 @if let Some(l) = library { input type="hidden" name="lib" value=(l); }
                 input type="hidden" name="folder" value=(folder);
                 input type="hidden" name="rule" value=(rule);
-                button { "Fix" }
+                button { (t!("Fix")) }
             }
         }
     }
@@ -961,7 +1038,7 @@ fn sort_button(library: i64, folder: &str) -> Html {
         form method="post" action="/sort/album" {
             input type="hidden" name="lib" value=(library);
             input type="hidden" name="folder" value=(folder);
-            button { "Sort" }
+            button { (t!("Sort")) }
         }
     }
 }
@@ -970,10 +1047,10 @@ fn ago(created: i64) -> String {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     let minutes = (now.map_or(0, |d| d.as_secs() as i64) - created).max(0) / 60;
     match minutes {
-        0 => "just now".to_owned(),
-        1..=119 => format!("{minutes} min ago"),
-        120..=2879 => format!("{} h ago", minutes / 60),
-        _ => format!("{} days ago", minutes / 1440),
+        0 => t!("just now").to_owned(),
+        1..=119 => t!("{} min ago", minutes),
+        120..=2879 => t!("{} h ago", minutes / 60),
+        _ => t!("{} days ago", minutes / 1440),
     }
 }
 
@@ -982,32 +1059,36 @@ fn run_state(run: &Run) -> String {
         let skipped = run.count(Status::Skipped);
         let planned = run.total() - skipped;
         return match skipped {
-            0 => format!("Preview for {planned} files, nothing changed yet"),
-            _ => format!("Preview for {planned} files, {skipped} left out, nothing changed yet"),
+            0 => t!("Preview for {} files, nothing changed yet", planned),
+            _ => t!(
+                "Preview for {} files, {} left out, nothing changed yet",
+                planned,
+                skipped
+            ),
         };
     }
     let parts = [
-        (Status::Done, "changed"),
-        (Status::Undone, "restored"),
-        (Status::Failed, "not changed because of a problem"),
-        (Status::Planned, "still open"),
-        (Status::Skipped, "left out"),
+        (Status::Done, t!("changed")),
+        (Status::Undone, t!("restored")),
+        (Status::Failed, t!("not changed because of a problem")),
+        (Status::Planned, t!("still open")),
+        (Status::Skipped, t!("left out")),
     ];
     let parts: Vec<String> = parts
         .into_iter()
         .filter(|(s, _)| run.count(*s) > 0)
         .map(|(s, text)| format!("{} {text}", run.count(s)))
         .collect();
-    format!("{} files: {}", run.total(), parts.join(", "))
+    t!("{} files: {}", run.total(), parts.join(", "))
 }
 
 fn pager(url: &str, current: usize, pages: usize) -> Html {
     html! {
         @if pages > 1 {
-            nav .pages aria-label="Pages" {
-                @if current > 0 { a href={ (url) "?page=" (current - 1) } { "Previous" } }
-                span { "Page " (current + 1) " of " (pages) }
-                @if current + 1 < pages { a href={ (url) "?page=" (current + 1) } { "Next" } }
+            nav .pages aria-label=(t!("Pages")) {
+                @if current > 0 { a href={ (url) "?page=" (current - 1) } { (t!("Previous")) } }
+                span { (t!("Page {} of {}", current + 1, pages)) }
+                @if current + 1 < pages { a href={ (url) "?page=" (current + 1) } { (t!("Next")) } }
             }
         }
     }
@@ -1015,12 +1096,12 @@ fn pager(url: &str, current: usize, pages: usize) -> Html {
 
 pub fn runs(app: &App, view: &View, runs: &[Run], current: usize, pages: usize) -> Html {
     page(
-        "Changes",
+        t!("Changes"),
         html! {
             (header(app, view, "/changes"))
             main {
-                h1 { "Changes" }
-                @if runs.is_empty() { p .muted { "Nothing has been changed yet." } }
+                h1 { (t!("Changes")) }
+                @if runs.is_empty() { p .muted { (t!("Nothing has been changed yet.")) } }
                 ul .albums {
                     @for r in runs {
                         li {
@@ -1080,69 +1161,69 @@ pub fn run(
         html! {
             (header(app, view, &here))
             main {
-                p { a href="/changes" { "All changes" } }
+                p { a href="/changes" { (t!("All changes")) } }
                 h1 { (visible(&run.title)) }
                 @if pending {
                     div .progress role="status" {
                         strong #progress data-run=(run.id) {
                             @if state.run == Some(run.id) { (scan_text(&state)) }
-                            @else { "Waiting until the current scan or change is finished" }
+                            @else { (t!("Waiting until the current scan or change is finished")) }
                         }
-                        span .muted { "This runs in the background and can take a while for large files. The page updates by itself." }
+                        span .muted { (t!("This runs in the background and can take a while for large files. The page updates by itself.")) }
                     }
                 } @else {
                     p { (run_state(run)) }
                 }
                 @if !locked.is_empty() && (open > 0 || done > 0) {
                     div .notice {
-                        strong { "groovelint may not change files here yet. " }
-                        "Allow it for " (locked.join(", ")) " in the " a href="/settings" { "settings" } "."
+                        strong { (t!("groovelint may not change files here yet.")) " " }
+                        (t!("Allow it for {} in the", locked.join(", "))) " " a href="/settings" { (t!("settings")) } "."
                     }
                 }
                 @if elsewhere > 0 && !pending {
                     form .notice method="post" action="/sort/after" {
                         input type="hidden" name="run" value=(run.id);
-                        p { (elsewhere) @if elsewhere == 1 { " file belongs" } @else { " files belong" } " in another folder with the new tags." }
-                        button { "Show where" }
+                        p { (t!("{} file belongs in another folder with the new tags.|{} files belong in another folder with the new tags.", elsewhere)) }
+                        button { (t!("Show where")) }
                     }
                 }
                 @if !pending { div .actions {
                     @if open > 0 {
                         @let text = if run.started && run.count(Status::Failed) > 0 {
-                            format!("Try {open} files again")
+                            t!("Try {} files again", open)
                         } else if run.started {
-                            format!("Change the other {open} files")
+                            t!("Change the other {} files", open)
                         } else {
-                            format!("Change {open} files")
+                            t!("Change {} files", open)
                         };
                         (action("apply", None, "primary", &text, busy || !locked.is_empty()))
                     }
                     @if done > 0 {
-                        (action("undo", None, "", &format!("Undo all {done}"), busy || !locked.is_empty()))
+                        (action("undo", None, "", &t!("Undo all {}", done), busy || !locked.is_empty()))
                     }
-                    @if !run.started { (action("discard", None, "", "Discard", false)) }
+                    @if !run.started { (action("discard", None, "", t!("Discard"), false)) }
                 } }
                 (sort::folders(run, folders))
                 div .scroll.list-of-changes {
                     table {
-                        thead { tr { th { "File" } th { "Change" } th { "State" } th {} } }
+                        thead { tr { th { (t!("File")) } th { (t!("Change")) } th { (t!("State")) } th {} } }
                         tbody {
                             @for c in changes {
                                 tr .affected[c.status == Status::Failed] .off[c.status == Status::Skipped] {
                                     td .file { (visible(&c.plan.path.to_string_lossy())) }
                                     td .change { (difference(run.id, c)) }
                                     td {
-                                        (c.status.name())
-                                        @if let Some(m) = &c.message { ": " (visible(m)) }
+                                        (tr(c.status.name()))
+                                        @if let Some(m) = &c.message { ": " (visible(tr(m))) }
                                     }
                                     td {
                                         @match c.status {
                                             Status::Planned if !run.started && !pending =>
-                                                (action("toggle", Some(c.id), "", "Leave out", false)),
+                                                (action("toggle", Some(c.id), "", t!("Leave out"), false)),
                                             Status::Skipped if !run.started && !pending && c.plan.before != c.plan.after =>
-                                                (action("toggle", Some(c.id), "", "Include", false)),
+                                                (action("toggle", Some(c.id), "", t!("Include"), false)),
                                             Status::Done =>
-                                                (action("undo", Some(c.id), "", "Undo", busy || !locked.is_empty())),
+                                                (action("undo", Some(c.id), "", t!("Undo"), busy || !locked.is_empty())),
                                             _ => {}
                                         }
                                     }
@@ -1171,7 +1252,7 @@ fn difference(run: i64, c: &Change) -> Html {
                 @for p in old { (picture(p)) }
                 @if !old.is_empty() { "→" }
                 @for p in new { (picture(p)) }
-                @if new.is_empty() { em { "removed" } }
+                @if new.is_empty() { em { (t!("removed")) } }
             }
         }
     };
@@ -1180,7 +1261,7 @@ fn difference(run: i64, c: &Change) -> Html {
             html! { (fields(a, b)) @if x != y { (id3v1_change(x.as_deref(), y.as_deref())) } }
         }
         (Values::Embedded { pictures: old, .. }, Values::Embedded { pictures: new, .. }) => {
-            pictures("embedded", old, new)
+            pictures(t!("embedded"), old, new)
         }
         (Values::Version { id3v2: old, .. }, Values::Version { id3v2: new, .. }) => {
             html! { del { "ID3v2." (old) } " → ID3v2." (new) }
@@ -1189,14 +1270,14 @@ fn difference(run: i64, c: &Change) -> Html {
         (Values::File { file: old }, Values::File { file: new }) if !is_cover(&c.plan.path) => {
             html! {
                 @match (old, new) {
-                    (None, _) => "New playlist",
-                    (_, None) => "Removed",
-                    _ => "New contents, such as the paths of the files in it",
+                    (None, _) => (t!("New playlist")),
+                    (_, None) => (t!("Removed")),
+                    _ => (t!("New contents, such as the paths of the files in it")),
                 }
             }
         }
         (Values::File { file: old }, Values::File { file: new }) => {
-            pictures("file", old.as_slice(), new.as_slice())
+            pictures(t!("file"), old.as_slice(), new.as_slice())
         }
         _ => match (before.tags(), after.tags()) {
             (Some(before), Some(after)) => fields(before, after),
@@ -1212,11 +1293,11 @@ fn id3v1_change(before: Option<&str>, after: Option<&str>) -> Html {
     };
     let (old, mut new) = (read(before), read(after));
     if after.is_none() {
-        return html! { div { span .muted { "ID3v1: " } em { "removed" } } };
+        return html! { div { span .muted { (t!("ID3v1:")) " " } em { (t!("removed")) } } };
     }
     new.retain(|f, v| old.get(f).map_or(!v.is_empty(), |o| o != v));
     html! {
-        @if before.is_none() { div { span .muted { "ID3v1: " } "new" } }
+        @if before.is_none() { div { span .muted { (t!("ID3v1:")) " " } (t!("new")) } }
         div .indent { (fields(&old, &new)) }
     }
 }
@@ -1226,9 +1307,9 @@ fn fields(before: &Fields, after: &Fields) -> Html {
         @for (field, new) in after {
             @let old = before.get(field).map_or(&[][..], Vec::as_slice);
             div {
-                span .muted { (field.name()) ": " }
+                span .muted { (tr(field.name())) ": " }
                 @if !old.is_empty() { del { (values(old)) } " → " }
-                @if new.is_empty() { em { "empty" } } @else { (values(new)) }
+                @if new.is_empty() { em { (t!("empty")) } } @else { (values(new)) }
             }
         }
     }

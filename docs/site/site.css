@@ -1,0 +1,7 @@
+/* the colours of groovelint, on top of those of mdBook */
+.light, html:not(.js) { --links: #0b6b5d; --sidebar-active: #0b6b5d; }
+.coal, .navy, .ayu { --links: #5cc9b5; --sidebar-active: #5cc9b5; }
+:root { --content-max-width: 860px; }
+.content img { border: 1px solid var(--table-border-color); border-radius: 6px; }
+.content table { margin: 1rem 0; }
+.right-buttons .language { color: var(--links); padding: 0 .75rem; font-size: 1.4rem; line-height: var(--menu-bar-height); }

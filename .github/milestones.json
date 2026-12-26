@@ -234,6 +234,31 @@
         "title": "Pages for artists, albums and genres",
         "body": "Information from the internet (dates, origin, members, label, short text, pictures, related artists) with links to the sources. Below, what is in your own library, with links to browse. Online queries are optional.",
         "done": true
+      },
+      {
+        "title": "Menu with groups",
+        "body": "14 entries in one row were too many: Collection, Tidy up, Settings.",
+        "done": true
+      },
+      {
+        "title": "Languages",
+        "body": "The web UI in several languages, from files that anybody can translate without a build. English and German to start with.",
+        "done": true
+      },
+      {
+        "title": "Switch between light and dark",
+        "body": "So far, the colours only follow the system.",
+        "done": true
+      },
+      {
+        "title": "Website for the documentation",
+        "body": "With a search, built from the files in the repository, in English and German.",
+        "done": true
+      },
+      {
+        "title": "Activity page",
+        "body": "What runs in the background, what waits, what has ended; stop jobs and take them out of the queue.",
+        "done": true
       }
     ]
   },

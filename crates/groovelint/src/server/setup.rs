@@ -2,6 +2,7 @@
 //! Every step saves when it is left, so nothing is lost if somebody stops halfway.
 
 use super::*;
+use groovelint_core::t;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -39,13 +40,13 @@ impl Step {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Music => "Music",
-            Self::Changes => "Changing files",
-            Self::Features => "Features",
-            Self::Rules => "Rules",
-            Self::Backup => "Backup",
-            Self::Login => "Login",
-            Self::Done => "Finished",
+            Self::Music => t!("Music"),
+            Self::Changes => t!("Changing files"),
+            Self::Features => t!("Features"),
+            Self::Rules => t!("Rules"),
+            Self::Backup => t!("Backup"),
+            Self::Login => t!("Login"),
+            Self::Done => t!("Finished"),
         }
     }
 
@@ -116,7 +117,7 @@ pub(super) async fn start() -> Redirect {
 
 pub(super) async fn page(State(app): State<Arc<App>>, UrlPath(name): UrlPath<String>) -> Reply {
     let Some(step) = Step::ALL.into_iter().find(|s| s.name() == name) else {
-        return Ok(not_found("The setup has no such page."));
+        return Ok(not_found(t!("The setup has no such page.")));
     };
     blocking(move || show(&app, step, None)).await
 }
@@ -149,7 +150,7 @@ pub(super) async fn save(
     body: Bytes,
 ) -> Reply {
     let Some(step) = Step::ALL.into_iter().find(|s| s.name() == name) else {
-        return Ok(not_found("The setup has no such page."));
+        return Ok(not_found(t!("The setup has no such page.")));
     };
     let form = fields(&body);
     blocking(move || {

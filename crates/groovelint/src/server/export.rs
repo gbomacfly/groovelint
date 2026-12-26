@@ -4,10 +4,12 @@ use super::*;
 use groovelint_core::album::group;
 use groovelint_core::db::File;
 use groovelint_core::export::{self as core, Kind, Outcome, Pick, Picked, Plan, Profile, Smart};
+use groovelint_core::i18n;
 use groovelint_core::playlist::{Entry, Format, Playlist};
+use groovelint_core::{t, text};
 
 /// What the exports are doing.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Exports {
     /// Name of the one that is running.
     pub running: Option<String>,
@@ -23,9 +25,13 @@ impl Exports {
     pub fn text(&self) -> Option<String> {
         self.running.as_ref()?;
         Some(match self.total {
-            0 => "Comparing with the target".to_owned(),
-            n => format!("Copying {} of {n} files", (self.done + 1).min(n)),
+            0 => t!("Comparing with the target").to_owned(),
+            n => t!("Copying {} of {} files", (self.done + 1).min(n), n),
         })
+    }
+
+    pub fn progress(&self) -> (usize, usize) {
+        (self.done, self.total)
     }
 }
 
@@ -76,19 +82,15 @@ pub(super) async fn page(State(app): State<Arc<App>>, Query(q): Query<ListForm>)
     let page = blocking(move || {
         let view = app.fresh_view()?;
         let lists = playlists::choices(&app);
-        Ok(ui::export::page(
-            &app,
-            &view,
-            &q,
-            &lists,
-            &lock(&app.exports),
-        ))
+        // the menu looks at it, too
+        let exports = lock(&app.exports).clone();
+        Ok(ui::export::page(&app, &view, &q, &lists, &exports))
     });
     Ok(html(page.await?))
 }
 
 fn refuse(text: &str) -> Response {
-    let page = html(ui::message("This does not work", text));
+    let page = html(ui::message(t!("This does not work"), text));
     (StatusCode::BAD_REQUEST, page).into_response()
 }
 
@@ -99,7 +101,7 @@ pub(super) async fn list(State(app): State<Arc<App>>, Query(q): Query<ListForm>)
         let files = q.pick().files(&lock(&app.db), &app.libraries, &smart);
         let files = match files {
             Ok(f) if f.is_empty() => {
-                return Ok(refuse("Nothing fits, so there is nothing to export."))
+                return Ok(refuse(t!("Nothing fits, so there is nothing to export.")))
             }
             Ok(f) => f,
             Err(e) => return Ok(refuse(&e)),
@@ -147,7 +149,7 @@ pub(super) async fn list(State(app): State<Arc<App>>, Query(q): Query<ListForm>)
                     "audio/x-mpegurl",
                     as_playlist(&app, &files, &q.prefix, f),
                 ),
-                None => refuse("Choose a format."),
+                None => refuse(t!("Choose a format.")),
             },
         })
     })
@@ -218,7 +220,7 @@ fn albums(files: &Picked) -> Table {
             rows.push(vec![
                 a.artist
                     .clone()
-                    .unwrap_or_else(|| "Various artists".to_owned()),
+                    .unwrap_or_else(|| t!("Various artists").to_owned()),
                 title.clone(),
                 year.chars().take(4).collect(),
                 genres(first(|t| t.genre.as_deref()).as_deref()),
@@ -402,9 +404,9 @@ pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let old = field(&form, "old").unwrap_or_default();
         let to = |url: &str| Ok(Redirect::to(url).into_response());
         if lock(&app.exports).running.is_some() {
-            return Ok(refuse(
-                "An export is running. Wait for its end or stop it first.",
-            ));
+            return Ok(refuse(t!(
+                "An export is running. Wait for its end or stop it first."
+            )));
         }
         if field(&form, "action") == Some("remove") {
             app.change_config(|c| c.export.retain(|p| p.name != old))?;
@@ -441,7 +443,7 @@ fn named(app: &App, name: &str) -> Result<Option<Profile>> {
 pub(super) async fn preview(State(app): State<Arc<App>>, Query(q): Query<CopyQuery>) -> Reply {
     blocking(move || {
         let Some(profile) = named(&app, &q.name)? else {
-            return Ok(not_found("There is no such export."));
+            return Ok(not_found(t!("There is no such export.")));
         };
         let view = app.fresh_view()?;
         let lists = playlists::known(&app);
@@ -463,20 +465,31 @@ pub(super) async fn start(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let form = fields(&body);
     let answer = blocking(move || {
         let Some(profile) = named(&app, field(&form, "name").unwrap_or_default())? else {
-            return Ok(not_found("There is no such export."));
+            return Ok(not_found(t!("There is no such export.")));
         };
         {
             let mut state = lock(&app.exports);
             if state.running.is_some() {
-                return Ok(refuse("Another export is running already."));
+                return Ok(refuse(t!("Another export is running already.")));
             }
             state.running = Some(profile.name.clone());
             (state.done, state.total, state.stop) = (0, 0, false);
         }
         let worker = app.clone();
+        let language = i18n::current();
         let started = std::thread::Builder::new()
             .name("export".into())
-            .spawn(move || work(&worker, &profile));
+            .spawn(move || {
+                let began = Instant::now();
+                i18n::set(language);
+                work(&worker, &profile);
+                let problem = lock(&worker.exports)
+                    .last
+                    .get(&profile.name)
+                    .and_then(|l| l.1.as_ref().err().cloned());
+                let title = text!("Export {}", &profile.name);
+                worker.ended(title, "/export#copies", began, problem);
+            });
         if let Err(e) = started {
             lock(&app.exports).running = None;
             return Err(e.into());
@@ -503,17 +516,17 @@ pub fn perform(
 ) -> std::result::Result<Outcome, String> {
     let near = db_file.parent().filter(|p| !p.as_os_str().is_empty());
     let near = near.unwrap_or(Path::new("."));
-    let failed = |e: &dyn std::fmt::Display| format!("next to the database: {e}");
+    let failed = |e: &dyn std::fmt::Display| t!("next to the database: {}", e);
     let lock = near.join("export.lock");
     let lock = std::fs::File::create(lock).map_err(|e| failed(&e))?;
     if let Err(std::fs::TryLockError::WouldBlock) = lock.try_lock() {
-        return Err("another export is running already".to_owned());
+        return Err(t!("another export is running already").to_owned());
     }
     let db = Db::open(db_file).map_err(|e| e.to_string())?;
     let plan = plan(&db)?;
     drop(db);
     if plan.is_too_much() {
-        return Err("there is not enough space on the target".to_owned());
+        return Err(t!("there is not enough space on the target").to_owned());
     }
     let work = tempfile::Builder::new()
         .prefix("export-")
@@ -525,9 +538,13 @@ pub fn perform(
 }
 
 pub fn summary(o: &Outcome) -> String {
-    format!(
+    t!(
         "{} copied, {} with new tags, {} up to date, {} removed, {} failed",
-        o.copied, o.updated, o.same, o.removed, o.failed
+        o.copied,
+        o.updated,
+        o.same,
+        o.removed,
+        o.failed
     )
 }
 
@@ -547,7 +564,7 @@ fn work(app: &App, profile: &Profile) {
     };
     // a panic must not leave it running forever
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(go));
-    let result = result.unwrap_or_else(|_| Err("the export crashed".to_owned()));
+    let result = result.unwrap_or_else(|_| Err(t!("the export crashed").to_owned()));
     let name = visible(&profile.name);
     match &result {
         Ok(o) => eprintln!("groovelint: export {name}: {}", summary(o)),

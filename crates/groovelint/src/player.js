@@ -64,29 +64,29 @@
 
   function build() {
     const seek = make("input", { type: "range", min: 0, max: 0, step: "any", value: 0, className: "seek" });
-    seek.setAttribute("aria-label", "Position");
-    const loud = make("input", { type: "range", min: 0, max: 1, step: 0.05, value: audio.volume, className: "loud", title: "Volume" });
-    loud.setAttribute("aria-label", "Volume");
+    seek.setAttribute("aria-label", _("Position"));
+    const loud = make("input", { type: "range", min: 0, max: 1, step: 0.05, value: audio.volume, className: "loud", title: _("Volume") });
+    loud.setAttribute("aria-label", _("Volume"));
     const on = make("input", { type: "checkbox", checked: stored("play-on") !== "no" });
     const at = make("span", { className: "muted", textContent: "0:00" });
     const end = make("span", { className: "muted" });
     const title = make("strong");
     const artist = make("span", { className: "muted" });
-    const toggle = button("▶\uFE0E", "Play", () => (audio.paused ? audio.play().catch(() => {}) : audio.pause()), "primary");
+    const toggle = button("▶\uFE0E", _("Play"), () => (audio.paused ? audio.play().catch(() => {}) : audio.pause()), "primary");
     bar = make("section", { id: "player" },
       make("div", { className: "what" }, title, artist),
       make("div", { className: "keys" },
-        button("⏮\uFE0E", "Previous file", () => go(-1), "side"),
-        button("−10 s", "10 seconds back", () => skip(-10)),
+        button("⏮\uFE0E", _("Previous file"), () => go(-1), "side"),
+        button("−10 s", _("10 seconds back"), () => skip(-10)),
         toggle,
-        button("+10 s", "10 seconds ahead", () => skip(10)),
-        button("+30 s", "30 seconds ahead", () => skip(30)),
-        button("⏭\uFE0E", "Next file", () => go(1), "side")),
+        button("+10 s", _("10 seconds ahead"), () => skip(10)),
+        button("+30 s", _("30 seconds ahead"), () => skip(30)),
+        button("⏭\uFE0E", _("Next file"), () => go(1), "side")),
       make("div", { className: "where" }, at, seek, end),
-      make("label", { className: "check on", title: "Start the next file of the list at the end" }, on, make("span", { textContent: "Play on" })),
+      make("label", { className: "check on", title: _("Start the next file of the list at the end") }, on, make("span", { textContent: _("Play on") })),
       loud,
-      button("✕\uFE0E", "Close", close, "close"));
-    bar.setAttribute("aria-label", "Player");
+      button("✕\uFE0E", _("Close"), close, "close"));
+    bar.setAttribute("aria-label", _("Player"));
     Object.assign(bar, { title_: title, artist_: artist });
     let dragging = false;
     seek.addEventListener("input", () => { dragging = true; at.textContent = time(seek.value); });
@@ -113,7 +113,7 @@
     });
     const state = () => {
       toggle.textContent = audio.paused ? "▶\uFE0E" : "⏸\uFE0E";
-      toggle.title = audio.paused ? "Play" : "Pause";
+      toggle.title = audio.paused ? _("Play") : _("Pause");
       toggle.setAttribute("aria-label", toggle.title);
       marks();
     };
@@ -121,7 +121,7 @@
     audio.addEventListener("pause", state);
     audio.addEventListener("ended", () => on.checked && go(1));
     audio.addEventListener("error", () => {
-      if (file) artist.textContent = "This browser cannot play this file, or it is gone.";
+      if (file) artist.textContent = _("This browser cannot play this file, or it is gone.");
       state();
     });
     document.body.append(bar);

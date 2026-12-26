@@ -1,5 +1,6 @@
 mod backup;
 mod login;
+mod look;
 mod online;
 mod report;
 mod server;
@@ -465,7 +466,7 @@ fn print_report(out: &mut impl Write, r: &Report) -> Result<()> {
         };
         writeln!(out, "{}{note}", visible(&path.to_string_lossy()))?;
         for f in &a.findings {
-            writeln!(out, "  {:<17} {}", f.rule, visible(&f.message))?;
+            writeln!(out, "  {:<17} {}", f.rule, visible(&f.message.to_string()))?;
             // names only where they help to find something in the folder
             if f.files.len() < a.files && f.files.len() <= 5 {
                 for file in &f.files {

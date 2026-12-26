@@ -3,15 +3,16 @@
 use super::*;
 use crate::server::backups::Shown;
 use groovelint_core::config::{Backup, Every};
+use groovelint_core::t;
 
 pub fn tested() -> Html {
     super::page(
-        "It works",
+        t!("It works"),
         html! {
             main .narrow {
-                h1 { "It works" }
-                p { "A small file was written, read and removed again." }
-                p { a href="/backup" { "Back" } }
+                h1 { (t!("It works")) }
+                p { (t!("A small file was written, read and removed again.")) }
+                p { a href="/backup" { (t!("Back")) } }
             }
         },
     )
@@ -25,12 +26,12 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
     let result = |name: &str| {
         html! {
             @match last(name) {
-                None => span .muted { "no backup yet" },
+                None => span .muted { (t!("no backup yet")) },
                 Some(t) => {
-                    @if let Some(e) = &t.error { span .bad { "failed: " (visible(e)) } br; }
+                    @if let Some(e) = &t.error { span .bad { (t!("failed: {}", visible(e))) } br; }
                     @match t.good {
-                        Some(g) => span .muted { "last good one " (ago(g)) },
-                        None => span .muted { "no good one yet" },
+                        Some(g) => span .muted { (t!("last good one {}", ago(g))) },
+                        None => span .muted { (t!("no good one yet")) },
                     }
                 }
             }
@@ -45,55 +46,54 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
         }
     };
     super::page(
-        "Backup",
+        t!("Backup"),
         html! {
             (header(app, view, "/backup"))
             main {
                 (settings_links(&view.config, "/backup"))
-                h1 { "Backup" }
+                h1 { (t!("Backup")) }
                 p .muted {
-                    "The database with the whole undo history and old covers, the exceptions and the settings. "
-                    "Not included: your music, passwords and the access data of external targets."
+                    (t!("The database with the whole undo history and old covers, the exceptions and the settings. Not included: your music, passwords and the access data of external targets."))
                 }
-                @if let Some(e) = &state.error { p .notice { strong { "The last backup failed. " } (visible(e)) } }
+                @if let Some(e) = &state.error { p .notice { strong { (t!("The last backup failed.")) " " } (visible(e)) } }
                 @if !targets {
                     p .notice {
-                        strong { "There is no target yet. " }
-                        "Mount a folder in the container as " code { "/backup" } " or add an external target below."
+                        strong { (t!("There is no target yet.")) " " }
+                        (t!("Mount a folder in the container as")) " " code { "/backup" } " " (t!("or add an external target below."))
                     }
                 }
                 @if s.backups.running {
-                    p .progress role="status" { strong #backup-running { "A backup is being made." } }
+                    p .progress role="status" { strong #backup-running { (t!("A backup is being made.")) } }
                 } @else if targets {
-                    form method="post" action="/backup/now" { button .primary { "Back up now" } }
-                    @if let Some(n) = &s.next { p .muted { "Next: " (n) " (" (s.zone) ")" } }
+                    form method="post" action="/backup/now" { button .primary { (t!("Back up now")) } }
+                    @if let Some(n) = &s.next { p .muted { (t!("Next: {} ({})", n, s.zone)) } }
                 }
 
                 div .cards {
                 div {
-                h2 { "Targets" }
+                h2 { (t!("Targets")) }
                 ul .findings {
                     @if let Some(f) = &s.folder {
                         @let name = f.to_string_lossy();
-                        li { span { strong { "Folder " (visible(&name)) } br; (result(&name)) } }
+                        li { span { strong { (t!("Folder {}", visible(&name))) } br; (result(&name)) } }
                     }
                     @for r in &c.remotes {
                         li {
                             span { strong { (visible(r)) } br; (result(r)) }
-                            span .actions { (button("/backup/test", r, "Test")) (button("/backup/remove", r, "Remove")) }
+                            span .actions { (button("/backup/test", r, t!("Test"))) (button("/backup/remove", r, t!("Remove"))) }
                         }
                     }
                 }
 
                 @if !s.files.is_empty() {
-                    h2 { "Backups in the folder" }
+                    h2 { (t!("Backups in the folder")) }
                     ul .findings {
                         @for (name, time, bytes) in &s.files {
                             li { a href={ "/backup/file/" (name) } { (name) } span .muted { (ago(*time)) ", " (super::bytes(*bytes)) } }
                         }
                     }
                     p .muted {
-                        "To restore one, stop groovelint and run: "
+                        (t!("To restore one, stop groovelint and run:")) " "
                         code { "docker compose run --rm groovelint restore /backup/NAME" }
                     }
                 }
@@ -101,9 +101,9 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
                 div {
                 form method="post" action="/backup" {
                     fieldset {
-                        legend { "Schedule" }
+                        legend { (t!("Schedule")) }
                         (schedule(c, &s.zone))
-                        div .actions { button .primary { "Save" } }
+                        div .actions { button .primary { (t!("Save")) } }
                     }
                 }
                 (add(s))
@@ -116,34 +116,34 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
 
 pub fn schedule(c: &Backup, zone: &str) -> Html {
     html! {
-        label { "Make a backup "
+        label { (t!("Make a backup")) " "
             select name="every" {
-                option value="day" selected[c.every == Every::Day] { "every day" }
-                option value="week" selected[c.every == Every::Week] { "every Sunday" }
-                option value="never" selected[c.every == Every::Never] { "only by hand" }
+                option value="day" selected[c.every == Every::Day] { (t!("every day")) }
+                option value="week" selected[c.every == Every::Week] { (t!("every Sunday")) }
+                option value="never" selected[c.every == Every::Never] { (t!("only by hand")) }
             }
-            " at " input type="time" name="time" value=(c.time) required;
+            " " (t!("at")) " " input type="time" name="time" value=(c.time) required;
         }
-        p .muted { "Time zone: " (zone) ". Set it with the environment variable " code { "TZ" } ", for example Europe/Berlin." }
+        p .muted { (t!("Time zone: {}. Set it with the environment variable", zone)) " " code { "TZ" } (t!(", for example Europe/Berlin.")) }
         div .keep {
-            label { "Days" input type="number" name="keep_days" min="0" max="999" value=(c.keep_days) required; }
-            label { "Weeks" input type="number" name="keep_weeks" min="0" max="999" value=(c.keep_weeks) required; }
-            label { "Months" input type="number" name="keep_months" min="0" max="999" value=(c.keep_months) required; }
+            label { (t!("Days")) input type="number" name="keep_days" min="0" max="999" value=(c.keep_days) required; }
+            label { (t!("Weeks")) input type="number" name="keep_weeks" min="0" max="999" value=(c.keep_weeks) required; }
+            label { (t!("Months")) input type="number" name="keep_months" min="0" max="999" value=(c.keep_months) required; }
         }
-        p .muted { "The last backup of each of so many days, weeks and months is kept, older ones are removed." }
+        p .muted { (t!("The last backup of each of so many days, weeks and months is kept, older ones are removed.")) }
     }
 }
 
 fn add(s: &Shown) -> Html {
     let Some(known) = &s.known else {
         return html! {
-            h2 { "External targets" }
-            p { "SFTP, S3, WebDAV, SMB, Google Drive and many others work through rclone. Use the image "
-                code { "ghcr.io/gbomacfly/groovelint:latest-rclone" } ", or install rclone if you run groovelint without Docker." }
+            h2 { (t!("External targets")) }
+            p { (t!("SFTP, S3, WebDAV, SMB, Google Drive and many others work through rclone. Use the image")) " "
+                code { "ghcr.io/gbomacfly/groovelint:latest-rclone" } (t!(", or install rclone if you run groovelint without Docker.")) }
         };
     };
     let common = html! {
-        label { "Name, letters and digits" input type="text" name="name" pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]*" required; }
+        label { (t!("Name, letters and digits")) input type="text" name="name" pattern="[A-Za-z0-9][A-Za-z0-9_.\\-]*" required; }
     };
     let open = |kind: &str, title: &str, inside: Html| {
         html! {
@@ -152,38 +152,38 @@ fn add(s: &Shown) -> Html {
                 form method="post" action="/backup/add" autocomplete="off" {
                     input type="hidden" name="kind" value=(kind);
                     (inside)
-                    div .actions { button .primary { "Add" } }
+                    div .actions { button .primary { (t!("Add")) } }
                 }
             }
         }
     };
     html! {
-        h2 { "Add an external target" }
-        (open("sftp", "SFTP (server with SSH, NAS)", html! {
+        h2 { (t!("Add an external target")) }
+        (open("sftp", t!("SFTP (server with SSH, NAS)"), html! {
             (common)
-            label { "Server" input type="text" name="host" required; }
-            label { "Port" input type="number" name="port" min="1" max="65535" placeholder="22"; }
-            label { "User" input type="text" name="user" required; }
-            label { "Password" input type="password" name="password" autocomplete="new-password"; }
-            label { "or private key, without a passphrase" textarea name="key" rows="4" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" {} }
-            label { "Folder on the server" input type="text" name="path" placeholder="backup/groovelint"; }
-            label { "Host key, recommended" textarea name="host_key" rows="2" placeholder="Output of: ssh-keyscan SERVER" {} }
-            p .muted { "Without the host key, groovelint cannot notice if another computer pretends to be your server." }
+            label { (t!("Server")) input type="text" name="host" required; }
+            label { (t!("Port")) input type="number" name="port" min="1" max="65535" placeholder="22"; }
+            label { (t!("User")) input type="text" name="user" required; }
+            label { (t!("Password")) input type="password" name="password" autocomplete="new-password"; }
+            label { (t!("or private key, without a passphrase")) textarea name="key" rows="4" placeholder="-----BEGIN OPENSSH PRIVATE KEY-----" {} }
+            label { (t!("Folder on the server")) input type="text" name="path" placeholder="backup/groovelint"; }
+            label { (t!("Host key, recommended")) textarea name="host_key" rows="2" placeholder=(t!("Output of: ssh-keyscan SERVER")) {} }
+            p .muted { (t!("Without the host key, groovelint cannot notice if another computer pretends to be your server.")) }
         }))
-        (open("s3", "S3 (AWS, MinIO, Backblaze, Hetzner and others)", html! {
+        (open("s3", t!("S3 (AWS, MinIO, Backblaze, Hetzner and others)"), html! {
             (common)
-            label { "Endpoint, empty for AWS" input type="text" name="endpoint" placeholder="https://s3.example.org"; }
-            label { "Region" input type="text" name="region" placeholder="eu-central-1"; }
-            label { "Access key" input type="text" name="access_key" required; }
-            label { "Secret key" input type="password" name="secret_key" autocomplete="new-password" required; }
-            label { "Bucket and folder" input type="text" name="path" placeholder="bucket/groovelint" required; }
+            label { (t!("Endpoint, empty for AWS")) input type="text" name="endpoint" placeholder="https://s3.example.org"; }
+            label { (t!("Region")) input type="text" name="region" placeholder="eu-central-1"; }
+            label { (t!("Access key")) input type="text" name="access_key" required; }
+            label { (t!("Secret key")) input type="password" name="secret_key" autocomplete="new-password" required; }
+            label { (t!("Bucket and folder")) input type="text" name="path" placeholder="bucket/groovelint" required; }
         }))
-        (open("known", "Everything else rclone can do", html! {
-            p { "WebDAV, Nextcloud, SMB, Google Drive, Dropbox, encryption and more. Set it up once with "
-                code { "docker exec -it groovelint rclone config" } ", then choose it here." }
-            @if known.is_empty() { p .muted { "rclone knows no targets yet." } } @else {
-                label { "Target " select name="name" { @for k in known { option value=(k) { (k) } } } }
-                label { "Folder" input type="text" name="path" placeholder="backup/groovelint"; }
+        (open("known", t!("Everything else rclone can do"), html! {
+            p { (t!("WebDAV, Nextcloud, SMB, Google Drive, Dropbox, encryption and more. Set it up once with")) " "
+                code { "docker exec -it groovelint rclone config" } (t!(", then choose it here.")) }
+            @if known.is_empty() { p .muted { (t!("rclone knows no targets yet.")) } } @else {
+                label { (t!("Target")) " " select name="name" { @for k in known { option value=(k) { (k) } } } }
+                label { (t!("Folder")) input type="text" name="path" placeholder="backup/groovelint"; }
             }
         }))
     }

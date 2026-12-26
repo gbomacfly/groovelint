@@ -26,7 +26,9 @@ pub use picture::{image, with_front, Raw};
 pub use place::move_file;
 pub use sound::same_sound;
 
+use crate::i18n::tr;
 use crate::track::main_tag;
+use crate::{n, t};
 use crate::{read_track, Track};
 use chunks::{Chunks, Part};
 use id3v2::Id3v2;
@@ -46,8 +48,8 @@ use tail::Tail;
 
 type Result<T> = std::result::Result<T, String>;
 
-const MORE: &str = "the check failed: more than the wanted fields would change";
-const UNSUPPORTED: &str = "this file type cannot be changed yet";
+const MORE: &str = n!("the check failed: more than the wanted fields would change");
+const UNSUPPORTED: &str = n!("this file type cannot be changed yet");
 const TEMP_PREFIX: &str = ".groovelint-";
 
 fn context<T, E: std::fmt::Display>(what: &str, r: std::result::Result<T, E>) -> Result<T> {
@@ -57,9 +59,9 @@ fn context<T, E: std::fmt::Display>(what: &str, r: std::result::Result<T, E>) ->
 /// The present values of these fields.
 pub fn read(path: &Path, fields: impl Iterator<Item = Field> + Clone) -> Result<Fields> {
     let read = || -> Result<Fields> {
-        let file = context("reading tags", Probe::open(path))?;
-        let file = context("reading tags", file.guess_file_type())?;
-        let file = context("reading tags", file.read())?;
+        let file = context(t!("reading tags"), Probe::open(path))?;
+        let file = context(t!("reading tags"), file.guess_file_type())?;
+        let file = context(t!("reading tags"), file.read())?;
         let mp4 = file.file_type() == FileType::Mp4;
         let tag = main_tag(&file);
         let mut own = fields
@@ -72,7 +74,7 @@ pub fn read(path: &Path, fields: impl Iterator<Item = Field> + Clone) -> Result<
         };
         let texts: Vec<_> = match tag.map(Tag::tag_type) {
             Some(TagType::Ape) => {
-                let mut file = context("reading the file", File::open(path))?;
+                let mut file = context(t!("reading the file"), File::open(path))?;
                 read_tail(&mut file)?.ape_texts().collect()
             }
             _ => Vec::new(),
@@ -107,7 +109,7 @@ pub fn read(path: &Path, fields: impl Iterator<Item = Field> + Clone) -> Result<
         Ok(fields.clone().map(|f| (f, values(f))).collect())
     };
     let read = std::panic::AssertUnwindSafe(read);
-    std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
+    std::panic::catch_unwind(read).unwrap_or_else(|_| Err(t!("the tag parser crashed").to_owned()))
 }
 
 /// All fields that are not on the list and have a text.
@@ -122,9 +124,9 @@ pub fn others(path: &Path) -> Result<Fields> {
             let new = values.into_iter().filter(|v| !v.is_empty());
             *all = distinct(std::mem::take(all).into_iter().chain(new));
         };
-        let mut file = context("reading the file", File::open(path))?;
+        let mut file = context(t!("reading the file"), File::open(path))?;
         let options = as_stored();
-        let what = "reading tags";
+        let what = t!("reading tags");
         // while it is being written, the name does not tell
         let kind = format(path).or_else(|| match Probe::open(path).ok()?.guess_file_type() {
             Ok(p) => format_of(p.file_type()?),
@@ -192,7 +194,7 @@ pub fn others(path: &Path) -> Result<Fields> {
         out.retain(|_, v| !v.is_empty());
         Ok(out)
     };
-    std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
+    std::panic::catch_unwind(read).unwrap_or_else(|_| Err(t!("the tag parser crashed").to_owned()))
 }
 
 /// Who defines the free-form entries of M4A files that everybody uses.
@@ -226,22 +228,19 @@ pub struct Details {
 
 pub fn details(path: &Path) -> Result<Details> {
     let read = || -> Result<Details> {
-        let file = context("reading tags", Probe::open(path))?;
-        let file = context("reading tags", file.guess_file_type())?;
-        let file = context("reading tags", file.read())?;
+        let file = context(t!("reading tags"), Probe::open(path))?;
+        let file = context(t!("reading tags"), file.guess_file_type())?;
+        let file = context(t!("reading tags"), file.read())?;
         let p = file.properties();
         let kind = path.extension().unwrap_or_default().to_string_lossy();
         let mut sound = vec![kind.to_uppercase()];
         sound.extend(p.audio_bitrate().map(|b| format!("{b} kbit/s")));
-        sound.extend(
-            p.sample_rate()
-                .map(|r| format!("{} kHz", f64::from(r) / 1000.0)),
-        );
-        sound.extend(p.bit_depth().map(|b| format!("{b} bit")));
+        sound.extend(p.sample_rate().map(|r| t!("{} kHz", f64::from(r) / 1000.0)));
+        sound.extend(p.bit_depth().map(|b| t!("{} bit", b)));
         sound.extend(p.channels().map(|c| match c {
             1 => "mono".to_owned(),
             2 => "stereo".to_owned(),
-            n => format!("{n} channels"),
+            n => t!("{} channels", n),
         }));
         let known: Vec<ItemKey> = Field::ALL.iter().flat_map(|f| f.keys()).copied().collect();
         let own: Vec<String> = self::others(path)?.into_values().flatten().collect();
@@ -265,7 +264,7 @@ pub fn details(path: &Path) -> Result<Details> {
         }
         sound.extend(id3v2_version(path).map(|v| format!("ID3v2.{v}")));
         if let Some(kind) = format(path).filter(|f| f.has_id3()) {
-            let mut file = context("reading the file", File::open(path))?;
+            let mut file = context(t!("reading the file"), File::open(path))?;
             let head = head_in(&mut file, kind)?;
             others.extend(head.iter().flat_map(|h| h.programs()));
         }
@@ -274,7 +273,7 @@ pub fn details(path: &Path) -> Result<Details> {
             others,
         })
     };
-    std::panic::catch_unwind(read).unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
+    std::panic::catch_unwind(read).unwrap_or_else(|_| Err(t!("the tag parser crashed").to_owned()))
 }
 
 /// The common tag view leaves out numbers.
@@ -357,8 +356,8 @@ pub fn supported(path: &Path) -> bool {
 /// Tries it: neither permissions nor a read-only mount can be judged otherwise.
 pub fn folder_writable(folder: &Path) -> Result<()> {
     let probe = folder.join(format!("{TEMP_PREFIX}test"));
-    context("the folder is not writable", File::create(&probe))?;
-    context("the folder is not writable", fs::remove_file(&probe))
+    context(t!("the folder is not writable"), File::create(&probe))?;
+    context(t!("the folder is not writable"), fs::remove_file(&probe))
 }
 
 /// Name of the new file until it takes the place of the original.
@@ -376,15 +375,15 @@ pub struct Pictures {
 }
 
 pub fn read_pictures(path: &Path) -> Result<Pictures> {
-    let format = format(path).ok_or(UNSUPPORTED)?;
-    let mut file = context("reading the file", File::open(path))?;
+    let format = format(path).ok_or(tr(UNSUPPORTED))?;
+    let mut file = context(t!("reading the file"), File::open(path))?;
     std::panic::catch_unwind(move || pictures(&mut file, format))
-        .unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))
+        .unwrap_or_else(|_| Err(t!("the tag parser crashed").to_owned()))
 }
 
 /// The front cover as it has to be stored in this file.
 pub fn front(path: &Path, image: &[u8]) -> Result<Raw> {
-    picture::front(format(path).ok_or(UNSUPPORTED)?, image)
+    picture::front(format(path).ok_or(tr(UNSUPPORTED))?, image)
 }
 
 /// What a change sets. Everything else must stay the same.
@@ -403,7 +402,7 @@ struct Wanted<'a> {
 /// Sets these fields and nothing else. `change` only serves to name the temporary
 /// file.
 pub fn write(path: &Path, change: i64, fields: &Fields) -> Result<()> {
-    let format = format(path).ok_or(UNSUPPORTED)?;
+    let format = format(path).ok_or(tr(UNSUPPORTED))?;
     let wanted = Wanted {
         fields: &tidy(fields),
         pictures: None,
@@ -424,10 +423,10 @@ pub fn items(path: &Path, after: &Fields) -> Result<Option<(Items, Items)>> {
     let Some(format) = format(path).filter(|f| has_comments(*f)) else {
         return Ok(None);
     };
-    let mut file = context("reading the file", File::open(path))?;
+    let mut file = context(t!("reading the file"), File::open(path))?;
     let read = std::panic::AssertUnwindSafe(|| items_of(&mut file, format, after));
     let old = std::panic::catch_unwind(read)
-        .unwrap_or_else(|_| Err("the tag parser crashed".to_owned()))?;
+        .unwrap_or_else(|_| Err(t!("the tag parser crashed").to_owned()))?;
     let new = comments::change(old.clone(), after);
     Ok(Some((old, new)))
 }
@@ -439,22 +438,22 @@ fn items_of(file: &mut File, format: Format, fields: &Fields) -> Result<Items> {
 }
 
 fn all_comments(file: &mut File, format: Format) -> Result<Items> {
-    context("reading tags", file.rewind())?;
+    context(t!("reading tags"), file.rewind())?;
     let all = |c: &VorbisComments| -> Items {
         let items = c.items();
         items.map(|(k, v)| (k.to_owned(), v.to_owned())).collect()
     };
     Ok(match format {
         Format::Flac => {
-            let f = context("reading tags", FlacFile::read_from(file, as_stored()))?;
+            let f = context(t!("reading tags"), FlacFile::read_from(file, as_stored()))?;
             f.vorbis_comments().map(all).unwrap_or_default()
         }
         Format::Opus => {
-            let f = context("reading tags", OpusFile::read_from(file, as_stored()))?;
+            let f = context(t!("reading tags"), OpusFile::read_from(file, as_stored()))?;
             all(f.vorbis_comments())
         }
         Format::Vorbis => {
-            let f = context("reading tags", VorbisFile::read_from(file, as_stored()))?;
+            let f = context(t!("reading tags"), VorbisFile::read_from(file, as_stored()))?;
             all(f.vorbis_comments())
         }
         _ => Vec::new(),
@@ -465,7 +464,7 @@ fn all_comments(file: &mut File, format: Format) -> Result<Items> {
 pub fn write_items(path: &Path, change: i64, fields: &Fields, items: &Items) -> Result<()> {
     let format = format(path)
         .filter(|f| has_comments(*f))
-        .ok_or(UNSUPPORTED)?;
+        .ok_or(tr(UNSUPPORTED))?;
     let wanted = Wanted {
         fields: &tidy(fields),
         pictures: None,
@@ -486,7 +485,7 @@ fn as_stored() -> ParseOptions {
 /// Sets fields of ID3v2 and replaces the whole ID3v1 tag, in MP3 files.
 pub fn write_id3(path: &Path, change: i64, fields: &Fields, id3v1: Option<&[u8]>) -> Result<()> {
     if !is_mp3(path) {
-        return Err("only MP3 files have ID3v1 tags".to_owned());
+        return Err(t!("only MP3 files have ID3v1 tags").to_owned());
     }
     let wanted = Wanted {
         fields,
@@ -499,7 +498,7 @@ pub fn write_id3(path: &Path, change: i64, fields: &Fields, id3v1: Option<&[u8]>
 }
 
 const OLD_VERSION: &str =
-    "ID3v2.2 tags have to be converted first, with “ID3 version” in the file browser";
+    n!("ID3v2.2 tags have to be converted first, with “ID3 version” in the file browser");
 
 /// Whether files with this name have ID3v2 tags.
 pub fn has_id3v2(path: &Path) -> bool {
@@ -519,9 +518,9 @@ pub fn id3v2_version(path: &Path) -> Option<u8> {
 }
 
 fn head_of(path: &Path) -> Result<Id3v2> {
-    let mut file = context("reading the file", File::open(path))?;
-    let head = head_in(&mut file, format(path).ok_or(UNSUPPORTED)?)?;
-    head.ok_or_else(|| "the file has no ID3v2 tag".to_owned())
+    let mut file = context(t!("reading the file"), File::open(path))?;
+    let head = head_in(&mut file, format(path).ok_or(tr(UNSUPPORTED))?)?;
+    head.ok_or_else(|| t!("the file has no ID3v2 tag").to_owned())
 }
 
 /// The present tag and what it becomes in this version.
@@ -541,7 +540,9 @@ pub fn has_head(path: &Path, head: &Head) -> Result<bool> {
 /// Replaces the ID3v2 tag by one that says the same in another version.
 pub fn write_head(path: &Path, change: i64, head: &Head) -> Result<()> {
     let new = head.restore(&head_of(path)?);
-    let new = new.ok_or("the file no longer has the pictures or other data of this tag")?;
+    let new = new.ok_or(t!(
+        "the file no longer has the pictures or other data of this tag"
+    ))?;
     let wanted = Wanted {
         fields: &Fields::new(),
         pictures: None,
@@ -549,15 +550,15 @@ pub fn write_head(path: &Path, change: i64, head: &Head) -> Result<()> {
         items: None,
         head: Some(&new),
     };
-    let format = format(path).ok_or(UNSUPPORTED)?;
+    let format = format(path).ok_or(tr(UNSUPPORTED))?;
     replace(path, change, |temp| build(path, temp, format, wanted))
 }
 
 /// Everything the tag parser finds, to compare two versions of a tag.
 fn all_values(path: &Path) -> Result<Vec<String>> {
-    let file = context("reading tags", Probe::open(path))?;
-    let file = context("reading tags", file.guess_file_type())?;
-    let file = context("reading tags", file.read())?;
+    let file = context(t!("reading tags"), Probe::open(path))?;
+    let file = context(t!("reading tags"), file.guess_file_type())?;
+    let file = context(t!("reading tags"), file.read())?;
     let tag = main_tag(&file);
     let items = tag.into_iter().flat_map(|t| t.items());
     // dates have other frames in v2.4 and are compared as part of the track
@@ -579,13 +580,13 @@ pub fn is_mp3(path: &Path) -> bool {
 
 /// The ID3v1 tag of an MP3 file.
 pub fn read_id3v1(path: &Path) -> Result<Option<Vec<u8>>> {
-    let mut file = context("reading the file", File::open(path))?;
+    let mut file = context(t!("reading the file"), File::open(path))?;
     Ok(read_mp3(&mut file)?.tail.id3v1().map(<[u8]>::to_vec))
 }
 
 /// Replaces all embedded pictures and nothing else.
 pub fn write_pictures(path: &Path, change: i64, pictures: &Pictures) -> Result<()> {
-    let format = format(path).ok_or(UNSUPPORTED)?;
+    let format = format(path).ok_or(tr(UNSUPPORTED))?;
     let wanted = Wanted {
         fields: &Fields::new(),
         pictures: Some(pictures),
@@ -600,8 +601,8 @@ pub fn write_pictures(path: &Path, change: i64, pictures: &Pictures) -> Result<(
 pub fn read_file(path: &Path) -> Result<Option<Vec<u8>>> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Ok(m) if !m.is_file() => Err("not a regular file".to_owned()),
-        _ => context("reading the file", fs::read(path)).map(Some),
+        Ok(m) if !m.is_file() => Err(t!("not a regular file").to_owned()),
+        _ => context(t!("reading the file"), fs::read(path)).map(Some),
     }
 }
 
@@ -610,26 +611,27 @@ pub fn write_file(path: &Path, change: i64, data: Option<&[u8]>) -> Result<()> {
     let exists = read_file(path)?.is_some();
     let Some(data) = data else {
         if exists {
-            context("removing the file", fs::remove_file(path))?;
+            context(t!("removing the file"), fs::remove_file(path))?;
             sync_folder(path);
         }
         return Ok(());
     };
     place::folder_for(path)?;
     let build = |temp: &Path| {
-        let mut new = context("creating the new file", File::create(temp))?;
+        let mut new = context(t!("creating the new file"), File::create(temp))?;
         context("writing", new.write_all(data))?;
         if exists {
-            let old = context("reading the file", File::open(path))?;
+            let old = context(t!("reading the file"), File::open(path))?;
             copy_attributes(path, &old, &new)?;
         }
-        context("writing to disk", new.sync_all())
+        context(t!("writing to disk"), new.sync_all())
     };
     if exists {
         return replace(path, change, build);
     }
     let temp = temp_file(path, change);
-    let result = build(&temp).and_then(|()| context("creating the file", fs::rename(&temp, path)));
+    let result =
+        build(&temp).and_then(|()| context(t!("creating the file"), fs::rename(&temp, path)));
     if result.is_err() {
         let _ = fs::remove_file(&temp);
     }
@@ -639,19 +641,19 @@ pub fn write_file(path: &Path, change: i64, data: Option<&[u8]>) -> Result<()> {
 
 /// Lets `build` create the new file and puts it in the place of the old one.
 fn replace(path: &Path, change: i64, build: impl FnOnce(&Path) -> Result<()>) -> Result<()> {
-    let before = context("reading the file", fs::symlink_metadata(path))?;
+    let before = context(t!("reading the file"), fs::symlink_metadata(path))?;
     if !before.is_file() {
-        return Err("not a regular file".to_owned());
+        return Err(t!("not a regular file").to_owned());
     }
     if before.nlink() > 1 {
-        return Err("the file has hard links, for example a running torrent".to_owned());
+        return Err(t!("the file has hard links, for example a running torrent").to_owned());
     }
     let temp = temp_file(path, change);
     let build = std::panic::AssertUnwindSafe(|| build(&temp));
     let result = std::panic::catch_unwind(build)
-        .unwrap_or_else(|_| Err("the tag parser crashed on this file".to_owned()))
+        .unwrap_or_else(|_| Err(t!("the tag parser crashed on this file").to_owned()))
         .and_then(|()| {
-            let after = context("reading the file", fs::symlink_metadata(path))?;
+            let after = context(t!("reading the file"), fs::symlink_metadata(path))?;
             if (after.mtime_nsec(), after.mtime(), after.size(), after.ino())
                 != (
                     before.mtime_nsec(),
@@ -660,9 +662,9 @@ fn replace(path: &Path, change: i64, build: impl FnOnce(&Path) -> Result<()>) ->
                     before.ino(),
                 )
             {
-                return Err("another program is changing the file right now".to_owned());
+                return Err(t!("another program is changing the file right now").to_owned());
             }
-            context("replacing the file", fs::rename(&temp, path))
+            context(t!("replacing the file"), fs::rename(&temp, path))
         });
     if result.is_err() {
         let _ = fs::remove_file(&temp);
@@ -690,9 +692,9 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
     let fields = wanted.fields;
     let mut less_exact = None;
     let track = read_track(path)?;
-    let mut old = context("reading the file", File::open(path))?;
+    let mut old = context(t!("reading the file"), File::open(path))?;
     let mut new = context(
-        "creating the new file",
+        t!("creating the new file"),
         File::options()
             .read(true)
             .write(true)
@@ -708,11 +710,11 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
         Format::Dsf => dsf(path, &mut old, &mut new, wanted)?,
         Format::Ape => ape(path, &mut old, &mut new, &track, wanted)?,
         _ => {
-            context("copying the file", io::copy(&mut old, &mut new))?;
+            context(t!("copying the file"), io::copy(&mut old, &mut new))?;
             let before = snapshot(&mut old, format, wanted)?;
             change(&mut new, format, wanted)?;
             if snapshot(&mut new, format, wanted)? != before {
-                return Err(MORE.to_owned());
+                return Err(tr(MORE).to_owned());
             }
             if let Some(items) = wanted.items {
                 let sorted = |mut i: Items| {
@@ -720,7 +722,7 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
                     i
                 };
                 if sorted(items_of(&mut new, format, fields)?) != sorted(items.clone()) {
-                    return Err(MORE.to_owned());
+                    return Err(tr(MORE).to_owned());
                 }
             }
         }
@@ -754,7 +756,7 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
         found.insert(*f, fields[f].clone());
     }
     if found != *fields {
-        return Err("the check failed: the new values are not read back correctly".to_owned());
+        return Err(t!("the check failed: the new values are not read back correctly").to_owned());
     }
     // the same view as everywhere else in the program
     let is = read_track(temp)?;
@@ -763,13 +765,13 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
         if pictures(&mut new, format)?.raw != p.raw
             || (is.embedded_pictures == 0) != p.raw.is_empty()
         {
-            return Err("the check failed: the picture is not read back correctly".to_owned());
+            return Err(t!("the check failed: the picture is not read back correctly").to_owned());
         }
         expected.embedded_pictures = is.embedded_pictures;
         expected.embedded_pixels = is.embedded_pixels;
     }
     if wanted.head.is_some() && all_values(temp)? != all_values(path)? {
-        return Err("the check failed: the converted tag would say something else".to_owned());
+        return Err(t!("the check failed: the converted tag would say something else").to_owned());
     }
     for (field, values) in fields {
         field.set(&mut expected, values);
@@ -817,27 +819,27 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
         }
     }
     if is != expected {
-        return Err(MORE.to_owned());
+        return Err(tr(MORE).to_owned());
     }
     copy_attributes(path, &old, &new)?;
-    context("writing to disk", new.sync_all())
+    context(t!("writing to disk"), new.sync_all())
 }
 
 fn copy_attributes(path: &Path, old: &File, new: &File) -> Result<()> {
     use xattr::FileExt;
     let (was, is) = (
-        context("reading the file", old.metadata())?,
-        context("reading the file", new.metadata())?,
+        context(t!("reading the file"), old.metadata())?,
+        context(t!("reading the file"), new.metadata())?,
     );
     if (was.uid(), was.gid()) != (is.uid(), is.gid()) {
         // a different owner could lock other programs out
         context(
-            "keeping the owner of the file",
+            t!("keeping the owner of the file"),
             fchown(new, Some(was.uid()), Some(was.gid())),
         )?;
     }
     let mode = fs::Permissions::from_mode(was.mode() & 0o7777);
-    context("keeping the permissions", new.set_permissions(mode))?;
+    context(t!("keeping the permissions"), new.set_permissions(mode))?;
     // file systems without extended attributes report an error here
     for name in xattr::list(path).into_iter().flatten() {
         if name.to_string_lossy().starts_with("security.") {
@@ -845,7 +847,7 @@ fn copy_attributes(path: &Path, old: &File, new: &File) -> Result<()> {
         }
         if let Ok(Some(value)) = old.get_xattr(&name) {
             context(
-                "keeping the extended attributes",
+                t!("keeping the extended attributes"),
                 new.set_xattr(&name, &value),
             )?;
         }
@@ -855,8 +857,8 @@ fn copy_attributes(path: &Path, old: &File, new: &File) -> Result<()> {
 
 fn read_at(file: &mut File, at: u64, length: usize) -> Result<Vec<u8>> {
     let mut data = vec![0; length];
-    context("reading the file", file.seek(SeekFrom::Start(at)))?;
-    context("reading the file", file.read_exact(&mut data))?;
+    context(t!("reading the file"), file.seek(SeekFrom::Start(at)))?;
+    context(t!("reading the file"), file.read_exact(&mut data))?;
     Ok(data)
 }
 
@@ -867,7 +869,7 @@ fn tail_of(file: &mut File, size: u64, rest: u64) -> Result<Tail> {
     let end = read_at(file, size - end, end as usize)?;
     let needed = Tail::needed(&end) as u64;
     if needed > rest {
-        return Err("damaged APE tag".to_owned());
+        return Err(t!("damaged APE tag").to_owned());
     }
     // the header of the APE tag is not part of its size
     let length = (needed + 32).min(rest);
@@ -902,9 +904,9 @@ fn whole_tag(data: &[u8]) -> Result<Option<Id3v2>> {
         return Ok(None);
     }
     let area = id3v2::area(data)?.filter(|a| *a <= data.len());
-    let area = area.ok_or("damaged ID3v2 tag")?;
+    let area = area.ok_or(t!("damaged ID3v2 tag"))?;
     if data[area..].iter().any(|b| *b != 0) {
-        return Err("there is something behind the ID3v2 tag".to_owned());
+        return Err(t!("there is something behind the ID3v2 tag").to_owned());
     }
     let mut head = Id3v2::parse(&data[..area])?;
     // unused space, which undoing restores as well
@@ -914,7 +916,7 @@ fn whole_tag(data: &[u8]) -> Result<Option<Id3v2>> {
 
 /// The tag of a DSF file, and where it starts or would start.
 fn read_dsf(file: &mut File) -> Result<(Option<Id3v2>, u64)> {
-    let size = context("reading the file", file.metadata())?.len();
+    let size = context(t!("reading the file"), file.metadata())?.len();
     let start = read_at(file, 0, 28.min(size) as usize)?;
     let number = |at: usize| {
         let b = start.get(at..at + 8).and_then(|b| b.try_into().ok());
@@ -926,7 +928,7 @@ fn read_dsf(file: &mut File) -> Result<(Option<Id3v2>, u64)> {
             let length = usize::try_from(size - at).map_err(|e| e.to_string())?;
             Ok((whole_tag(&read_at(file, at, length)?)?, at))
         }
-        _ => Err("the parts of the file do not fit together".to_owned()),
+        _ => Err(t!("the parts of the file do not fit together").to_owned()),
     }
 }
 
@@ -935,7 +937,7 @@ fn pictures_of_ape(file: &mut File) -> Result<Vec<Raw>> {
     let mut out = Vec::new();
     for p in read_tail(file)?.pictures() {
         let raw = picture::from_ape(&p);
-        let image = picture::image(&raw).ok_or("a damaged picture in the APE tag")?;
+        let image = picture::image(&raw).ok_or(t!("a damaged picture in the APE tag"))?;
         out.push(picture::front(Format::Mp3, image)?);
     }
     Ok(out)
@@ -944,7 +946,7 @@ fn pictures_of_ape(file: &mut File) -> Result<Vec<Raw>> {
 /// The images in an APE tag; the tag parser leaves them out.
 pub(crate) fn ape_images(path: &Path) -> Vec<Vec<u8>> {
     let read = || -> Result<Vec<Vec<u8>>> {
-        let mut file = context("reading the file", File::open(path))?;
+        let mut file = context(t!("reading the file"), File::open(path))?;
         let raw = read_tail(&mut file)?.pictures();
         let raw = raw.iter().map(|p| picture::from_ape(p));
         Ok(raw
@@ -965,7 +967,7 @@ fn collected(path: &Path) -> Result<Id3v2> {
             set_id3(&mut head, field, &values);
         }
     }
-    let mut file = context("reading the file", File::open(path))?;
+    let mut file = context(t!("reading the file"), File::open(path))?;
     if matches!(format(path), Some(Format::Mp3 | Format::Aac)) {
         let raw = pictures_of_ape(&mut file)?;
         let frames = raw.iter().map(|r| picture::to_id3(r));
@@ -983,7 +985,7 @@ fn new_head(
     let touched = !wanted.fields.is_empty() || wanted.pictures.is_some();
     let mut head = match (old, wanted.head) {
         (Some(_), Some(new)) => new.clone(),
-        (Some(h), _) if h.version() == 2 && touched => return Err(OLD_VERSION.to_owned()),
+        (Some(h), _) if h.version() == 2 && touched => return Err(tr(OLD_VERSION).to_owned()),
         (Some(h), _) => h.clone(),
         (None, _) => first()?,
     };
@@ -1059,7 +1061,7 @@ fn in_chunks(
     let same = check.sound() == all.sound();
     match same && same_head(old_head.as_ref(), head.as_ref(), wanted) {
         true => Ok(()),
-        false => Err(MORE.to_owned()),
+        false => Err(tr(MORE).to_owned()),
     }
 }
 
@@ -1077,13 +1079,13 @@ fn dsf(path: &Path, old: &mut File, new: &mut File, wanted: Wanted<'_>) -> Resul
     let (head, end) = read_dsf(new)?;
     match end == at && same_head(old_head.as_ref(), head.as_ref(), wanted) {
         true => Ok(()),
-        false => Err(MORE.to_owned()),
+        false => Err(tr(MORE).to_owned()),
     }
 }
 
 /// The old tags at the end of a file.
 fn read_tail(file: &mut File) -> Result<Tail> {
-    let size = context("reading the file", file.metadata())?.len();
+    let size = context(t!("reading the file"), file.metadata())?.len();
     tail_of(file, size, size)
 }
 
@@ -1094,7 +1096,7 @@ fn ape(
     track: &Track,
     wanted: Wanted<'_>,
 ) -> Result<()> {
-    let size = context("reading the file", old.metadata())?.len();
+    let size = context(t!("reading the file"), old.metadata())?.len();
     let old_tail = read_tail(old)?;
     let mut tail = old_tail.clone();
     if !tail.has_ape() {
@@ -1120,12 +1122,12 @@ fn ape(
             .iter()
             .map(|r| picture::to_ape(r))
             .collect::<Result<_>>()?;
-        tail.set_pictures(&raw).ok_or("a damaged picture")?;
+        tail.set_pictures(&raw).ok_or(t!("a damaged picture"))?;
     }
     tail.drop_empty();
     let audio = size
         .checked_sub(old_tail.size as u64)
-        .ok_or("damaged APE tag")?;
+        .ok_or(t!("damaged APE tag"))?;
     chunks::copy(old, new, 0, audio)?;
     context("writing", new.write_all(&tail.to_bytes()))?;
 
@@ -1141,19 +1143,19 @@ fn ape(
             false => t.without_ape(),
         }
     };
-    let end = context("reading the file", new.metadata())?.len();
+    let end = context(t!("reading the file"), new.metadata())?.len();
     match rest(&check) == rest(&old_tail) && end == audio + check.size as u64 {
         true => Ok(()),
-        false => Err(MORE.to_owned()),
+        false => Err(tr(MORE).to_owned()),
     }
 }
 
 fn read_mp3(file: &mut File) -> Result<Mp3> {
-    let size = context("reading the file", file.metadata())?.len();
+    let size = context(t!("reading the file"), file.metadata())?.len();
     let start = read_at(file, 0, size.min(id3v2::HEADER as u64) as usize)?;
     let head = match id3v2::area(&start)? {
         Some(area) if area as u64 <= size => Some(Id3v2::parse(&read_at(file, 0, area)?)?),
-        Some(_) => return Err("damaged ID3v2 tag".to_owned()),
+        Some(_) => return Err(t!("damaged ID3v2 tag").to_owned()),
         None => None,
     };
     let begin = head.as_ref().map_or(0, |h| h.area) as u64;
@@ -1161,7 +1163,7 @@ fn read_mp3(file: &mut File) -> Result<Mp3> {
     let tail = tail_of(file, size, rest)?;
     let audio = rest
         .checked_sub(tail.size as u64)
-        .ok_or("damaged APE tag")?;
+        .ok_or(t!("damaged APE tag"))?;
     Ok(Mp3 {
         head,
         tail,
@@ -1209,7 +1211,7 @@ fn mp3(
         && check.audio.1 == audio.1;
     match same {
         true => Ok(()),
-        false => Err(MORE.to_owned()),
+        false => Err(tr(MORE).to_owned()),
     }
 }
 
@@ -1268,7 +1270,7 @@ const PICTURE: [u8; 4] = *b"APIC";
 
 fn pictures(file: &mut File, format: Format) -> Result<Pictures> {
     let options = ParseOptions::new();
-    context("reading tags", file.rewind())?;
+    context(t!("reading tags"), file.rewind())?;
     let ogg = |c: &VorbisComments| -> Vec<Raw> {
         let all = c.pictures().iter();
         all.map(|(p, i)| picture::from_flac(p, *i)).collect()
@@ -1280,30 +1282,30 @@ fn pictures(file: &mut File, format: Format) -> Result<Pictures> {
             .map(|p| picture::from_ape(p))
             .collect(),
         Format::Flac => {
-            let f = context("reading tags", FlacFile::read_from(file, options))?;
+            let f = context(t!("reading tags"), FlacFile::read_from(file, options))?;
             if f.vorbis_comments()
                 .is_some_and(|c| !c.pictures().is_empty())
             {
-                return Err("unusual place of the picture in the FLAC file".to_owned());
+                return Err(t!("unusual place of the picture in the FLAC file").to_owned());
             }
             let all = f.pictures().iter();
             all.map(|(p, i)| picture::from_flac(p, *i)).collect()
         }
         Format::Opus => {
-            ogg(context("reading tags", OpusFile::read_from(file, options))?.vorbis_comments())
+            ogg(context(t!("reading tags"), OpusFile::read_from(file, options))?.vorbis_comments())
         }
-        Format::Vorbis => {
-            ogg(context("reading tags", VorbisFile::read_from(file, options))?.vorbis_comments())
-        }
+        Format::Vorbis => ogg(
+            context(t!("reading tags"), VorbisFile::read_from(file, options))?.vorbis_comments(),
+        ),
         Format::Mp4 => {
-            let f = context("reading tags", Mp4File::read_from(file, options))?;
+            let f = context(t!("reading tags"), Mp4File::read_from(file, options))?;
             let all = f.ilst().and_then(Ilst::pictures).into_iter().flatten();
             all.map(picture::from_mp4).collect()
         }
         _ => {
             let head = head_in(file, format)?;
             if head.as_ref().is_some_and(|h| h.version() == 2) {
-                return Err(OLD_VERSION.to_owned());
+                return Err(tr(OLD_VERSION).to_owned());
             }
             if head.is_none() && matches!(format, Format::Mp3 | Format::Aac) {
                 return Ok(Pictures {
@@ -1334,7 +1336,10 @@ fn set_ogg_pictures(
     storage.remove_pictures();
     for raw in &p.raw {
         let (picture, info) = picture::to_flac(raw)?;
-        context("the picture", storage.insert_picture(picture, Some(info)))?;
+        context(
+            t!("the picture"),
+            storage.insert_picture(picture, Some(info)),
+        )?;
     }
     Ok(())
 }
@@ -1361,38 +1366,38 @@ fn change(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<()> {
             c.push(key.clone(), value.clone());
         }
     };
-    context("reading tags", file.rewind())?;
+    context(t!("reading tags"), file.rewind())?;
     let parse = as_stored();
     match format {
         Format::Flac => {
-            let mut f = context("reading tags", FlacFile::read_from(file, parse))?;
+            let mut f = context(t!("reading tags"), FlacFile::read_from(file, parse))?;
             if f.id3v2().is_some() {
-                return Err("FLAC files with an ID3 tag cannot be changed yet".to_owned());
+                return Err(t!("FLAC files with an ID3 tag cannot be changed yet").to_owned());
             }
             if f.vorbis_comments().is_none() {
                 f.set_vorbis_comments(VorbisComments::default());
             }
             f.vorbis_comments_mut().map(set);
             set_ogg_pictures(&mut f, pictures)?;
-            context("reading tags", file.rewind())?;
-            context("writing tags", f.save_to(file, options))
+            context(t!("reading tags"), file.rewind())?;
+            context(t!("writing tags"), f.save_to(file, options))
         }
         Format::Opus => {
-            let mut f = context("reading tags", OpusFile::read_from(file, parse))?;
+            let mut f = context(t!("reading tags"), OpusFile::read_from(file, parse))?;
             set(f.vorbis_comments_mut());
             set_ogg_pictures(f.vorbis_comments_mut(), pictures)?;
-            context("reading tags", file.rewind())?;
-            context("writing tags", f.save_to(file, options))
+            context(t!("reading tags"), file.rewind())?;
+            context(t!("writing tags"), f.save_to(file, options))
         }
         Format::Vorbis => {
-            let mut f = context("reading tags", VorbisFile::read_from(file, parse))?;
+            let mut f = context(t!("reading tags"), VorbisFile::read_from(file, parse))?;
             set(f.vorbis_comments_mut());
             set_ogg_pictures(f.vorbis_comments_mut(), pictures)?;
-            context("reading tags", file.rewind())?;
-            context("writing tags", f.save_to(file, options))
+            context(t!("reading tags"), file.rewind())?;
+            context(t!("writing tags"), f.save_to(file, options))
         }
         Format::Mp4 => {
-            let mut f = context("reading tags", Mp4File::read_from(file, parse))?;
+            let mut f = context(t!("reading tags"), Mp4File::read_from(file, parse))?;
             if f.ilst().is_none() {
                 f.set_ilst(Ilst::default());
             }
@@ -1405,10 +1410,10 @@ fn change(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<()> {
                     }
                 }
             }
-            context("reading tags", file.rewind())?;
-            context("writing tags", f.save_to(file, options))
+            context(t!("reading tags"), file.rewind())?;
+            context(t!("writing tags"), f.save_to(file, options))
         }
-        _ => Err(UNSUPPORTED.to_owned()),
+        _ => Err(tr(UNSUPPORTED).to_owned()),
     }
 }
 
@@ -1417,7 +1422,7 @@ const COVR: AtomIdent<'_> = AtomIdent::Fourcc(*b"covr");
 fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
     for (field, values) in fields {
         if values.len() > 1 && !field.several() {
-            return Err(format!("{} can only have one value", field.name()));
+            return Err(t!("{} can only have one value", field.name()));
         }
         let value = values.first();
         if field.half().is_some() {
@@ -1478,7 +1483,7 @@ fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
                 Field::Bpm => {
                     let n = v
                         .parse::<u16>()
-                        .map_err(|_| "BPM in M4A files has to be a whole number".to_owned())?;
+                        .map_err(|_| t!("BPM in M4A files has to be a whole number").to_owned())?;
                     AtomData::SignedInteger(i32::from(n))
                 }
                 _ => AtomData::UTF8(v.clone()),
@@ -1528,11 +1533,11 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
         }
         out
     };
-    context("reading tags", file.rewind())?;
+    context(t!("reading tags"), file.rewind())?;
     let options = as_stored();
     Ok(match format {
         Format::Flac => {
-            let f = context("reading tags", FlacFile::read_from(file, options))?;
+            let f = context(t!("reading tags"), FlacFile::read_from(file, options))?;
             let mut out = f.vorbis_comments().map(comments).unwrap_or_default();
             for (picture, info) in f.pictures().iter().filter(|_| keep_pictures) {
                 out.push(format!("{:?} {info:?}", picture.pic_type()).into());
@@ -1540,27 +1545,27 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
             }
             let (rest, blocks) = flac_rest(file)?;
             if blocks != f.pictures().len() {
-                return Err("a damaged picture in the FLAC file would get lost".to_owned());
+                return Err(t!("a damaged picture in the FLAC file would get lost").to_owned());
             }
             out.extend(rest);
             out
         }
         Format::Opus => {
-            let f = context("reading tags", OpusFile::read_from(file, options))?;
+            let f = context(t!("reading tags"), OpusFile::read_from(file, options))?;
             let mut out = comments(f.vorbis_comments());
             // the bitrate is calculated from the file size, which may change
             out.push(format!("{:?}", f.properties().duration()).into());
             out
         }
         Format::Vorbis => {
-            let f = context("reading tags", VorbisFile::read_from(file, options))?;
+            let f = context(t!("reading tags"), VorbisFile::read_from(file, options))?;
             let mut out = comments(f.vorbis_comments());
             // the bitrate is calculated from the file size, which may change
             out.push(format!("{:?}", f.properties().duration()).into());
             out
         }
         Format::Mp4 => {
-            let f = context("reading tags", Mp4File::read_from(file, options))?;
+            let f = context(t!("reading tags"), Mp4File::read_from(file, options))?;
             let changed: Vec<_> = fields.keys().flat_map(|f| mp4_idents(*f)).collect();
             let wanted = |a: &&Atom<'_>| {
                 let ident = a.ident();
@@ -1574,16 +1579,16 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
             out.push(format!("{:?}", f.properties().duration()).into());
             out
         }
-        _ => return Err(UNSUPPORTED.to_owned()),
+        _ => return Err(tr(UNSUPPORTED).to_owned()),
     })
 }
 
 /// All metadata blocks lofty does not manage (cue sheets, seek tables, blocks of
 /// other programs), and the length of the audio data. Also counts the pictures.
 fn flac_rest(file: &mut File) -> Result<(Vec<Vec<u8>>, usize)> {
-    let size = context("reading the file", file.metadata())?.len();
+    let size = context(t!("reading the file"), file.metadata())?.len();
     if read_at(file, 0, 4)? != b"fLaC" {
-        return Err("not a plain FLAC file".to_owned());
+        return Err(t!("not a plain FLAC file").to_owned());
     }
     let mut out = Vec::new();
     let mut pictures = 0;

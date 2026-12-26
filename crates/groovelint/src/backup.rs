@@ -7,6 +7,7 @@ use flate2::write::GzEncoder;
 use flate2::Compression;
 use groovelint_core::config::{Backup, Config, Every};
 use groovelint_core::db::Db;
+use groovelint_core::t;
 use jiff::civil::Weekday;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan, ZonedDateTime};
@@ -82,7 +83,7 @@ impl Paths {
             .permissions(fs::Permissions::from_mode(0o700));
         builder
             .tempdir_in(dir.unwrap_or(Path::new(".")))
-            .context("creating a working folder beside the database")
+            .context(t!("creating a working folder beside the database"))
     }
 }
 
@@ -187,7 +188,8 @@ pub fn run(db: &Db, paths: &Paths, backup: &Backup, only: Option<&Path>) -> Stat
     let made = || -> Result<_> {
         ensure!(
             folder.is_some() || !remotes.is_empty(),
-            "there is no target for backups yet"
+            "{}",
+            t!("there is no target for backups yet")
         );
         let work = paths.workspace()?;
         let file = archive(db, paths, work.path(), now)?;
@@ -254,12 +256,12 @@ pub fn write_private(file: &Path, data: &[u8]) -> io::Result<()> {
 
 fn archive(db: &Db, paths: &Paths, work: &Path, now: Timestamp) -> Result<PathBuf> {
     let copy = work.join(DATABASE);
-    db.snapshot(&copy).context("copying the database")?;
+    db.snapshot(&copy).context(t!("copying the database"))?;
     let mut parts = vec![(DATABASE, copy)];
     if paths.config.exists() {
         // the web UI may replace the original at any moment
         let copy = work.join(CONFIG);
-        fs::copy(&paths.config, &copy).context("copying the configuration")?;
+        fs::copy(&paths.config, &copy).context(t!("copying the configuration"))?;
         parts.push((CONFIG, copy));
     }
     let name = format!("{PREFIX}{}{SUFFIX}", now.strftime(FORMAT));
@@ -278,15 +280,15 @@ fn archive(db: &Db, paths: &Paths, work: &Path, now: Timestamp) -> Result<PathBu
         head.set_mode(0o600);
         head.set_mtime(now.as_second().max(0) as u64);
         tar.append_data(&mut head, name, File::open(path)?)
-            .context("writing the archive")?;
+            .context(t!("writing the archive"))?;
         sums.push(((*name).to_owned(), checksum(File::open(path)?)?));
     }
     let out = tar.into_inner()?.finish()?;
-    out.sync_all().context("writing the archive")?;
+    out.sync_all().context(t!("writing the archive"))?;
     // an archive that was never read is only a hope
     let mut found = Vec::new();
     for entry in tar::Archive::new(GzDecoder::new(File::open(&file)?)).entries()? {
-        let entry = entry.context("checking the archive")?;
+        let entry = entry.context(t!("checking the archive"))?;
         found.push((
             entry.path()?.to_string_lossy().into_owned(),
             checksum(entry)?,
@@ -294,7 +296,8 @@ fn archive(db: &Db, paths: &Paths, work: &Path, now: Timestamp) -> Result<PathBu
     }
     ensure!(
         found == sums,
-        "the archive does not contain what was written"
+        "{}",
+        t!("the archive does not contain what was written")
     );
     for (_, path) in parts {
         fs::remove_file(path)?;
@@ -314,16 +317,21 @@ fn checksum(mut from: impl Read) -> Result<Vec<u8>> {
 }
 
 fn to_folder(file: &Path, folder: &Path) -> Result<()> {
-    ensure!(folder.is_dir(), "the folder does not exist, is it mounted?");
-    let name = file.file_name().context("no name")?.to_string_lossy();
+    ensure!(
+        folder.is_dir(),
+        "{}",
+        t!("the folder does not exist, is it mounted?")
+    );
+    let name = file.file_name().context(t!("no name"))?.to_string_lossy();
     let part = folder.join(format!(".{name}.part"));
     let copy = || -> Result<()> {
-        let mut out = File::create(&part).context("the folder is not writable")?;
+        let mut out = File::create(&part).context(t!("the folder is not writable"))?;
         io::copy(&mut File::open(file)?, &mut out).context("copying")?;
         out.sync_all().context("copying")?;
         ensure!(
             checksum(File::open(&part)?)? == checksum(File::open(file)?)?,
-            "the copy in the folder is different"
+            "{}",
+            t!("the copy in the folder is different")
         );
         Ok(fs::rename(&part, folder.join(&*name))?)
     };
@@ -349,7 +357,7 @@ pub fn list(folder: &Path) -> Vec<(String, i64, u64)> {
 fn clean_folder(folder: &Path, backup: &Backup) -> Result<()> {
     let names: Vec<String> = list(folder).into_iter().map(|b| b.0).collect();
     for name in expired(&names, backup, &TimeZone::system()) {
-        fs::remove_file(folder.join(&name)).with_context(|| format!("removing the old {name}"))?;
+        fs::remove_file(folder.join(&name)).with_context(|| t!("removing the old {}", name))?;
     }
     Ok(())
 }
@@ -424,7 +432,10 @@ fn rclone(paths: &Paths, args: &[&str], input: &[u8]) -> Result<String> {
         .spawn()
         .map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => {
-                anyhow::anyhow!("rclone is missing, use the image with \"-rclone\" at the end")
+                anyhow::anyhow!(
+                    "{}",
+                    t!("rclone is missing, use the image with \"-rclone\" at the end")
+                )
             }
             _ => e.into(),
         })?;
@@ -437,9 +448,9 @@ fn rclone(paths: &Paths, args: &[&str], input: &[u8]) -> Result<String> {
         let text = String::from_utf8_lossy(&out.stderr);
         let last = text.lines().rev().find(|l| !l.trim().is_empty());
         // without date and level
-        let last = last.unwrap_or("no reason given");
+        let last = last.unwrap_or(t!("no reason given"));
         let last = last.split_once(": ").map_or(last, |(_, rest)| rest);
-        bail!("rclone: {last}");
+        bail!("{}", t!("rclone: {}", last));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -452,7 +463,7 @@ fn join(remote: &str, name: &str) -> String {
 }
 
 fn to_remote(paths: &Paths, file: &Path, remote: &str, backup: &Backup) -> Result<()> {
-    let name = file.file_name().context("no name")?.to_string_lossy();
+    let name = file.file_name().context(t!("no name"))?.to_string_lossy();
     let to = join(remote, &name);
     // checks size and, if the target knows it, the checksum
     rclone(paths, &["copyto", "--", &file.to_string_lossy(), &to], b"")?;
@@ -460,11 +471,12 @@ fn to_remote(paths: &Paths, file: &Path, remote: &str, backup: &Backup) -> Resul
     let names: Vec<String> = list.lines().map(str::to_owned).collect();
     ensure!(
         names.iter().any(|n| **n == *name),
-        "the backup did not arrive"
+        "{}",
+        t!("the backup did not arrive")
     );
     for old in expired(&names, backup, &TimeZone::system()) {
         rclone(paths, &["deletefile", "--", &join(remote, &old)], b"")
-            .with_context(|| format!("removing the old {old}"))?;
+            .with_context(|| t!("removing the old {}", old))?;
     }
     Ok(())
 }
@@ -475,7 +487,11 @@ pub fn try_remote(paths: &Paths, remote: &str) -> Result<()> {
     rclone(paths, &["rcat", "--", &file], b"groovelint\n")?;
     let back = rclone(paths, &["cat", "--", &file], b"")?;
     let gone = rclone(paths, &["deletefile", "--", &file], b"");
-    ensure!(back == "groovelint\n", "the test file came back different");
+    ensure!(
+        back == "groovelint\n",
+        "{}",
+        t!("the test file came back different")
+    );
     gone.map(drop)
 }
 
@@ -523,17 +539,19 @@ pub fn add_remote(paths: &Paths, name: &str, values: &[(&str, String)], used: bo
     let mut text = match fs::read_to_string(&file) {
         Ok(t) => t,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e).context("reading the configuration of rclone"),
+        Err(e) => return Err(e).context(t!("reading the configuration of rclone")),
     };
     ensure!(
         !text.contains("RCLONE_ENCRYPT_V0"),
-        "the configuration of rclone is encrypted, add the target with rclone"
+        "{}",
+        t!("the configuration of rclone is encrypted, add the target with rclone")
     );
     if remotes(paths)?.iter().any(|r| r == name) {
         let (rest, ours) = without_section(&text, name);
         ensure!(
             ours && !used,
-            "there is already a target with the name {name}"
+            "{}",
+            t!("there is already a target with the name {}", name)
         );
         text = rest;
     }
@@ -541,15 +559,19 @@ pub fn add_remote(paths: &Paths, name: &str, values: &[(&str, String)], used: bo
         .trim_start()
         .to_owned();
     for (key, value) in values.iter().filter(|(_, v)| !v.is_empty()) {
-        ensure!(!value.contains(['\n', '\r']), "{key} has to be one line");
+        ensure!(
+            !value.contains(['\n', '\r']),
+            "{}",
+            t!("{} has to be one line", key)
+        );
         text += &format!("{key} = {value}\n");
     }
-    write_private(&file, text.as_bytes()).context("writing the configuration of rclone")
+    write_private(&file, text.as_bytes()).context(t!("writing the configuration of rclone"))
 }
 
 /// Held while the server runs, so that restoring cannot pull the database away.
 pub fn lock(paths: &Paths) -> Result<Option<File>> {
-    let file = File::create(paths.beside("groovelint.lock")).context("creating the lock")?;
+    let file = File::create(paths.beside("groovelint.lock")).context(t!("creating the lock"))?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
@@ -561,7 +583,7 @@ pub fn lock(paths: &Paths) -> Result<Option<File>> {
 /// Puts a backup in the place of the present files, which are kept.
 pub fn restore(paths: &Paths, from: &str) -> Result<Vec<String>> {
     let Some(_lock) = lock(paths)? else {
-        bail!("groovelint is still running, stop it first");
+        bail!("{}", t!("groovelint is still running, stop it first"));
     };
     let work = paths.workspace()?;
     let mut file = PathBuf::from(from);
@@ -569,24 +591,28 @@ pub fn restore(paths: &Paths, from: &str) -> Result<Vec<String>> {
         file = work.path().join("fetched");
         rclone(paths, &["copyto", "--", from, &file.to_string_lossy()], b"")?;
     }
-    let source = File::open(&file).with_context(|| format!("opening {from}"))?;
+    let source = File::open(&file).with_context(|| t!("opening {}", from))?;
     let mut found = Vec::new();
     for entry in tar::Archive::new(GzDecoder::new(source)).entries()? {
-        let mut entry = entry.context("this is no backup of groovelint")?;
+        let mut entry = entry.context(t!("this is no backup of groovelint"))?;
         let name = entry.path()?.to_string_lossy().into_owned();
         // only these two, whatever else is in there
         let Some(name) = [DATABASE, CONFIG].into_iter().find(|n| *n == name) else {
             continue;
         };
         let mut out = File::create(work.path().join(name))?;
-        io::copy(&mut entry, &mut out).context("unpacking the backup")?;
+        io::copy(&mut entry, &mut out).context(t!("unpacking the backup"))?;
         out.sync_all()?;
         found.push(name);
     }
-    ensure!(found.contains(&DATABASE), "this is no backup of groovelint");
+    ensure!(
+        found.contains(&DATABASE),
+        "{}",
+        t!("this is no backup of groovelint")
+    );
     let db = work.path().join(DATABASE);
     // also refuses a database of a newer version, and brings an old one up to date
-    Db::open(&db).context("the database in the backup")?;
+    Db::open(&db).context(t!("the database in the backup"))?;
     if found.contains(&CONFIG) {
         Config::load(&work.path().join(CONFIG)).map_err(anyhow::Error::msg)?;
     }
@@ -596,11 +622,8 @@ pub fn restore(paths: &Paths, from: &str) -> Result<Vec<String>> {
         if path.exists() {
             let mut to = path.as_os_str().to_owned();
             to.push(format!(".{mark}"));
-            fs::rename(path, &to).with_context(|| format!("moving {} away", path.display()))?;
-            log.push(format!(
-                "kept the old file as {}",
-                PathBuf::from(to).display()
-            ));
+            fs::rename(path, &to).with_context(|| t!("moving {} away", path.display()))?;
+            log.push(t!("kept the old file as {}", PathBuf::from(to).display()));
         }
         Ok(())
     };
@@ -609,12 +632,13 @@ pub fn restore(paths: &Paths, from: &str) -> Result<Vec<String>> {
         path.push(end);
         aside(Path::new(&path))?;
     }
-    fs::rename(&db, &paths.db).context("putting the database in place")?;
+    fs::rename(&db, &paths.db).context(t!("putting the database in place"))?;
     if found.contains(&CONFIG) {
         aside(&paths.config)?;
-        fs::copy(work.path().join(CONFIG), &paths.config).context("writing the configuration")?;
+        fs::copy(work.path().join(CONFIG), &paths.config)
+            .context(t!("writing the configuration"))?;
     }
-    log.push(format!("restored {from}"));
+    log.push(t!("restored {}", from));
     Ok(log)
 }
 

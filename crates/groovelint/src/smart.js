@@ -15,7 +15,7 @@
     for (const row of rules.children) {
       value(row).disabled = missing(row);
       if (!row.querySelector("button")) {
-        const b = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: "Remove this rule" });
+        const b = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: _("Remove this rule") });
         b.setAttribute("aria-label", b.title);
         b.addEventListener("click", () => {
           row.remove();
@@ -56,7 +56,7 @@
         found.innerHTML = await answer.text();
       } catch (e) {
         if (e.name === "AbortError") return;
-        found.textContent = "groovelint does not answer. Reload the page.";
+        found.textContent = _("groovelint does not answer. Reload the page.");
       }
       found.classList.remove("busy");
     }, 300);

@@ -1,6 +1,7 @@
 //! Moves files within a library. Never overwrites anything.
 
 use super::{context, sync_folder, Result};
+use crate::t;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
@@ -13,12 +14,12 @@ pub fn move_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
     }
     let inside = |p: &Path| p.components().all(|c| matches!(c, Component::Normal(_)));
     if !inside(from) || !inside(to) {
-        return Err("the path leads out of the music folder".to_owned());
+        return Err(t!("the path leads out of the music folder").to_owned());
     }
     let (source, target) = (root.join(from), root.join(to));
-    let old = context("reading the file", fs::symlink_metadata(&source))?;
+    let old = context(t!("reading the file"), fs::symlink_metadata(&source))?;
     if !old.is_file() {
-        return Err("not a regular file".to_owned());
+        return Err(t!("not a regular file").to_owned());
     }
     if let Ok(there) = fs::symlink_metadata(&target) {
         // only upper and lower case differ, on a drive that ignores them
@@ -26,7 +27,7 @@ pub fn move_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
             && there.dev() == old.dev()
             && from.to_string_lossy().to_lowercase() == to.to_string_lossy().to_lowercase();
         if !same {
-            return Err(format!("{} already exists", to.display()));
+            return Err(t!("{} already exists", to.display()));
         }
     }
     let new = create_folders(root, &source, &target)?;
@@ -36,9 +37,9 @@ pub fn move_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
         }
         return Err(match e.kind() {
             std::io::ErrorKind::CrossesDevices => {
-                "the new folder is on another drive, which is not possible yet".to_owned()
+                t!("the new folder is on another drive, which is not possible yet").to_owned()
             }
-            _ => format!("moving the file: {e}"),
+            _ => t!("moving the file: {}", e),
         });
     }
     sync_folder(&target);
@@ -50,14 +51,14 @@ pub fn move_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
 /// Creates the folder for a new file, like the one above it.
 pub(super) fn folder_for(path: &Path) -> Result<()> {
     let there = path.ancestors().skip(1).find(|d| d.is_dir());
-    let there = there.ok_or("there is no folder for it")?;
+    let there = there.ok_or(t!("there is no folder for it"))?;
     create_folders(there, &there.join("x"), path).map(drop)
 }
 
 /// New folders get the owner and permissions of the one the file comes from.
 fn create_folders(root: &Path, source: &Path, target: &Path) -> Result<Vec<PathBuf>> {
     let model = context(
-        "reading the folder",
+        t!("reading the folder"),
         source.parent().unwrap_or(root).metadata(),
     )?;
     let mut missing = Vec::new();
@@ -73,7 +74,7 @@ fn create_folders(root: &Path, source: &Path, target: &Path) -> Result<Vec<PathB
             for d in done.iter().rev() {
                 let _ = fs::remove_dir(d);
             }
-            return Err(format!("creating the folder {}: {e}", d.display()));
+            return Err(t!("creating the folder {}: {}", d.display(), e));
         }
         // only root may give folders away; then the present user keeps them
         let _ = std::os::unix::fs::chown(&d, Some(model.uid()), Some(model.gid()));

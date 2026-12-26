@@ -1,5 +1,6 @@
 //! Covers from the internet, for one album or for all.
 
+use super::activity::Background;
 use super::covers::{has_finding, load, own};
 use super::*;
 use crate::online::covers::{Arts, Wanted};
@@ -8,6 +9,7 @@ use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::config::CoverSource;
 use groovelint_core::cover::{self, Plans};
 use groovelint_core::db::File;
+use groovelint_core::{i18n, t, text};
 
 /// Albums of one preview; each picture is kept in the database until then.
 const MAX_ALBUMS: usize = 1000;
@@ -132,7 +134,7 @@ pub(super) fn chosen(
     let (_, w) = wanted(files, loose, q);
     let arts = app.online.covers(&online, &w)?;
     let art = arts.all.iter().find(|a| a.id() == id);
-    let gone = || "This picture is not there any more. Search again.".to_owned();
+    let gone = || t!("This picture is not there any more. Search again.").to_owned();
     let art = art.ok_or_else(gone)?;
     app.online.picture_of(art)?.ok_or_else(gone).map(Some)
 }
@@ -254,22 +256,19 @@ fn start(app: &Arc<App>, job: Job) -> Result<()> {
         return Ok(());
     }
     let app = app.clone();
+    let language = i18n::current();
     std::thread::Builder::new()
         .name("covers".into())
         .spawn(move || {
-            // also after a panic, or nobody could ever start it again
-            let _end = End(&app);
+            let about = (text!("Find covers online"), "/covers");
+            let _job = Background::begin(&app, language, about, |o| {
+                let mut job = lock(&o.covers_job);
+                job.progress.running = false;
+                job.progress.clone()
+            });
             find_all(&app, &job, &open);
         })?;
     Ok(())
-}
-
-struct End<'a>(&'a App);
-
-impl Drop for End<'_> {
-    fn drop(&mut self) {
-        lock(&self.0.online.covers_job).progress.running = false;
-    }
 }
 
 fn find_all(app: &App, job: &Job, open: &[Open]) {
@@ -364,7 +363,7 @@ fn store(app: &App, plans: &Plans) -> Result<()> {
     let run = match known {
         Some(run) => run,
         None => {
-            let run = lock(&app.db).new_run("Covers from the internet", now(), &[])?;
+            let run = lock(&app.db).new_run(t!("Covers from the internet"), now(), &[])?;
             lock(&app.online.covers_job).run = Some(run);
             run
         }

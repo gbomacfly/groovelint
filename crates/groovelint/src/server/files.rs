@@ -4,8 +4,10 @@ use super::*;
 use groovelint_core::cue::Song;
 use groovelint_core::db::{Browse, Column, File, Group};
 use groovelint_core::edit::{Details, Field, Fields};
+use groovelint_core::i18n::tr;
 use groovelint_core::journal::Status;
 use groovelint_core::steps::{current, plan, Step};
+use groovelint_core::t;
 
 /// Rows per page.
 pub const ROWS: usize = 500;
@@ -261,7 +263,10 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
         let values = match current(&library.path, file, &fields) {
             Ok(v) if edit::supported(&file.path) => v,
             Ok(v) => {
-                panel.problem = Some(format!("{path}: this file type cannot be changed yet"));
+                panel.problem = Some(format!(
+                    "{path}: {}",
+                    t!("this file type cannot be changed yet")
+                ));
                 v
             }
             Err(e) => {
@@ -349,7 +354,7 @@ fn wanted(
         let name = field(form, "group").unwrap_or_default();
         let config = &app.view().config;
         let group = config.action_group.iter().find(|g| g.name == name);
-        let group = group.ok_or("Choose an action group.")?;
+        let group = group.ok_or(t!("Choose an action group."))?;
         return Ok((group.steps.clone(), group.name.clone()));
     }
     if !matches!(action, "save" | "preview" | "") {
@@ -378,25 +383,25 @@ fn wanted(
             _ => continue,
         };
         steps.push(Step::Set { field: f, values });
-        names.push(f.name());
+        names.push(tr(f.name()));
     }
     let new = field(form, "new.name").unwrap_or_default().trim();
     let value = field(form, "new.value").unwrap_or_default().trim();
     if !new.is_empty() || !value.is_empty() {
-        let f = Field::typed(new).ok_or("The new field needs a name in plain letters.")?;
+        let f = Field::typed(new).ok_or(t!("The new field needs a name in plain letters."))?;
         if value.is_empty() {
-            return Err(format!("The new field {} needs a value.", f.name()));
+            return Err(t!("The new field {} needs a value.", tr(f.name())));
         }
         steps.push(Step::Set {
             field: f,
             values: typed(f, value),
         });
-        names.push(f.name());
+        names.push(tr(f.name()));
     }
     if steps.is_empty() {
-        return Err("Nothing has been changed.".to_owned());
+        return Err(t!("Nothing has been changed.").to_owned());
     }
-    Ok((steps, format!("Edit {}", names.join(", "))))
+    Ok((steps, t!("Edit {}", names.join(", "))))
 }
 
 pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Reply {
@@ -414,7 +419,7 @@ pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body
             Ok(r)
         }
         Err(text) => {
-            let page = html(ui::message("This does not work", &text));
+            let page = html(ui::message(t!("This does not work"), &text));
             Ok((StatusCode::BAD_REQUEST, page).into_response())
         }
     }
@@ -423,9 +428,10 @@ pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body
 /// Creates the run; saving is the permission to apply it at once.
 fn store(app: &App, form: &[(String, String)]) -> Result<std::result::Result<(i64, bool), String>> {
     if !lock(&app.pending).is_empty() {
-        return Ok(Err(
-            "Files are still being changed. Try again in a moment.".to_owned()
-        ));
+        return Ok(Err(t!(
+            "Files are still being changed. Try again in a moment."
+        )
+        .to_owned()));
     }
     if field(form, "action") == Some("playlist") {
         let files = known(app, &chosen_files(form))?;
@@ -438,12 +444,12 @@ fn store(app: &App, form: &[(String, String)]) -> Result<std::result::Result<(i6
     };
     let names = chosen_files(form);
     if names.len() > MAX_FILES {
-        return Ok(Err(format!("At most {MAX_FILES} files at once.")));
+        return Ok(Err(t!("At most {} files at once.", MAX_FILES)));
     }
     let files = known(app, &names)?;
     let view = app.fresh_view()?;
     if let Some((l, _)) = files.iter().find(|(l, _)| !view.config.may_write(&l.path)) {
-        return Ok(Err(format!(
+        return Ok(Err(t!(
             "groovelint may not change files in {} yet. Allow it in the settings.",
             l.path.to_string_lossy()
         )));
@@ -473,14 +479,14 @@ pub(super) fn store_plans(
 ) -> Result<std::result::Result<i64, String>> {
     if plans.is_empty() {
         let text = left_out.first().cloned();
-        let text = text.unwrap_or_else(|| "Nothing has to be changed.".to_owned());
+        let text = text.unwrap_or_else(|| t!("Nothing has to be changed.").to_owned());
         return Ok(Err(text));
     }
     if let [one] = plans {
         title += &format!(": {}", one.path.to_string_lossy());
     }
     if !left_out.is_empty() {
-        title += &format!(" ({} files left out)", left_out.len());
+        title += &format!(" {}", t!("({} files left out)", left_out.len()));
     }
     Ok(Ok(lock(&app.db).add_run(&title, now(), &[], plans)?))
 }

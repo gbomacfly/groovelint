@@ -69,7 +69,8 @@ From source: `cargo install --git https://github.com/gbomacfly/groovelint groove
 
 ## Usage
 
-The web UI is explained in the **[user guide](docs/GUIDE.md)**. On the command line:
+The web UI is explained in the **[user guide](https://gbomacfly.github.io/groovelint/)**, also
+[on GitHub](docs/GUIDE.md). On the command line:
 
 ```sh
 groovelint serve /path/to/music          # web UI on http://127.0.0.1:3230
@@ -291,6 +292,12 @@ For `docker-compose.yaml`. On the command line, most of them are also options, s
 | `GROOVELINT_CONFIG` | configuration file | `/config/groovelint.toml` |
 | `GROOVELINT_LISTEN` | address and port | `0.0.0.0:3230` |
 | `TZ` | time zone for the backups | UTC |
+
+### Language
+
+The web UI speaks English and German; the menu under *Settings* switches. Other languages and your own words come
+from files in the folder `locales` beside the configuration, see [Translating](docs/TRANSLATING.md). Translations
+are welcome and need no Rust.
 
 ## Security
 

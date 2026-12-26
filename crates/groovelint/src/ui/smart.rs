@@ -3,21 +3,23 @@
 use super::*;
 use crate::server::smart::{Found, SHOWN};
 use groovelint_core::db::Column;
+use groovelint_core::i18n::tr;
 use groovelint_core::playlist::auto::{Automatic, How, Rule, What};
 use groovelint_core::playlist::Format;
+use groovelint_core::{n, t};
 
 /// Empty lines for more rules, for browsers without JavaScript.
 const MORE: usize = 2;
 
 /// To start with: title, what it is, and the address.
 const IDEAS: [(&str, &str, &str); 4] = [
-    ("New in the library", "Added in the last 30 days, newest first",
+    (n!("New in the library"), n!("Added in the last 30 days, newest first"),
      "name=New+in+the+library&field=added&is=at_most&value=30&sort=added&descending=1"),
-    ("Mix for two hours", "Another one every day, at most 2 tracks by an artist",
+    (n!("Mix for two hours"), n!("Another one every day, at most 2 tracks by an artist"),
      "name=Mix+for+two+hours&field=genre&is=equal&value=Techno%3B+House&sort=random&minutes=120&per_artist=2"),
-    ("A decade", "Here the nineties, in order",
+    (n!("A decade"), n!("Here the nineties, in order"),
      "name=Nineties&field=year&is=at_least&value=1990&field=year&is=at_most&value=1999&sort=date"),
-    ("Full stick", "As much as fits on 16 GB, in random order",
+    (n!("Full stick"), n!("As much as fits on 16 GB, in random order"),
      "name=Full+stick&field=minutes&is=at_most&value=10&sort=random&megabytes=15000"),
 ];
 
@@ -50,21 +52,21 @@ fn words(a: &Automatic) -> String {
     let rule = |r: &Rule| {
         let what = What::ALL.iter().find(|(w, _)| *w == r.field);
         let how = How::ALL.iter().find(|(h, _)| *h == r.is);
-        let (what, how) = (what.map_or("", |w| w.1), how.map_or("", |h| h.1));
+        let (what, how) = (what.map_or("", |w| tr(w.1)), how.map_or("", |h| tr(h.1)));
         format!("{what} {how} {}", r.value).trim().to_owned()
     };
     let rules: Vec<String> = a.rules.iter().map(rule).collect();
-    rules.join(if a.any { " or " } else { " and " })
+    rules.join(&format!(" {} ", if a.any { t!("or") } else { t!("and") }))
 }
 
 /// The part of the page with all playlists.
 pub fn overview(lists: &[Automatic], counts: &[(usize, i64)]) -> Html {
     html! {
-        h2 #automatic { "Smart playlists" }
-        p .muted { "They fill themselves by rules, always with what is in the library now." }
+        h2 #automatic { (t!("Smart playlists")) }
+        p .muted { (t!("They fill themselves by rules, always with what is in the library now.")) }
         @if !lists.is_empty() {
             div .scroll { table .lists {
-                thead { tr { th { "Name" } th { "Tracks" } th { "Length" } th { "Rules" } } }
+                thead { tr { th { (t!("Name")) } th { (t!("Tracks")) } th { (t!("Length")) } th { (t!("Rules")) } } }
                 tbody {
                     @for (a, (n, ms)) in lists.iter().zip(counts) {
                         tr {
@@ -77,25 +79,25 @@ pub fn overview(lists: &[Automatic], counts: &[(usize, i64)]) -> Html {
                 }
             } }
         }
-        h3 { "New smart playlist" }
+        h3 { (t!("New smart playlist")) }
         ul .tiles {
-            li { a href="/playlists/smart" { strong { "Your own rules" } small { "Genre, artist, year, length, folder, age and more" } } }
-            @for (title, about, q) in IDEAS { li { a href={ "/playlists/smart?" (q) } { strong { (title) } small { (about) } } } }
+            li { a href="/playlists/smart" { strong { (t!("Your own rules")) } small { (t!("Genre, artist, year, length, folder, age and more")) } } }
+            @for (title, about, q) in IDEAS { li { a href={ "/playlists/smart?" (q) } { strong { (tr(title)) } small { (tr(about)) } } } }
         }
     }
 }
 
 fn number(title: &str, name: &str, value: impl std::fmt::Display) -> Html {
     let value = value.to_string();
-    html! { label { (title) input type="number" name=(name) min="0" max="1000000" placeholder="any" value=[(value != "0").then_some(value)]; } }
+    html! { label { (title) input type="number" name=(name) min="0" max="1000000" placeholder=(t!("any")) value=[(value != "0").then_some(value)]; } }
 }
 
 fn rule(r: &Rule) -> Html {
     html! {
         div .rules {
-            select name="field" aria-label="Field" { @for (w, title) in What::ALL { option value=(id(&w)) selected[w == r.field] { (title) } } }
-            select name="is" aria-label="Comparison" { @for (h, title) in How::ALL { option value=(id(&h)) selected[h == r.is] { (title) } } }
-            input type="text" name="value" value=(r.value) aria-label="Value" spellcheck="false" autocomplete="off";
+            select name="field" aria-label=(t!("Field")) { @for (w, title) in What::ALL { option value=(id(&w)) selected[w == r.field] { (tr(title)) } } }
+            select name="is" aria-label=(t!("Comparison")) { @for (h, title) in How::ALL { option value=(id(&h)) selected[h == r.is] { (tr(title)) } } }
+            input type="text" name="value" value=(r.value) aria-label=(t!("Value")) spellcheck="false" autocomplete="off";
         }
     }
 }
@@ -103,15 +105,15 @@ fn rule(r: &Rule) -> Html {
 /// `old`: its name so far, empty for a new one.
 pub fn page(app: &App, view: &View, a: &Automatic, old: &str, found: Option<&Found>) -> Html {
     let sorts = [
-        (Column::Artist, "Artist"),
-        (Column::Title, "Title"),
-        (Column::Album, "Album"),
-        (Column::AlbumArtist, "Album artist"),
-        (Column::Genre, "Genre"),
-        (Column::Date, "Date"),
-        (Column::Added, "Added to the library"),
-        (Column::Length, "Length"),
-        (Column::File, "Folder and file"),
+        (Column::Artist, t!("Artist")),
+        (Column::Title, t!("Title")),
+        (Column::Album, t!("Album")),
+        (Column::AlbumArtist, t!("Album artist")),
+        (Column::Genre, t!("Genre")),
+        (Column::Date, t!("Date")),
+        (Column::Added, t!("Added to the library")),
+        (Column::Length, t!("Length")),
+        (Column::File, t!("Folder and file")),
     ];
     let empty = Rule {
         field: What::Genre,
@@ -122,15 +124,15 @@ pub fn page(app: &App, view: &View, a: &Automatic, old: &str, found: Option<&Fou
     let writable = app.libraries.iter().any(|l| view.config.may_write(&l.path));
     super::page(
         if old.is_empty() {
-            "New smart playlist"
+            t!("New smart playlist")
         } else {
             old
         },
         html! {
             (header(app, view, "/playlists"))
             main {
-                p { a href="/playlists#automatic" { "All playlists" } }
-                h1 { @if old.is_empty() { "New smart playlist" } @else { (visible(old)) } }
+                p { a href="/playlists#automatic" { (t!("All playlists")) } }
+                h1 { @if old.is_empty() { (t!("New smart playlist")) } @else { (visible(old)) } }
                 @if !old.is_empty() { (export(&view.config, old)) }
                 div .cards .smart {
                     form #smart method="post" action="/playlists/automatic" {
@@ -139,45 +141,45 @@ pub fn page(app: &App, view: &View, a: &Automatic, old: &str, found: Option<&Fou
                         // Enter in a field saves
                         button .first-button name="action" value="save" tabindex="-1" aria-hidden="true" {}
                         fieldset {
-                            legend { "Rules" }
-                            label { "Name" input type="text" name="name" required value=(a.name) spellcheck="false" autocomplete="off"; }
-                            label { "Tracks that fit"
+                            legend { (t!("Rules")) }
+                            label { (t!("Name")) input type="text" name="name" required value=(a.name) spellcheck="false" autocomplete="off"; }
+                            label { (t!("Tracks that fit"))
                                 select name="any" {
-                                    option value="all" { "all of these rules" }
-                                    option value="any" selected[a.any] { "at least one of these rules" }
+                                    option value="all" { (t!("all of these rules")) }
+                                    option value="any" selected[a.any] { (t!("at least one of these rules")) }
                                 }
                             }
                             div #rules { @for r in rules { (rule(r)) } }
-                            p .muted { "Several values with " code { ";" } " between them mean “one of these”: " code { "Techno; House" } ". Lines without a value do not count." }
+                            p .muted { (t!("Several values with")) " " code { ";" } " " (t!("between them mean “one of these”:")) " " code { "Techno; House" } (t!(". Lines without a value do not count.")) }
                         }
                         fieldset {
-                            legend { "Order and size" }
+                            legend { (t!("Order and size")) }
                             div .keep {
-                                label { "Order" select name="sort" {
+                                label { (t!("Order")) select name="sort" {
                                     @for (c, title) in sorts { option value=(id(&c)) selected[c == a.sort && !a.random] { (title) } }
-                                    option value="random" selected[a.random] { "Random, new every day" }
+                                    option value="random" selected[a.random] { (t!("Random, new every day")) }
                                 } }
-                                label .check { input type="checkbox" name="descending" value="1" checked[a.descending]; span { "Reversed" } }
+                                label .check { input type="checkbox" name="descending" value="1" checked[a.descending]; span { (t!("Reversed")) } }
                             }
                             div .keep {
-                                (number("Tracks at most", "limit", a.limit))
-                                (number("Minutes at most", "minutes", a.minutes))
-                                (number("MB at most", "megabytes", a.megabytes))
-                                (number("Per artist at most", "per_artist", a.per_artist))
+                                (number(t!("Tracks at most"), "limit", a.limit))
+                                (number(t!("Minutes at most"), "minutes", a.minutes))
+                                (number(t!("MB at most"), "megabytes", a.megabytes))
+                                (number(t!("Per artist at most"), "per_artist", a.per_artist))
                             }
                             label .check { input type="checkbox" name="file" value="1" checked[a.file];
-                                span { "Also as a file in the music folder" br; span .muted {
-                                    "For players and media servers, updated after every scan and every change."
-                                    @if !writable { " groovelint may not change files anywhere yet, so there will be none until you allow it in the settings." }
+                                span { (t!("Also as a file in the music folder")) br; span .muted {
+                                    (t!("For players and media servers, updated after every scan and every change."))
+                                    @if !writable { " " (t!("groovelint may not change files anywhere yet, so there will be none until you allow it in the settings.")) }
                                 } }
                             }
                         }
                         div .actions {
-                            button .primary name="action" value="save" { "Save" }
-                            button #preview formmethod="get" formaction="/playlists/smart" formnovalidate { "Show what fits" }
+                            button .primary name="action" value="save" { (t!("Save")) }
+                            button #preview formmethod="get" formaction="/playlists/smart" formnovalidate { (t!("Show what fits")) }
                             @if !old.is_empty() {
-                                button name="action" value="delete" formnovalidate { "Delete" }
-                                @if a.file && writable { button name="action" value="remove" formnovalidate title="The file stays, and you can edit it" { "Turn into an ordinary playlist" } }
+                                button name="action" value="delete" formnovalidate { (t!("Delete")) }
+                                @if a.file && writable { button name="action" value="remove" formnovalidate title=(t!("The file stays, and you can edit it")) { (t!("Turn into an ordinary playlist")) } }
                             }
                         }
                     }
@@ -200,11 +202,11 @@ fn export(c: &Config, name: &str) -> Html {
     html! {
         @if c.has(Feature::Export) {
             div .actions {
-                span .muted { "Download as" }
+                span .muted { (t!("Download as")) }
                 @for f in Format::ALL { a .button href=(list(f.ending())) { (f.ending().to_uppercase()) } }
                 a .button href=(list("excel")) { "CSV" }
-                a .button href={ "/export?" (form) } { "More formats, other paths" }
-                a .button href={ "/export/copy?" (copy) } { "Copy the files" }
+                a .button href={ "/export?" (form) } { (t!("More formats, other paths")) }
+                a .button href={ "/export/copy?" (copy) } { (t!("Copy the files")) }
             }
         }
     }
@@ -215,10 +217,10 @@ pub fn result(app: &App, view: &View, found: Option<&Found>) -> Html {
     let several = app.libraries.len() > 1;
     html! {
         @match found {
-            None => { p .muted { "Enter a rule to see what fits." } }
+            None => { p .muted { (t!("Enter a rule to see what fits.")) } }
             Some(Found::Wrong(e)) => { p .notice role="status" { (visible(e)) } }
             Some(Found::Files { files, total, ms, bytes: size }) => {
-                p { strong { (total) @if *total == 1 { " track" } @else { " tracks" } } @if *total > 0 { ", " (library::long(*ms)) ", " (bytes(*size)) } }
+                p { strong { (t!("{} track|{} tracks", total)) } @if *total > 0 { ", " (library::long(*ms)) ", " (bytes(*size)) } }
                 ol .entries {
                     @for (lib, f) in files {
                         li {
@@ -231,7 +233,7 @@ pub fn result(app: &App, view: &View, found: Option<&Found>) -> Html {
                         }
                     }
                 }
-                @if *total > SHOWN { p .muted { "… and " (total - SHOWN) " more" } }
+                @if *total > SHOWN { p .muted { (t!("… and {} more", total - SHOWN)) } }
             }
         }
     }

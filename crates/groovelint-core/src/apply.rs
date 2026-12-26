@@ -4,6 +4,7 @@ use crate::db::{Db, Error, Library, Result};
 use crate::edit::{self, id3v1, Fields};
 use crate::journal::{Change, Plan, Status, Values};
 use crate::sort::lists;
+use crate::t;
 use crate::walk::{Entry, Stamp};
 use crate::{cover_size, is_cover, read_track};
 use std::collections::{HashMap, HashSet};
@@ -75,9 +76,9 @@ fn process(
         progress(i, changes.len());
         let library = libraries.iter().find(|l| l.path == c.plan.library);
         let checked = match library {
-            None => Err("this music folder is no longer known".to_owned()),
+            None => Err(t!("this music folder is no longer known").to_owned()),
             Some(l) if !writable(&l.path) => {
-                Err("changing files is not allowed for this music folder".to_owned())
+                Err(t!("changing files is not allowed for this music folder").to_owned())
             }
             Some(l) => Ok(l),
         };
@@ -333,7 +334,7 @@ fn relocate(
         ),
         Direction::Undo => {
             if moves.onward(&library.path, new, c.id).is_some() {
-                let message = "the file has been moved again since; undo that first";
+                let message = t!("the file has been moved again since; undo that first");
                 refuse(db, c, direction, message)?;
                 return Ok(None);
             }
@@ -397,17 +398,17 @@ fn one(
         // never overwrite what somebody has changed in the meantime
         if !current.same(from) {
             let message = match &current {
-                v if v.tags().is_some() => format!(
+                v if v.tags().is_some() => t!(
                     "the file has other values by now ({}), so nothing was changed",
                     describe(&current)
                 ),
                 Values::Version { .. } => {
-                    "the tag has been changed since, so nothing was changed".to_owned()
+                    t!("the tag has been changed since, so nothing was changed").to_owned()
                 }
                 _ if !is_cover(&place) => {
-                    "the file has other contents by now, so nothing was changed".to_owned()
+                    t!("the file has other contents by now, so nothing was changed").to_owned()
                 }
-                _ => "there is another cover by now, so nothing was changed".to_owned(),
+                _ => t!("there is another cover by now, so nothing was changed").to_owned(),
             };
             refuse(db, c, direction, &message)?;
             return Ok(false);
@@ -466,7 +467,11 @@ pub fn recover(db: &Db) -> Result<usize> {
                 (false, true, _) => Status::Done,
                 _ => Status::Planned,
             };
-            db.set_status(c.id, status, Some("interrupted, state checked afterwards"))?;
+            db.set_status(
+                c.id,
+                status,
+                Some(t!("interrupted, state checked afterwards")),
+            )?;
             continue;
         }
         let path = c.plan.library.join(moves.present(c));
@@ -479,7 +484,11 @@ pub fn recover(db: &Db) -> Result<usize> {
             (Err(_), Status::Undoing) => Status::Done,
             _ => Status::Planned,
         };
-        db.set_status(c.id, status, Some("interrupted, state checked afterwards"))?;
+        db.set_status(
+            c.id,
+            status,
+            Some(t!("interrupted, state checked afterwards")),
+        )?;
     }
     Ok(changes.len())
 }

@@ -1,6 +1,7 @@
 //! The genre mapping: which genre becomes which.
 
 use super::*;
+use groovelint_core::t;
 use ui::mapping::Draft;
 
 /// Between old and new in the text form. The first one is also used for writing.
@@ -39,14 +40,15 @@ fn add(map: &mut BTreeMap<String, String>, old: String, new: &str) -> Result<(),
     let new = new.trim();
     if old.is_empty() || new.is_empty() {
         let there = if old.is_empty() { new } else { &old };
-        return Err(format!(
-            "One of the two genres is missing next to “{there}”."
-        ));
+        return Err(t!("One of the two genres is missing next to “{}”.", there));
     }
     match map.insert(old.clone(), new.to_owned()) {
-        Some(other) if other != new => {
-            Err(format!("“{old}” cannot become both “{other}” and “{new}”."))
-        }
+        Some(other) if other != new => Err(t!(
+            "“{}” cannot become both “{}” and “{}”.",
+            old,
+            other,
+            new
+        )),
         _ => Ok(()),
     }
 }
@@ -56,7 +58,7 @@ fn from_text(text: &str, view: &View) -> Result<BTreeMap<String, String>, String
     let lines = text.lines().filter(|l| !l.trim().is_empty());
     for line in lines.filter(|l| !l.starts_with('#')) {
         let pair = ARROWS.iter().find_map(|a| line.split_once(a));
-        let (old, new) = pair.ok_or_else(|| format!("There is no arrow in “{line}”."))?;
+        let (old, new) = pair.ok_or_else(|| t!("There is no arrow in “{}”.", line))?;
         add(&mut map, old_name(old, view), new)?;
     }
     Ok(map)
@@ -118,7 +120,14 @@ pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         };
         app.change_config(|c| c.genre_map.clone_from(&map))?;
         if preview {
-            return Ok(to_run(plan(&app, &map, true, "", "Genre mapping", &[])?));
+            return Ok(to_run(plan(
+                &app,
+                &map,
+                true,
+                "",
+                t!("Genre mapping"),
+                &[],
+            )?));
         }
         Ok(Redirect::to("/genres/mapping").into_response())
     })

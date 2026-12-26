@@ -2,8 +2,8 @@
 
 [English](GUIDE.md) · **Deutsch** · [Zurück zum README](../README.de.md)
 
-Diese Anleitung gehört zu der Version, bei der sie liegt. Für eine andere Version wählst du auf GitHub
-deren Tag.
+Bequemer und mit Suche: [gbomacfly.github.io/groovelint/de](https://gbomacfly.github.io/groovelint/de/), immer zur
+neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 
 - [Erste Schritte](#erste-schritte)
 - [Probleme finden und beheben](#probleme-finden-und-beheben)
@@ -20,6 +20,8 @@ deren Tag.
 - [Aktionsgruppen](#aktionsgruppen)
 - [ID3v1 und ID3v2](#id3v1-und-id3v2)
 - [Vorschau und Undo](#vorschau-und-undo)
+- [Aktivität](#aktivität)
+- [Sprache und Farben](#sprache-und-farben)
 - [Backup und Umzug](#backup-und-umzug)
 - [Was ins Internet geht](#was-ins-internet-geht)
 - [Hinter einem Reverse Proxy](#hinter-einem-reverse-proxy)
@@ -31,15 +33,15 @@ deren Tag.
 1. Installiere groovelint wie im [README](../README.de.md#installation) beschrieben und öffne
    `http://<host>:3230`. Es liest deine Musik sofort ein, oben steht der Fortschritt.
 2. Der Assistent fragt, welche Ordner geändert werden dürfen, welche Funktionen und Regeln du willst,
-   und nach Backup und Passwort. Du kannst ihn überspringen und unter *Settings → Setup* jederzeit
+   und nach Backup und Passwort. Du kannst ihn überspringen und unter *Einstellungen → Einrichtung* jederzeit
    wieder öffnen.
-3. Sieh dir *Problems* an. Am Anfang sind es oft viele. Regeln, die dir egal sind, schaltest du unter
-   *Settings* ab.
+3. Sieh dir *Probleme* an. Am Anfang sind es oft viele. Regeln, die dir egal sind, schaltest du unter
+   *Einstellungen* ab.
 4. Damit groovelint Dateien ändern darf:
    - entferne in `docker-compose.yaml` das `:ro` beim Musikordner und starte mit
      `docker compose up -d` neu,
-   - hak den Ordner unter *Settings → Changing files* an.
-5. Probier es zuerst mit einem Album. Unter *Changes* lässt sich alles zurücknehmen.
+   - hak den Ordner unter *Einstellungen → Dateien ändern* an.
+5. Probier es zuerst mit einem Album. Unter *Änderungen* lässt sich alles zurücknehmen.
 
 Den Zustand beim Start zeigt auch das Log: `docker compose logs groovelint` nennt Version, Datenbank
 samt Größe, Musikordner und ob dort geändert werden darf.
@@ -50,18 +52,18 @@ samt Größe, Musikordner und ob dort geändert werden darf.
 
 ## Probleme finden und beheben
 
-*Problems* listet alle Alben, die gegen eine Regel verstoßen. Die Knöpfe oben zeigen nur eine Regel,
+*Probleme* listet alle Alben, die gegen eine Regel verstoßen. Die Knöpfe oben zeigen nur eine Regel,
 die Suche durchsucht Album, Künstler und Ordner. Ein Klick öffnet das Album mit allen Tracks.
 
 Dort kannst du:
 
 - viele Probleme mit einem Klick und Vorschau beheben, siehe unten,
-- mit *Change cover* ein Cover wählen,
-- eine Regel für diesen Ordner oder Künstler ignorieren. Die Ausnahmen stehen unter *Settings*.
+- mit *Cover ändern* ein Cover wählen,
+- eine Regel für diesen Ordner oder Künstler ignorieren. Die Ausnahmen stehen unter *Einstellungen*.
 
-Der Knopf *Fix* erscheint, wo das Album selbst oder die Dateinamen sagen, was richtig ist:
+Der Knopf *Beheben* erscheint, wo das Album selbst oder die Dateinamen sagen, was richtig ist:
 
-| Problem | Was *Fix* macht |
+| Problem | Was *Beheben* macht |
 |---|---|
 | Fehlende Tags | Album-Künstler, Album, Datum und Genre kommen von den anderen Tracks, Titel, Künstler und Tracknummer aus dem Dateinamen |
 | Verschiedene Schreibweisen von Albumtitel oder Album-Künstler | die häufigste für alle |
@@ -75,15 +77,15 @@ passen. Was übrig bleibt, musst du selbst ansehen: Bearbeite es im Dateibrowser
 
 Filterst du die Liste nach so einer Regel, korrigiert ein Knopf alle Alben auf einmal.
 
-Alle sechs Stunden wird neu eingelesen, mit *Scan now* sofort. Gelesen werden nur neue und geänderte
+Alle sechs Stunden wird neu eingelesen, mit *Jetzt scannen* sofort. Gelesen werden nur neue und geänderte
 Dateien, das geht schnell.
 
 ## Bibliothek
 
-*Library* listet Künstler, Alben und Genres. Jede Seite zeigt, was du davon hast: Alben mit Cover,
-Tracks, Genres, Jahre und Ordner mit Problemen. *Show in the file browser* öffnet die Dateien.
+*Bibliothek* listet Künstler, Alben und Genres. Jede Seite zeigt, was du davon hast: Alben mit Cover,
+Tracks, Genres, Jahre und Ordner mit Problemen. *Im Dateibrowser zeigen* öffnet die Dateien.
 
-Mit *Switch on* oder unter *Settings → Information from the internet* zeigt die Seite auch, was
+Mit *Einschalten* oder unter *Einstellungen → Infos aus dem Internet* zeigt die Seite auch, was
 anderswo bekannt ist:
 
 - **Künstler:** Kurztext und Bild aus Wikipedia, Jahre, Herkunft, Mitglieder, Links und die Diskografie.
@@ -91,23 +93,23 @@ anderswo bekannt ist:
 - **Album:** Datum, Label, Katalognummer und die Trackliste, fehlende Tracks grau.
 - **Genre:** ein Kurztext.
 
-Die Flagge eines Künstlers führt zu allen Künstlern und Alben aus diesem Land. *Countries* listet alle
+Die Flagge eines Künstlers führt zu allen Künstlern und Alben aus diesem Land. *Länder* listet alle
 Länder. Das Land steht nicht in deinen Dateien, groovelint kennt es also nur für Künstler, deren Seite du
-schon geöffnet hast. *Look them up* fragt MusicBrainz nach allen übrigen, im Hintergrund und etwa einen
+schon geöffnet hast. *Nachschlagen* fragt MusicBrainz nach allen übrigen, im Hintergrund und etwa einen
 pro Sekunde.
 
 Heißen mehrere Künstler gleich, nimmt groovelint den, dessen Alben du hast. Hilft das nicht, fragt es
-einmal. Unter *Not the right one, or out of date?* kannst du die Adresse des richtigen einfügen oder neu
+einmal. Unter *Nicht das Richtige, oder veraltet?* kannst du die Adresse des richtigen einfügen oder neu
 fragen lassen.
 
 Gut zu wissen:
 
 - Es ist zunächst aus, weil Namen an MusicBrainz und Wikipedia gehen. Gesendet werden nur die der Seiten,
-  die du öffnest, oder alle Künstler, wenn du *Look them up* benutzt; nie Dateien.
+  die du öffnest, oder alle Künstler, wenn du *Nachschlagen* benutzt; nie Dateien.
 - MusicBrainz erlaubt eine Anfrage pro Sekunde. Der erste Besuch einer Seite dauert ein paar Sekunden,
   danach ist die Antwort in `groovelint.online.db` neben der Datenbank gespeichert. Diese Datei darfst du
   löschen.
-- Unter den Infos steht, von wann sie sind, und *Refresh* holt sie neu. Nach 30 Tagen passiert das beim
+- Unter den Infos steht, von wann sie sind, und *Auffrischen* holt sie neu. Nach 30 Tagen passiert das beim
   Öffnen der Seite von selbst. In den Einstellungen änderst du die Zahl der Tage, frischst alles auf einmal
   auf oder schaltest das Auffrischen im Hintergrund ein. Antwortet niemand, bleiben die alten Infos.
 - In deine Dateien wird nichts geschrieben.
@@ -120,12 +122,12 @@ Links wählst du zwischen Ordnern, Genre, Künstler, Album-Künstler, Album und 
 die Dateien, rechts ihre Tags. Sind mehrere Dateien gewählt, änderst du alle auf einmal; Felder, die du
 nicht anfasst, bleiben, wie sie sind.
 
-Dateien, Ordner und Alben haben ein kleines Cover; ausblenden kannst du es unter *Columns → Picture*. Die
-gewählte Datei zeigt es groß, darunter steht *Change cover*. Hat die Datei kein eingebettetes Bild, ist es
+Dateien, Ordner und Alben haben ein kleines Cover; ausblenden kannst du es unter *Spalten → Bild*. Die
+gewählte Datei zeigt es groß, darunter steht *Cover ändern*. Hat die Datei kein eingebettetes Bild, ist es
 das Cover des Ordners, und das steht dann dabei.
 
-Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Save* schreibt sofort und bietet Undo an,
-*Preview* zeigt die Änderungen vorher. Mehrere Genres trennst du mit einem Semikolon.
+Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Speichern* schreibt sofort und bietet Undo an,
+*Vorschau* zeigt die Änderungen vorher. Mehrere Genres trennst du mit einem Semikolon.
 
 | Taste | Wirkung |
 |---|---|
@@ -144,7 +146,7 @@ Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Save* schreibt sofo
 | / | suchen |
 
 **Anhören:** Der Knopf auf dem Bild einer Datei oder `P` startet den Player am unteren Rand. Er läuft
-weiter, während du andere Dateien wählst oder Tags änderst. Mit *Play on* folgt danach die nächste
+weiter, während du andere Dateien wählst oder Tags änderst. Mit *Weiterspielen* folgt danach die nächste
 Datei der Liste. Abgespielt wird im Browser selbst: MP3, FLAC, AAC, Ogg und WAV gehen fast überall, AIFF
 und Apple Lossless nur in Safari, APE, Musepack, WavPack, DSF und DFF nirgends.
 
@@ -167,31 +169,31 @@ Künstler, Album-Künstler, Komponist, Remixer, Genre und eigene Felder können 
 Trenne sie mit einem Semikolon. Viele Player und DJ-Programme zeigen nur den ersten Künstler. Ist das
 bei dir so, schreib `A feat. B` oder `A & B` als einen Wert.
 
-*More fields* listet alles andere mit einem Namen, z. B. `ISRC` oder `COPYRIGHT`. Dort kannst du es
+*Weitere Felder* listet alles andere mit einem Namen, z. B. `ISRC` oder `COPYRIGHT`. Dort kannst du es
 ändern, durch Leeren entfernen oder ein eigenes Feld mit Name und Wert anlegen. In den Werkzeugen wählst
-du *another field …* und gibst den Namen ein. Groß- und Kleinschreibung ist bei Namen egal. Sind mehr
+du *anderes Feld …* und gibst den Namen ein. Groß- und Kleinschreibung ist bei Namen egal. Sind mehr
 als 40 Dateien gewählt, erscheinen nur die Hauptfelder.
 
-*Other data* zeigt, was sonst noch in der Datei steckt, z. B. von Traktor, Serato oder iTunes.
+*Andere Daten* zeigt, was sonst noch in der Datei steckt, z. B. von Traktor, Serato oder iTunes.
 groovelint ändert das nicht.
 
 ## Genres
 
 Hak die Genres an, die dasselbe meinen, trag das gewünschte ein und sieh dir die Vorschau an. Ähnliche
-Schreibweisen stehen beieinander. Mit *Remember for new files* meldet groovelint die alten Genres, wenn
+Schreibweisen stehen beieinander. Mit *Für neue Dateien merken* meldet groovelint die alten Genres, wenn
 sie wieder auftauchen.
 
-*Edit the mapping* zeigt alles, was gemerkt ist. Dort kannst du auch Genres eintragen, die es in deinen
+*Zuordnung bearbeiten* zeigt alles, was gemerkt ist. Dort kannst du auch Genres eintragen, die es in deinen
 Dateien noch nicht gibt, Einträge ändern oder löschen, ähnliche Schreibweisen übernehmen oder die ganze
 Zuordnung als Text bearbeiten (`Techhouse → Tech House`, eine pro Zeile), zum Beispiel zum Kopieren.
-Speichern ändert keine Dateien, *Save and preview* zeigt, was mit ihnen passieren würde. Groß- und
+Speichern ändert keine Dateien, *Speichern und Vorschau* zeigt, was mit ihnen passieren würde. Groß- und
 Kleinschreibung zählt: `techno` und `Techno` sind zwei Genres.
 
-Eine Liste erlaubter Genres unter *Settings* schaltet die Regel `genre-unknown` ein.
+Eine Liste erlaubter Genres unter *Einstellungen* schaltet die Regel `genre-unknown` ein.
 
 ## Tags aus Dateinamen
 
-*File names* ergänzt fehlende Tags. *Automatic* erkennt übliche Namen wie `01 - Artist - Title.mp3`.
+*Dateinamen* ergänzt fehlende Tags. *Automatisch* erkennt übliche Namen wie `01 - Artist - Title.mp3`.
 Für alles andere gibt es Muster:
 
 | Muster | Passt auf |
@@ -207,35 +209,35 @@ Dateibrowser.
 
 ## Matching
 
-*Compare with MusicBrainz* auf der Seite eines Albums findet heraus, welche Veröffentlichung es ist, und
+*Mit MusicBrainz vergleichen* auf der Seite eines Albums findet heraus, welche Veröffentlichung es ist, und
 übernimmt nach einer Vorschau deren Tags. Verglichen wird das ganze Album, nicht der einzelne Track: Titel,
 Längen, Reihenfolge, Anzahl der Tracks, Künstler und Jahr. Unter den Treffern siehst du
 
 - die Bewertung und die Gründe: ✓ passt, ? ist zweifelhaft, ✗ passt nicht,
 - welche Datei welcher Track ist, was dir fehlt und welche Dateien nicht dazugehören,
-- je Art von Tag: *from MusicBrainz*, *only if empty* oder *keep mine*. Deine Wahl wird gemerkt.
+- je Art von Tag: *von MusicBrainz*, *nur wenn leer* oder *meine behalten*. Deine Wahl wird gemerkt.
 
 Ein Treffer ist eine bestimmte Ausgabe eines Albums. Oft passen mehrere gleich gut, etwa CD und Download.
 Kennst du deine, wähl sie oben aus.
 
-*Not this album* und *Not this edition* lehnen einen Treffer dauerhaft ab; *Rejected* ganz unten nimmt das
-zurück. Passt nichts, öffne *Look for something else* und korrigier Künstler und Titel, oder füg die Adresse
+*Nicht dieses Album* und *Nicht diese Ausgabe* lehnen einen Treffer dauerhaft ab; *Abgelehnt* ganz unten nimmt das
+zurück. Passt nichts, öffne *Etwas anderes suchen* und korrigier Künstler und Titel, oder füg die Adresse
 des Albums oder der Ausgabe von [MusicBrainz](https://musicbrainz.org) ein.
 
 **Alle Alben:** *Matching* im Menü vergleicht sie im Hintergrund, etwa 15 pro Minute, denn MusicBrainz
-erlaubt eine Frage pro Sekunde. Du kannst jederzeit anhalten, die Ergebnisse bleiben. *Hardly any doubt*
+erlaubt eine Frage pro Sekunde. Du kannst jederzeit anhalten, die Ergebnisse bleiben. *Kaum ein Zweifel*
 heißt: mindestens 90 %, keine Datei ist zu viel, keine Länge weicht mehr als 10 Sekunden ab, und
-kein anderes Album passt fast genauso gut. Für diese macht *Take over what is sure* eine gemeinsame
+kein anderes Album passt fast genauso gut. Für diese macht *Sicheres übernehmen* eine gemeinsame
 Vorschau. Ist die Ausgabe offen, bleiben Label, Barcode und die ID der Ausgabe weg, und das Datum ist das der
-Erstausgabe. Alles andere steht unter *Please have a look*.
+Erstausgabe. Alles andere steht unter *Bitte ansehen*.
 
 **Namen in deiner Schrift oder Sprache:** Normalerweise werden Namen so geschrieben, wie sie auf der
-Veröffentlichung stehen. Unter *What to take over* kannst du stattdessen wählen:
+Veröffentlichung stehen. Unter *Was übernommen wird* kannst du stattdessen wählen:
 
-- *in my script, if they are in another one*: Aus „Кино“ wird „Kino“, alles Lesbare bleibt, wie es ist.
-- *in my language, if there is such a name*: Auch aus „Vienna Philharmonic“ wird „Wiener Philharmoniker“.
+- *in meiner Schrift, wenn sie in einer anderen sind*: Aus „Кино“ wird „Kino“, alles Lesbare bleibt, wie es ist.
+- *in meiner Sprache, wenn es so einen Namen gibt*: Auch aus „Vienna Philharmonic“ wird „Wiener Philharmoniker“.
 
-Deine Sprache ist die unter *Settings → Information from the internet*. Kennt MusicBrainz darin keinen Namen,
+Deine Sprache ist die unter *Einstellungen → Infos aus dem Internet*. Kennt MusicBrainz darin keinen Namen,
 werden Namen in anderer Schrift englisch. Titel von Alben und Tracks ändern sich nur, wenn es bei MusicBrainz
 eine Ausgabe mit umgeschriebenen oder übersetzten Titeln gibt; groovelint schreibt nichts selbst um.
 
@@ -243,7 +245,7 @@ eine Ausgabe mit umgeschriebenen oder übersetzten Titeln gibt; groovelint schre
 fehlen, und sucht nicht nach etwas mit drei Tracks. Als sicher gelten sie nur, wenn jede Datei in Titel, Länge
 (5 Sekunden) und Position passt und es mindestens drei Dateien sind oder die Tags die richtige Trackzahl
 nennen. Die Tabelle zeigt, was fehlt. Steht die Ausgabe fest, wird auch die Trackzahl geschrieben, danach
-führt *Problems* die Lücken auf. In der Vorschau für viele Alben kannst du unvollständige weglassen.
+führt *Probleme* die Lücken auf. In der Vorschau für viele Alben kannst du unvollständige weglassen.
 
 Gut zu wissen:
 
@@ -259,18 +261,17 @@ daraus einen Fingerabdruck und fragt [AcoustID](https://acoustid.org), welche Au
 
 **Einmal einrichten:** Du brauchst zwei kostenlose Keys. Registrier
 [eine Anwendung](https://acoustid.org/new-application), hol dir [deinen eigenen Key](https://acoustid.org/api-key)
-und trag beide unter *Settings → Recognize music by its sound* ein. Ab 2027 antwortet AcoustID nur noch mit
+und trag beide unter *Einstellungen → Musik am Klang erkennen* ein. Ab 2027 antwortet AcoustID nur noch mit
 beiden. Der Dienst ist für nicht-kommerzielle Nutzung kostenlos.
 
-**Einzelne Tracks:** *Recognize by sound* im Dateibrowser (beim Bild) oder auf der Seite eines Ordners.
-*Listen* braucht etwa eine halbe Sekunde pro Datei. Danach wählst du, was jede Datei ist: Die Prozentzahl sagt,
+**Einzelne Tracks:** *Am Klang erkennen* im Dateibrowser (beim Bild) oder auf der Seite eines Ordners.
+*Anhören* braucht etwa eine halbe Sekunde pro Datei. Danach wählst du, was jede Datei ist: Die Prozentzahl sagt,
 wie ähnlich es klingt, die Zahl der Leute, wie viele es bestätigt haben. Bei Dateien ohne Titel oder Künstler
-ist ein klarer Treffer schon ausgewählt. *Preview* trägt Titel und Künstler ein, normalerweise nur dort, wo
+ist ein klarer Treffer schon ausgewählt. *Vorschau* trägt Titel und Künstler ein, normalerweise nur dort, wo
 noch nichts steht.
 
-**Alben:** Liegen mehrere Dateien auf demselben Album, nennt die Seite es, und *Compare as an album* führt zum
-[Matching](#matching). Das weiß dann am Klang, welche Datei welcher Track ist, auch ganz ohne Tags. *Matching →
-Listen to the files where the tags are not enough* macht das für alle Alben.
+**Alben:** Liegen mehrere Dateien auf demselben Album, nennt die Seite es, und *Als Album vergleichen* führt zum
+[Matching](#matching). Das weiß dann am Klang, welche Datei welcher Track ist, auch ganz ohne Tags. *Matching → Dateien anhören, wo die Tags nicht reichen* macht das für alle Alben.
 
 Gut zu wissen:
 
@@ -281,19 +282,19 @@ Gut zu wissen:
 
 ## Cover
 
-Öffne ein Album und wähl *Change cover*, oder geh im Menü auf *Covers*. Ein Cover kann aus dem Album
+Öffne ein Album und wähl *Cover ändern*, oder geh im Menü auf *Cover*. Ein Cover kann aus dem Album
 selbst, aus einem anderen Album oder von deinem Rechner kommen, und in die Bilddatei im Ordner, in
 gewählte Tracks oder beides.
 
 Für einen Ordner oder die ganze Bibliothek bettet groovelint Cover-Dateien in Tracks ohne Bild ein oder
 legt eingebettete Cover als Datei ab.
 
-**Cover aus dem Netz:** *Search online* auf der Cover-Seite fragt das Cover Art Archive von MusicBrainz,
-Deezer und iTunes. Findet sich nichts, korrigier dort Künstler und Titel. *fits* steht an Covern, bei denen
-es kaum Zweifel gibt. Bei einem Track ohne Album wähl *Change cover* im Dateibrowser, dann sucht groovelint
+**Cover aus dem Netz:** *Online suchen* auf der Cover-Seite fragt das Cover Art Archive von MusicBrainz,
+Deezer und iTunes. Findet sich nichts, korrigier dort Künstler und Titel. *passt* steht an Covern, bei denen
+es kaum Zweifel gibt. Bei einem Track ohne Album wähl *Cover ändern* im Dateibrowser, dann sucht groovelint
 nach diesem Track.
 
-*Covers → Find covers online* erledigt das für alle Alben ohne Cover, auf Wunsch auch für die mit einem zu
+*Cover → Cover online suchen* erledigt das für alle Alben ohne Cover, auf Wunsch auch für die mit einem zu
 kleinen. Das läuft im Hintergrund und endet mit einer gemeinsamen Vorschau. Darin sind nur zweifelsfreie
 Cover; für den Rest öffnest du das Album aus der Liste darunter und wählst selbst. iTunes erlaubt etwa 20
 Anfragen pro Minute, viele Alben brauchen also eine Weile. Ergebnisse bleiben 30 Tage gespeichert, ein
@@ -307,7 +308,7 @@ geänderten Cover.
 
 ## Dateien sortieren
 
-*Sort* verschiebt Dateien in Ordner, die aus ihren Tags entstehen. Für jeden Fall gibt es eine Vorlage:
+*Sortieren* verschiebt Dateien in Ordner, die aus ihren Tags entstehen. Für jeden Fall gibt es eine Vorlage:
 
 | Vorlage | Für |
 |---|---|
@@ -316,7 +317,7 @@ geänderten Cover.
 | Compilations | Alben mit verschiedenen Künstlern |
 | Single tracks | alles andere, auch Alben, von denen weniger als die Hälfte da ist (einstellbar) |
 
-Wähl einen Satz als Anfang (*Genre first*, *Artist first*, *Plex*, *Lidarr*) und ändere ihn nach
+Wähl einen Satz als Anfang (*Genre zuerst*, *Künstler zuerst*, *Plex*, *Lidarr*) und ändere ihn nach
 Wunsch. Felder stehen in `< >`, Ordner trennt `/`. Was in `[ ]` steht, fällt weg, wenn das Feld leer
 ist; `<album>[ (<year>)]` geht also auch ohne Jahr. Die Vorschau zeigt jede Verschiebung und alle neuen
 Ordner.
@@ -334,7 +335,7 @@ Darauf kannst du dich verlassen:
   `AC-DC`.
 - Undo bringt alles zurück, auch Tags, die du vor dem Sortieren geändert hattest.
 
-Mit *Report files that are elsewhere* erscheinen solche Dateien unter *Problems* als `path-wrong`, mit
+Mit *Dateien melden, die woanders liegen* erscheinen solche Dateien unter *Probleme* als `path-wrong`, mit
 einem Knopf, der nur dieses Album einsortiert.
 
 ### Alben in einer Datei
@@ -348,29 +349,29 @@ auch, wenn nur die Endung anders ist, z. B. `Album.wav` für `Album.flac`, oder 
 - Das Cue-Sheet kommt mit, bekommt denselben Namen und nennt danach die richtige Datei. Auch Kopien aus
   *Export* bekommen ihr Cue-Sheet.
 - Die Tracks stehen beim Album und im Dateibrowser; der Player kann jeden davon starten.
-- Nennt das Sheet eine Datei, die es nicht gibt, heißt das Problem `cue-wrong`, und *Fix* behebt es.
-- Fehlende Angaben zu Album, Künstler, Genre und Datum übernimmt *Fix* bei `tag-missing` aus dem Sheet.
+- Nennt das Sheet eine Datei, die es nicht gibt, heißt das Problem `cue-wrong`, und *Beheben* behebt es.
+- Fehlende Angaben zu Album, Künstler, Genre und Datum übernimmt *Beheben* bei `tag-missing` aus dem Sheet.
 
 groovelint teilt solche Dateien nicht auf. In eine Datei eingebettete Cue-Sheets liest es nicht.
 
 ### Ohne Nachfrage
 
-Beides ist zunächst aus und nutzt dieselben Vorlagen. Gespeichert wird mit *Only save*. Was passiert, steht
-unter *Changes* und lässt sich zurücknehmen.
+Beides ist zunächst aus und nutzt dieselben Vorlagen. Gespeichert wird mit *Nur speichern*. Was passiert, steht
+unter *Änderungen* und lässt sich zurücknehmen.
 
-**Sort new files** verschiebt Dateien, die ein Scan zum ersten Mal findet:
+**Neue Dateien einsortieren** verschiebt Dateien, die ein Scan zum ersten Mal findet:
 
 - Nur neue. Was schon da ist, bleibt liegen.
 - groovelint wartet, bis eine Datei und die anderen in ihrem Ordner eine Minute lang unverändert sind,
   damit es kein Album verschiebt, das noch kopiert wird (`GROOVELINT_SETTLE_SECONDS`).
 - Ein nachgelieferter Track kommt zu seinem Album, wenn das schon am richtigen Platz liegt.
-- Dateien ohne die nötigen Tags warten. *Sort* nennt sie mit Grund, und sie ziehen um, sobald ihre Tags es
+- Dateien ohne die nötigen Tags warten. *Sortieren* nennt sie mit Grund, und sie ziehen um, sobald ihre Tags es
   erlauben.
 - Nimmst du es zurück oder verschiebst du eine Datei selbst, bleibt sie dort.
 
-Neue Dateien findet der Scan, alle 6 Stunden (`GROOVELINT_SCAN_HOURS`) oder mit *Scan now*.
+Neue Dateien findet der Scan, alle 6 Stunden (`GROOVELINT_SCAN_HOURS`) oder mit *Jetzt scannen*.
 
-**Move files when their tags change** nimmt auch den Rest des Albums mit, z. B. in den Ordner des neuen
+**Dateien verschieben, wenn sich ihre Tags ändern** nimmt auch den Rest des Albums mit, z. B. in den Ordner des neuen
 Genres. Ohne diese Einstellung hat die Seite der Änderung einen Knopf, der zeigt, wo die Dateien jetzt
 hingehören.
 
@@ -378,33 +379,33 @@ Ausnahmen für `path-wrong` gelten auch hier: Solche Ordner bleiben, wie sie sin
 
 **Andere Programme finden deine Musik über den Pfad.** Traktor und rekordbox müssen die verschobenen
 Dateien neu suchen. Musik, die Lidarr verwaltet, überlass Lidarr: Es hielte verschobene Dateien für
-fehlend. Jellyfin will für jedes Album einen eigenen Ordner; nimm dort *Artist first*.
+fehlend. Jellyfin will für jedes Album einen eigenen Ordner; nimm dort *Künstler zuerst*.
 
 ## Playlists
 
 *Playlists* listet alle M3U-, M3U8-, PLS- und XSPF-Dateien in deinen Musikordnern.
 
-- **Neu oder mehr Dateien:** Wähle Dateien im Dateibrowser und öffne *Add to a playlist*. Was schon
+- **Neu oder mehr Dateien:** Wähle Dateien im Dateibrowser und öffne *Zu einer Playlist hinzufügen*. Was schon
   drin ist, kommt nicht doppelt dazu. Neue Playlists landen im Ordner `Playlists`; das änderst du unten
   auf der Seite.
 - **Reihenfolge:** Zieh die Einträge oder nimm die Pfeile, hake an, was weg soll, und speichere. Alles
   lässt sich zurücknehmen.
 - **Reparieren:** Einträge, die ins Leere führen, sind markiert. groovelint sucht die Datei nach ihrem
-  Namen, dann nach Künstler und Titel, und vergleicht die Länge. Passt nur eine, nimmt *Repair* sie.
+  Namen, dann nach Künstler und Titel, und vergleicht die Länge. Passt nur eine, nimmt *Reparieren* sie.
   Sonst wählst du. Das geht auch bei Listen von anderen Rechnern mit Pfaden wie `/Volumes/Musik/…`.
 - **Andere Formate:** Lade die Playlist herunter oder speichere eine Kopie daneben.
 
 ### Smart Playlists
 
 Sie füllen sich nach Regeln, immer mit dem, was gerade in der Bibliothek ist. Fang mit einem der
-Beispiele unter *Playlists* an oder mit *Smart playlist* auf der Seite eines Künstlers oder Genres.
+Beispiele unter *Playlists* an oder mit *Smart Playlist* auf der Seite eines Künstlers oder Genres.
 Während du die Regeln änderst, siehst du rechts, was passt, und kannst es anhören.
 
 | Einstellung | Beispiel |
 |---|---|
 | Mehrere Regeln | Genre ist `Techno` und Jahr ist mindestens `2020` |
 | Mehrere Werte in einer Regel | Genre ist `Techno; House`: Eins davon genügt |
-| Neue Musik | *Days in the library* höchstens `30` |
+| Neue Musik | *Tage in der Bibliothek* höchstens `30` |
 | Etwas weglassen | Künstler enthält nicht `Remix; Live` |
 | Zufällige Reihenfolge | jeden Tag eine andere |
 | Höchstens Minuten, MB, Tracks | ein Mix für zwei Stunden oder so viel, wie auf den Stick passt |
@@ -413,13 +414,13 @@ Während du die Regeln änderst, siehst du rechts, was passt, und kannst es anh�
 Ist ein Track zu lang oder zu groß für den Rest, kommt der nächste, der noch passt.
 
 **Export:** Auf der Seite einer gespeicherten Smart Playlist bekommst du sie als M3U8, M3U, PLS, XSPF und
-CSV. Unter *More formats, other paths* gibt es auch JSON, Webseiten und Playlists für andere Rechner.
-*Copy the files* bringt die Tracks samt Playlist auf ein anderes Laufwerk; bei jedem Lauf folgt die Kopie
+CSV. Unter *Weitere Formate, andere Pfade* gibt es auch JSON, Webseiten und Playlists für andere Rechner.
+*Dateien kopieren* bringt die Tracks samt Playlist auf ein anderes Laufwerk; bei jedem Lauf folgt die Kopie
 den Regeln.
 
 **Als Datei:** Auf Wunsch hält groovelint auch eine Playlist-Datei im Musikordner aktuell, für Player und
 Medienserver, nach jedem Scan und jeder Änderung. Ändere sie nicht von Hand. Eine gleichnamige Playlist,
-die nicht von groovelint stammt, wird nie ersetzt. *Turn into an ordinary playlist* behält die Datei ohne
+die nicht von groovelint stammt, wird nie ersetzt. *In eine normale Playlist umwandeln* behält die Datei ohne
 die Regeln.
 
 Bei Dateien, die schon vor Version 0.4.7 oder beim ersten Scan da waren, zählt die Zeit der Datei als Tag
@@ -436,14 +437,14 @@ So richtest du es ein:
 
 1. Binde das Laufwerk in `docker-compose.yaml` ein, z. B. `- /pfad/zum/laufwerk:/export`. Der Benutzer
    des Containers muss dort schreiben dürfen.
-2. Wähle *DJ software*, *USB stick*, *Car radio* oder *Your own* und was kopiert werden soll. Alles ist
+2. Wähle *DJ-Software*, *USB-Stick*, *Autoradio* oder *Eigene* und was kopiert werden soll. Alles ist
    änderbar: Ordner und Namen, einfache Buchstaben, Länge der Namen, Dateitypen, Cover-Größe,
    ID3-Version, Playlists.
 3. Sieh dir die Vorschau an und kopiere. Du kannst dabei weiterarbeiten oder es anhalten.
 
 Beim nächsten Mal werden nur neue und geänderte Dateien kopiert. Dafür legt groovelint die Datei
 `.groovelint-export.json` ins Ziel. Dateien, die es nicht selbst dort abgelegt hat, ersetzt oder löscht
-es nie. *Remove copies that no longer belong there* ist zunächst aus. Ist das Laufwerk nicht
+es nie. *Kopien entfernen, die nicht mehr dazugehören* ist zunächst aus. Ist das Laufwerk nicht
 eingebunden, passiert nichts.
 
 Reicht der Platz nicht, startet der Export nicht. In andere Formate umgewandelt wird nicht.
@@ -451,7 +452,7 @@ Reicht der Platz nicht, startet der Export nicht. In andere Formate umgewandelt 
 ### Ein Laufwerk für DJ-Software
 
 Traktor, rekordbox und Serato merken sich, wo eine Datei liegt, und schreiben Cue-Punkte hinein. Dafür gibt
-es *For DJ software: copies keep their place*, im Preset *DJ software* schon eingeschaltet:
+es *Für DJ-Software: Kopien behalten ihren Platz*, im Preset *DJ-Software* schon eingeschaltet:
 
 - Eine Kopie bleibt unter demselben Namen da, wo sie zuerst abgelegt wurde, auch wenn du die Sammlung
   umsortierst, Dateien umbenennst oder die Tags änderst, aus denen ihr Name entstand. Nur neue Dateien
@@ -467,7 +468,7 @@ es *For DJ software: copies keep their place*, im Preset *DJ software* schon ein
   es auf.
 
 Schließ die DJ-Software vor dem Kopieren. Bei einem Export von vor Version 0.4.8 schaltest du es unter
-*Edit* ein: Die vorhandenen Kopien behalten ihre Plätze.
+*Bearbeiten* ein: Die vorhandenen Kopien behalten ihre Plätze.
 
 ### Auf der Kommandozeile
 
@@ -497,7 +498,7 @@ Eine Aktionsgruppe ist eine Liste von Schritten mit einem Namen, z. B. *Neue Mus
 aufräumen, `ft.` durch `feat.` ersetzen, Künstler in leere Album-Künstler kopieren. Die Schritte laufen
 nacheinander, ergeben aber eine Vorschau und ein Undo.
 
-Angelegt werden sie unter *Actions*. Ausführen kannst du sie dort für einen Ordner oder die ganze
+Angelegt werden sie unter *Aktionen*. Ausführen kannst du sie dort für einen Ordner oder die ganze
 Bibliothek, oder im Dateibrowser für gewählte Dateien.
 
 ## ID3v1 und ID3v2
@@ -505,7 +506,7 @@ Bibliothek, oder im Dateibrowser für gewählte Dateien.
 MP3-Dateien können zwei Tags haben. ID3v2 am Anfang enthält alles. ID3v1 am Ende ist alt, fasst nur
 30 Zeichen pro Feld und wird von manchen Geräten noch gelesen. Widersprechen sich beide, gilt ID3v2.
 
-Unter *Settings → ID3v1 in MP3 files* legst du fest, was bei jeder Änderung passiert:
+Unter *Einstellungen → ID3v1 in MP3-Dateien* legst du fest, was bei jeder Änderung passiert:
 
 | Einstellung | Wirkung |
 |---|---|
@@ -517,7 +518,7 @@ Unter *Settings → ID3v1 in MP3 files* legst du fest, was bei jeder Änderung p
 
 Für Dateien, die du sonst nicht änderst, nimm das Werkzeug im Dateibrowser oder eine Aktionsgruppe.
 
-groovelint behält die Version von ID3v2 bei, die die Datei hat. Das Werkzeug *ID3 version* wandelt sie
+groovelint behält die Version von ID3v2 bei, die die Datei hat. Das Werkzeug *ID3-Version* wandelt sie
 um, auch in WAV-, AIFF-, AAC-, DSF- und DFF-Dateien:
 
 - **ID3v2.3** versteht jedes Programm.
@@ -540,9 +541,41 @@ APE-Tags.
 Die Vorschau zeigt für jede Datei den alten und den neuen Wert. Einzelne Dateien lassen sich auslassen.
 Vor deiner Bestätigung wird nichts geschrieben.
 
-*Changes* listet jeden Lauf mit seinen Dateien. Du kannst eine einzelne Datei oder den ganzen Lauf
+*Änderungen* listet jeden Lauf mit seinen Dateien. Du kannst eine einzelne Datei oder den ganzen Lauf
 zurücknehmen, auch nach einem Neustart oder Monate später. Hat ein anderes Programm die Datei seitdem
 geändert, lehnt groovelint ab und lässt sie in Ruhe.
+
+## Aktivität
+
+*Aktivität* zeigt, was groovelint im Hintergrund macht; im Menü steht die Zahl der Aufträge daneben.
+
+- **Läuft gerade:** Scans, Änderungen, Kopien für ein anderes Laufwerk, Backups und Suchen im Netz, mit
+  Fortschritt. Suchen und Exporte lassen sich hier stoppen.
+- **Wartet:** Scans und Änderungen laufen nacheinander. *Herausnehmen* entfernt, was noch nicht begonnen hat;
+  die Vorschau dazu bleibt.
+- **Von selbst:** der nächste Scan und das nächste Backup.
+- **Fertig seit dem Start:** die letzten 20 Aufträge mit Dauer und Problemen.
+
+Den Browser kannst du jederzeit schließen, alles läuft weiter.
+
+## Sprache und Farben
+
+Beides steht im Menü unter *Einstellungen*. Jeder Browser wählt für sich; ohne Wahl richtet sich groovelint nach
+der Sprache des Browsers und den Farben des Systems.
+
+Es gibt Deutsch und Englisch. Weitere Sprachen und andere Wörter für einzelne Texte kommen aus Dateien, die du
+neben die Konfiguration legst: Leg z. B. `config/locales/de.toml` an und starte groovelint neu.
+
+```toml
+language = "Deutsch"
+
+[texts]
+"Covers" = "Plattenhüllen"
+```
+
+Links steht der englische Text, rechts deiner. Alle Texte und wie man eine ganze Sprache beisteuert, stehen in
+[Translating](TRANSLATING.md) (englisch). Für die Texte über Künstler und Alben aus dem Netz gibt es eine eigene
+Einstellung unter *Einstellungen → Infos aus dem Internet*.
 
 ## Backup und Umzug
 
@@ -559,7 +592,7 @@ denselben Pfad hat; lass also die rechte Seite des Volumes gleich, z. B. `:/musi
 
 ## Was ins Internet geht
 
-Nichts, bis du es einschaltest. Jeder Dienst hat unter *Settings* einen eigenen Schalter. Wer gefragt wird,
+Nichts, bis du es einschaltest. Jeder Dienst hat unter *Einstellungen* einen eigenen Schalter. Wer gefragt wird,
 sieht auch deine IP-Adresse.
 
 | Dienst | Wofür | Was gesendet wird |
@@ -593,7 +626,7 @@ stattdessen seinen Namen:
 
 ## Funktionen abschalten
 
-Unter *Settings → Features* wählst du, was du brauchst. Abgeschaltetes verschwindet aus dem Menü.
+Unter *Einstellungen → Funktionen* wählst du, was du brauchst. Abgeschaltetes verschwindet aus dem Menü.
 Verloren geht nichts: Zusammengeführte Genres, Aktionsgruppen und Backup-Ziele sind wieder da, sobald
 du die Funktion einschaltest. Prüfen und Zurücknehmen gehen immer.
 
@@ -604,8 +637,7 @@ weiterhin.
 
 ## Fragen und Probleme
 
-**Die Seite sagt, dass Dateien nicht geändert werden können.** Der Ordner ist unter *Settings →
-Changing files* nicht angehakt, noch mit `:ro` eingebunden, oder der Benutzer aus
+**Die Seite sagt, dass Dateien nicht geändert werden können.** Der Ordner ist unter *Einstellungen → Dateien ändern* nicht angehakt, noch mit `:ro` eingebunden, oder der Benutzer aus
 `docker-compose.yaml` darf dort nicht schreiben.
 
 **Eine Datei wird abgelehnt.** Der Grund steht dabei. Üblich sind Hardlinks, z. B. durch einen laufenden
@@ -615,11 +647,11 @@ ist.
 **Ein Album erscheint als lose Tracks.** Die Tracks im Ordner haben kein gemeinsames Album.
 
 **Mein Kommentar ist leer, obwohl ein anderes Programm einen zeigt.** Kommentare mit einem Namen, z. B.
-`iTunNORM` von iTunes, gehören anderen Programmen und stehen unter *Other data*.
+`iTunNORM` von iTunes, gehören anderen Programmen und stehen unter *Andere Daten*.
 
-**Eine neue Datei taucht nicht auf.** Drück *Scan now*. Die automatische Überwachung ist geplant.
+**Eine neue Datei taucht nicht auf.** Drück *Jetzt scannen*. Die automatische Überwachung ist geplant.
 
-**Die Seite sagt „Set a password first“.** Du hast groovelint unter einem Namen geöffnet, den es nicht kennt,
+**Die Seite sagt „Setze zuerst ein Passwort“.** Du hast groovelint unter einem Namen geöffnet, den es nicht kennt,
 siehe [Hinter einem Reverse Proxy](#hinter-einem-reverse-proxy).
 
 **Ich habe das Passwort vergessen.** Lösch `login.json` im Ordner `config` und starte den Container neu.
@@ -628,13 +660,12 @@ siehe [Hinter einem Reverse Proxy](#hinter-einem-reverse-proxy).
 überlastet. Was schon bekannt ist, bleibt. Versuch es später noch einmal; Läufe im Hintergrund machen dort
 weiter, wo sie aufgehört haben.
 
-**Das Matching findet nichts oder das falsche Album.** Korrigier Künstler und Titel unter *Look for something
-else* oder füg die Adresse von MusicBrainz ein. *Not this album* hält ein falsches fern.
+**Das Matching findet nichts oder das falsche Album.** Korrigier Künstler und Titel unter *Etwas anderes suchen* oder füg die Adresse von MusicBrainz ein. *Nicht dieses Album* hält ein falsches fern.
 
 **AcoustID meldet „invalid API key“.** Ein Key gehört zur Anwendung, der andere dir. Sie sind leicht
 verwechselt. Siehe [Am Klang erkennen](#am-klang-erkennen).
 
-**Die Datenbank ist groß.** Alte Cover bleiben fürs Undo erhalten. Verwirf mit *Discard* Vorschauen, die du
+**Die Datenbank ist groß.** Alte Cover bleiben fürs Undo erhalten. Verwirf mit *Verwerfen* Vorschauen, die du
 nicht brauchst.
 
 **Etwas stimmt nicht.** Eröffne bitte ein [Issue](https://github.com/gbomacfly/groovelint/issues) mit der

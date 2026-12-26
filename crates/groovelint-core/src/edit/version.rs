@@ -2,6 +2,7 @@
 //! new version allows it; what cannot be carried over for sure refuses the file.
 
 use super::id3v2::{self, Frame, Id3v2, DATES};
+use crate::t;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -121,7 +122,7 @@ fn layout(id: [u8; 4]) -> Option<&'static [Part]> {
 fn older_encoding(id: [u8; 4], data: &[u8]) -> Result<Vec<u8>> {
     let refuse = || {
         let id = String::from_utf8_lossy(&id).into_owned();
-        format!("the entry {id} cannot be converted to ID3v2.3")
+        t!("the entry {} cannot be converted to ID3v2.3", id)
     };
     let (Some(encoding), rest) = (data.first(), data.get(1..).unwrap_or_default()) else {
         return Ok(Vec::new());
@@ -219,7 +220,7 @@ fn older_encoding(id: [u8; 4], data: &[u8]) -> Result<Vec<u8>> {
 /// Flags of v2.3 in v2.4 and back. Compressed and encrypted frames are not touched.
 fn plain_frame(frame: &Frame, from: u8) -> Result<Frame> {
     let id = String::from_utf8_lossy(&frame.id).into_owned();
-    let refuse = || format!("the entry {id} is compressed or encrypted");
+    let refuse = || t!("the entry {} is compressed or encrypted", id);
     let [status, format] = frame.flags;
     let mut data = frame.data.clone();
     let status = match from {
@@ -272,7 +273,7 @@ fn without_end(f: &mut Frame) {
 fn picture(data: &[u8]) -> Result<Vec<u8>> {
     let (encoding, kind) = (data.first(), data.get(1..4));
     let (Some(encoding), Some(kind)) = (encoding, kind) else {
-        return Err("a damaged picture".to_owned());
+        return Err(t!("a damaged picture").to_owned());
     };
     let mime = match kind.to_ascii_uppercase().as_slice() {
         b"JPG" => &b"image/jpeg"[..],
@@ -280,14 +281,14 @@ fn picture(data: &[u8]) -> Result<Vec<u8>> {
         b"-->" => b"-->",
         b"GIF" => b"image/gif",
         b"BMP" => b"image/bmp",
-        _ => return Err("a picture of an unknown kind".to_owned()),
+        _ => return Err(t!("a picture of an unknown kind").to_owned()),
     };
     Ok([&[*encoding], mime, &[0], &data[4..]].concat())
 }
 
 /// Chapters contain frames of their own.
 fn chapter(id: [u8; 4], data: &[u8], from: &Id3v2, to: u8) -> Result<Vec<u8>> {
-    let damaged = || "damaged chapters".to_owned();
+    let damaged = || t!("damaged chapters").to_owned();
     let mut at = data.iter().position(|b| *b == 0).ok_or_else(damaged)? + 1;
     if id == *b"CHAP" {
         at += 16;
@@ -364,7 +365,7 @@ fn date(tag: &Id3v2) -> Option<String> {
 pub fn convert(old: &Id3v2, to: u8, genres: &[String]) -> Result<Id3v2> {
     let from = old.version();
     if from == to || !matches!(to, 3 | 4) {
-        return Err("nothing to convert".to_owned());
+        return Err(t!("nothing to convert").to_owned());
     }
     let mut frames = Vec::with_capacity(old.frames.len());
     for f in &old.frames {
@@ -378,7 +379,7 @@ pub fn convert(old: &Id3v2, to: u8, genres: &[String]) -> Result<Id3v2> {
                 let new = OLD_NAMES.iter().find(|(o, _)| **o == name);
                 let (_, new) = new.ok_or_else(|| {
                     let name = String::from_utf8_lossy(&name).into_owned();
-                    format!("the entry {name} is unknown")
+                    t!("the entry {} is unknown", name)
                 })?;
                 f.id = **new;
             }
@@ -408,7 +409,7 @@ pub fn convert(old: &Id3v2, to: u8, genres: &[String]) -> Result<Id3v2> {
             let found: Vec<String> = parts.iter().filter_map(|i| text(&new, *i)).collect();
             if !found.is_empty() {
                 let found = found.join(", ");
-                return Err(format!("the date cannot be converted: {found:?}"));
+                return Err(t!("the date cannot be converted: {}", format!("{found:?}")));
             }
             // empty ones say nothing
             new.frames.retain(|f| !parts.contains(&f.id));
@@ -438,7 +439,7 @@ pub fn convert(old: &Id3v2, to: u8, genres: &[String]) -> Result<Id3v2> {
                 date == d || (d.len() == 16 && date.len() == 19 && date.starts_with(&d))
             });
             if !kept {
-                return Err(format!("the date {date} cannot be converted"));
+                return Err(t!("the date {} cannot be converted", date));
             }
             let place = place.min(new.frames.len());
             new.frames.splice(place..place, dates.frames);

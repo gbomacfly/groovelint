@@ -5,6 +5,7 @@
 //! (`PRIV` TRAKTOR4, `GEOB` Serato), so nothing but the wanted frame may change.
 //! Whatever this parser does not fully understand is refused, never guessed.
 
+use crate::t;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
     pub id: [u8; 4],
@@ -44,7 +45,7 @@ pub fn area(start: &[u8]) -> Result<Option<usize>, String> {
     if start.len() < HEADER || !start.starts_with(b"ID3") {
         return Ok(None);
     }
-    let size = from_syncsafe(&start[6..10]).ok_or("damaged ID3v2 header")?;
+    let size = from_syncsafe(&start[6..10]).ok_or(t!("damaged ID3v2 header"))?;
     Ok(Some(HEADER + size))
 }
 
@@ -275,12 +276,13 @@ impl Id3v2 {
             2 => flags & 0x40,
             3 => flags & 0x40,
             4 => flags & 0x50,
-            v => return Err(format!("ID3v2.{v} tags cannot be changed yet")),
+            v => return Err(t!("ID3v2.{} tags cannot be changed yet", v)),
         };
         if refused != 0 {
-            return Err(
-                "this kind of ID3v2 tag (extended or compressed) cannot be changed yet".to_owned(),
-            );
+            return Err(t!(
+                "this kind of ID3v2 tag (extended or compressed) cannot be changed yet"
+            )
+            .to_owned());
         }
         let plain = version == 4 || flags & 0x80 == 0;
         let body = match plain {
@@ -309,7 +311,7 @@ impl Id3v2 {
                 return Ok(new);
             }
         }
-        Err("damaged ID3v2 tag".to_owned())
+        Err(t!("damaged ID3v2 tag").to_owned())
     }
 
     /// Replaces all frames `id` with one, at the place of the first. No values
@@ -357,7 +359,7 @@ impl Id3v2 {
         if self.frames.is_empty() {
             return Ok(Vec::new());
         }
-        let too_large = || "the ID3v2 tag would become too large".to_owned();
+        let too_large = || t!("the ID3v2 tag would become too large").to_owned();
         let mut body = Vec::with_capacity(self.area);
         for f in &self.frames {
             write_frame(&mut body, f, self.version(), self.syncsafe)?;
@@ -389,7 +391,7 @@ impl Id3v2 {
                 b"GEOB" => parts.nth(3)?,
                 _ => return None,
             };
-            Some((text(name), format!("{} bytes", f.data.len())))
+            Some((text(name), t!("{} bytes", f.data.len())))
         });
         named.collect()
     }
@@ -427,7 +429,7 @@ pub(super) fn write_frame(
     version: u8,
     syncsafe: bool,
 ) -> Result<(), String> {
-    let too_large = || "the ID3v2 tag would become too large".to_owned();
+    let too_large = || t!("the ID3v2 tag would become too large").to_owned();
     let size = f.data.len();
     let plain = u32::try_from(size).map_err(|_| too_large())?.to_be_bytes();
     if version == 2 {

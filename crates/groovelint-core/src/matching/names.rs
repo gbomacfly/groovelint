@@ -1,6 +1,7 @@
 //! Names in the script and language of the user: "Kino" instead of "Кино".
 
 use super::{Release, Song};
+use crate::t;
 use serde::{Deserialize, Serialize};
 
 /// Which names are written.
@@ -28,9 +29,9 @@ impl Names {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::AsReleased => "as on the release",
-            Self::MyScript => "in my script, if they are in another one",
-            Self::MyLanguage => "in my language, if there is such a name",
+            Self::AsReleased => t!("as on the release"),
+            Self::MyScript => t!("in my script, if they are in another one"),
+            Self::MyLanguage => t!("in my language, if there is such a name"),
         }
     }
 }

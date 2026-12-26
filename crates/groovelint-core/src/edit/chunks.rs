@@ -2,6 +2,7 @@
 //! programs only read their own few texts, so these follow where they say the same.
 
 use super::{context, io, read_at, Field, Fields, Format, Result};
+use crate::t;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 
@@ -50,7 +51,7 @@ fn width(format: Format) -> usize {
 }
 
 fn to_number(format: Format, n: u64) -> Result<Vec<u8>> {
-    let small = || u32::try_from(n).map_err(|_| "the file would become too large".to_owned());
+    let small = || u32::try_from(n).map_err(|_| t!("the file would become too large").to_owned());
     Ok(match format {
         Format::Dff => n.to_be_bytes().to_vec(),
         Format::Wav => small()?.to_le_bytes().to_vec(),
@@ -60,8 +61,8 @@ fn to_number(format: Format, n: u64) -> Result<Vec<u8>> {
 
 impl Chunks {
     pub fn read(file: &mut File, format: Format) -> Result<Self> {
-        let damaged = || "the parts of the file do not fit together".to_owned();
-        let size = context("reading the file", file.metadata())?.len();
+        let damaged = || t!("the parts of the file do not fit together").to_owned();
+        let size = context(t!("reading the file"), file.metadata())?.len();
         let (wide, head) = (width(format), 4 + width(format));
         let start = read_at(file, 0, head + 4).map_err(|_| damaged())?;
         let (outer, rest) = start.split_first_chunk::<4>().ok_or_else(damaged)?;
@@ -72,7 +73,7 @@ impl Chunks {
             _ => outer == b"FORM" && matches!(kind, b"AIFF" | b"AIFC"),
         };
         if !good {
-            return Err("an unusual kind of file, which cannot be changed yet".to_owned());
+            return Err(t!("an unusual kind of file, which cannot be changed yet").to_owned());
         }
         let end = number(format, length).checked_add(head as u64);
         let end = end.filter(|e| *e <= size).ok_or_else(damaged)?;
@@ -116,7 +117,7 @@ impl Chunks {
         let mut all = self.list.iter().enumerate().filter(|(_, c)| is_id3(c.id));
         let first = all.next().map(|(i, _)| i);
         match all.next() {
-            Some(_) => Err("the file has several ID3v2 tags".to_owned()),
+            Some(_) => Err(t!("the file has several ID3v2 tags").to_owned()),
             None => Ok(first),
         }
     }
@@ -192,14 +193,14 @@ impl Chunks {
 }
 
 pub fn copy(old: &mut File, new: &mut File, at: u64, size: u64) -> Result<()> {
-    context("reading the file", old.seek(SeekFrom::Start(at)))?;
+    context(t!("reading the file"), old.seek(SeekFrom::Start(at)))?;
     let copied = context(
-        "copying the audio data",
+        t!("copying the audio data"),
         io::copy(&mut Read::by_ref(old).take(size), new),
     )?;
     match copied == size {
         true => Ok(()),
-        false => Err("the file ends too early".to_owned()),
+        false => Err(t!("the file ends too early").to_owned()),
     }
 }
 

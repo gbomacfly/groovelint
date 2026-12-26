@@ -47,10 +47,10 @@ function toast(text, buttons = [], stay = false) {
 // typed text is never thrown away silently
 function guarded(action) {
   if (!dirty) return action();
-  toast("There are unsaved changes.", [
-    ["Save", () => save(action)],
-    ["Discard", () => { dirty = false; action(); }],
-    ["Keep editing", () => $("#tags input[type=text]")?.focus()],
+  toast(_("There are unsaved changes."), [
+    [_("Save"), () => save(action)],
+    [_("Discard"), () => { dirty = false; action(); }],
+    [_("Keep editing"), () => $("#tags input[type=text]")?.focus()],
   ], true);
 }
 
@@ -63,7 +63,7 @@ async function go(url, push = true, focus = "") {
     const r = await fetch(url);
     page = new DOMParser().parseFromString(await r.text(), "text/html");
   } catch {
-    return toast("The server is not reachable.");
+    return toast(_("The server is not reachable."));
   }
   // a slow answer must not replace a newer one
   if (mine !== visit) return;
@@ -164,7 +164,7 @@ let asked = 0;
 let wait;
 function show() {
   const files = ids();
-  $("#count").textContent = files.length > 1 ? `${files.length} selected` : $("#count").dataset.all;
+  $("#count").textContent = files.length > 1 ? _("{} selected", files.length) : $("#count").dataset.all;
   if (files.join("\n") === shown) return;
   clearTimeout(wait);
   // holding an arrow key must not ask for every file on the way
@@ -183,7 +183,7 @@ async function load(files) {
     shown = files.join("\n");
     dirty = false;
   } catch {
-    toast("The server is not reachable.");
+    toast(_("The server is not reachable."));
   }
 }
 
@@ -382,7 +382,7 @@ async function finished(run) {
   for (let i = 0; ; i++) {
     const o = await (await fetch("/files/outcome?run=" + run)).json();
     if (!o.busy) return o;
-    if (i === 8) toast("Saving. This can take a moment for large files or during a scan.", [], true);
+    if (i === 8) toast(_("Saving. This can take a moment for large files or during a scan."), [], true);
     await new Promise((r) => setTimeout(r, i < 10 ? 60 : 400));
   }
 }
@@ -415,17 +415,17 @@ async function save(then) {
     dirty = false;
     const o = await finished(answer.run);
     await refresh();
-    const undo = ["Undo", async () => {
+    const undo = [_("Undo"), async () => {
       await post("/changes/" + answer.run, { action: "undo" }).catch(() => {});
       const back = await finished(answer.run);
       await refresh();
-      toast(back.done ? "Not everything could be restored: " + back.messages.join(" ") : "Restored.");
+      toast(back.done ? _("Not everything could be restored: {}", back.messages.join(" ")) : _("Restored."));
     }];
-    if (o.failed) toast(`${o.failed} not changed. ${o.messages.join(" ")}`, o.done ? [undo] : [], true);
-    else toast(o.done === 1 ? "Saved." : `${o.done} files saved.`, [undo]);
+    if (o.failed) toast(_("{} not changed. {}", o.failed, o.messages.join(" ")), o.done ? [undo] : [], true);
+    else toast(_("Saved.|{} files saved.", o.done), [undo]);
     await then?.();
   } catch {
-    toast("The server is not reachable.");
+    toast(_("The server is not reachable."));
   } finally {
     saving = false;
   }
@@ -450,7 +450,7 @@ browser.addEventListener("submit", async (e) => {
       input.value = values.join("; ");
       changed(input);
     }
-    return toast("Filled in, not saved yet.");
+    return toast(_("Filled in, not saved yet."));
   }
   data.set("action", action);
   const answer = await post("/files/change", data);
@@ -463,9 +463,9 @@ browser.addEventListener("submit", async (e) => {
     const undo = async () => {
       await post("/changes/" + answer.run, { action: "undo" }).catch(() => {});
       await finished(answer.run);
-      toast("Undone.");
+      toast(_("Undone."));
     };
-    return toast("Added to the playlist.", [["Undo", undo], ["Show playlists", () => (location.href = "/playlists")]]);
+    return toast(_("Added to the playlist."), [[_("Undo"), undo], [_("Show playlists"), () => (location.href = "/playlists")]]);
   }
   dirty = false;
   location.href = "/changes/" + answer.run;

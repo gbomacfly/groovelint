@@ -2,8 +2,8 @@
 
 **English** · [Deutsch](GUIDE.de.md) · [Back to the README](../README.md)
 
-This guide belongs to the version it is stored with. For another version, choose its tag on
-GitHub.
+Easier to read and with a search: [gbomacfly.github.io/groovelint](https://gbomacfly.github.io/groovelint/), always
+for the latest version. For another version, choose its tag on GitHub.
 
 - [First steps](#first-steps)
 - [Finding and fixing problems](#finding-and-fixing-problems)
@@ -20,6 +20,8 @@ GitHub.
 - [Action groups](#action-groups)
 - [ID3v1 and ID3v2](#id3v1-and-id3v2)
 - [Preview and undo](#preview-and-undo)
+- [Activity](#activity)
+- [Language and colours](#language-and-colours)
 - [Backup and moving to another server](#backup-and-moving-to-another-server)
 - [What goes to the internet](#what-goes-to-the-internet)
 - [Behind a reverse proxy](#behind-a-reverse-proxy)
@@ -526,6 +528,28 @@ written before you confirm.
 *Changes* lists every run with its files. You can undo a single file or the whole run, even after a
 restart or months later. If another program has changed the file since, groovelint refuses and leaves
 it alone.
+
+## Activity
+
+*Activity* shows what groovelint is doing in the background; the menu has the number of jobs beside it.
+
+- **Running:** scans, changes, copies for another drive, backups and searches on the internet, with their
+  progress. Searches and exports can be stopped here.
+- **Waiting:** scans and changes run one after the other. *Take out* removes one that has not begun; its preview
+  stays.
+- **By itself:** the next scan and the next backup.
+- **Finished since the start:** the last 20 jobs with how long they took and what went wrong.
+
+You can close the browser at any time, everything goes on.
+
+## Language and colours
+
+The menu under *Settings* has both. Every browser chooses for itself; without a choice, groovelint goes by the
+language of the browser and the colours of the system.
+
+There are English and German. Other languages and other words for single texts come from files that you put next
+to the configuration, see [Translating](TRANSLATING.md). The language of the texts about artists and
+albums from the internet is a setting of its own, under *Settings → Information from the internet*.
 
 ## Backup and moving to another server
 

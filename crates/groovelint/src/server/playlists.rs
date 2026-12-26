@@ -4,6 +4,7 @@ use super::*;
 use groovelint_core::db::File;
 use groovelint_core::journal::{hash, Status, Values};
 use groovelint_core::playlist::{self, Entry, Format, Index, Place, Playlist};
+use groovelint_core::t;
 
 /// Library and path of a playlist.
 pub type Name = (i64, PathBuf);
@@ -134,11 +135,11 @@ pub(super) async fn show(State(app): State<Arc<App>>, Query(q): Query<ListQuery>
     blocking(move || {
         let view = app.fresh_view()?;
         let Some((library, path)) = named(&app, q.lib, &q.path) else {
-            return Ok(not_found("There is no such playlist."));
+            return Ok(not_found(t!("There is no such playlist.")));
         };
         let data = match edit::read_file(&library.path.join(&path)) {
             Ok(Some(d)) => d,
-            _ => return Ok(not_found("There is no such playlist (any more).")),
+            _ => return Ok(not_found(t!("There is no such playlist (any more)."))),
         };
         let list = Playlist::parse(&data, Format::of(&path).unwrap_or(Format::M3u8));
         let folder = folder_of(&path);
@@ -189,7 +190,7 @@ pub(super) async fn download(State(app): State<Arc<App>>, Query(q): Query<ListQu
         Ok(list.ok().map(|l| (short(&path), format, l.build(format))))
     });
     let Some((name, format, data)) = found.await? else {
-        return Ok(not_found("There is no such playlist."));
+        return Ok(not_found(t!("There is no such playlist.")));
     };
     Ok(attachment(
         &format!("{name}.{}", format.ending()),
@@ -250,7 +251,7 @@ impl Changes {
 }
 
 fn locked(library: &Library) -> String {
-    format!(
+    t!(
         "groovelint may not change files in {} yet. Allow it in the settings.",
         library.path.display()
     )
@@ -264,13 +265,13 @@ pub(super) fn add(
 ) -> Result<std::result::Result<i64, String>> {
     let config = &app.fresh_view()?.config;
     if !config.has(Feature::Playlists) {
-        return Ok(Err("Playlists are switched off.".to_owned()));
+        return Ok(Err(t!("Playlists are switched off.").to_owned()));
     }
     let Some((library, _)) = files.first() else {
-        return Ok(Err("Choose files first.".to_owned()));
+        return Ok(Err(t!("Choose files first.").to_owned()));
     };
     if files.iter().any(|(l, _)| l.id != library.id) {
-        let text = "A playlist can only have files of one music folder.";
+        let text = t!("A playlist can only have files of one music folder.");
         return Ok(Err(text.to_owned()));
     }
     if !config.may_write(&library.path) {
@@ -282,18 +283,18 @@ pub(super) fn add(
     let path = match new {
         Some(name) => match config.playlists.place(name) {
             Some(p) => p,
-            None => return Ok(Err("The playlist needs another name.".to_owned())),
+            None => return Ok(Err(t!("The playlist needs another name.").to_owned())),
         },
         None => {
             let name = field(form, "pl.list").unwrap_or_default();
             match groovelint_core::export::named_list(name, &app.libraries) {
                 Ok((l, p)) if l.id == library.id => p.to_path_buf(),
                 Ok(_) => {
-                    let text = "This playlist belongs to another music folder.";
+                    let text = t!("This playlist belongs to another music folder.");
                     return Ok(Err(text.to_owned()));
                 }
                 Err(_) => {
-                    let text = "Choose a playlist or enter a name for a new one.";
+                    let text = t!("Choose a playlist or enter a name for a new one.");
                     return Ok(Err(text.to_owned()));
                 }
             }
@@ -304,14 +305,14 @@ pub(super) fn add(
         Err(e) => return Ok(Err(e)),
     };
     if new.is_some() && old.is_some() {
-        return Ok(Err(format!("{} already exists.", path.display())));
+        return Ok(Err(t!("{} already exists.", path.display())));
     }
     let format = Format::of(&path).unwrap_or(Format::M3u8);
     let mut list = old
         .as_deref()
         .map_or_else(Playlist::default, |d| Playlist::parse(d, format));
     if list.automatic.is_some() {
-        return Ok(Err("This playlist fills itself by rules.".to_owned()));
+        return Ok(Err(t!("This playlist fills itself by rules.").to_owned()));
     }
     let folder = folder_of(&path);
     let there: BTreeSet<PathBuf> = list
@@ -329,17 +330,17 @@ pub(super) fn add(
     let n = list.entries.len() - before;
     if n == 0 {
         return Ok(Err(
-            "All of these files are in the playlist already.".to_owned()
+            t!("All of these files are in the playlist already.").to_owned()
         ));
     }
     let mut changes = Changes::new();
     changes.add(library, &path, old.as_deref(), Some(list.build(format)));
     let title = match new {
-        Some(_) => format!("New playlist {}", short(&path)),
-        None => format!("Playlist {}: {n} files added", short(&path)),
+        Some(_) => t!("New playlist {}", short(&path)),
+        None => t!("Playlist {}: {} files added", short(&path), n),
     };
     let run = changes.store(app, &title, true)?;
-    Ok(run.ok_or_else(|| "Nothing has to be changed.".to_owned()))
+    Ok(run.ok_or_else(|| t!("Nothing has to be changed.").to_owned()))
 }
 
 /// Replaces entries that lead nowhere if it is certain what they mean.
@@ -397,16 +398,15 @@ pub(super) async fn repair_all(State(app): State<Arc<App>>) -> Reply {
         }
         changes.store(
             &app,
-            &format!("Repair playlists: {repaired} files found again"),
+            &t!("Repair playlists: {} files found again", repaired),
             false,
         )
     });
     match run.await? {
         Some(run) => Ok(to_run(Some(run))),
         None => Ok(html(ui::message(
-            "Nothing to repair",
-            "No playlist has missing files for which groovelint is sure what they are. \
-             Open a playlist to choose by hand.",
+            t!("Nothing to repair"),
+            t!("No playlist has missing files for which groovelint is sure what they are. Open a playlist to choose by hand."),
         ))),
     }
 }
@@ -442,7 +442,7 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let (run, to) = match done {
         Ok(done) => done,
         Err(e) => {
-            let page = html(ui::message("This does not work", &e));
+            let page = html(ui::message(t!("This does not work"), &e));
             return Ok((StatusCode::BAD_REQUEST, page).into_response());
         }
     };
@@ -464,7 +464,7 @@ fn store(app: &App, form: &[(String, String)]) -> Result<Stored> {
     let lib = field(form, "lib").and_then(|l| l.parse().ok());
     let path = field(form, "path").unwrap_or_default();
     let Some((library, path)) = lib.and_then(|l| named(app, l, path)) else {
-        return Ok(Err("There is no such playlist.".to_owned()));
+        return Ok(Err(t!("There is no such playlist.").to_owned()));
     };
     if !app.fresh_view()?.config.may_write(&library.path) {
         return Ok(Err(locked(library)));
@@ -472,7 +472,7 @@ fn store(app: &App, form: &[(String, String)]) -> Result<Stored> {
     let old = match edit::read_file(&library.path.join(&path)) {
         Ok(Some(o)) if Some(hash(&o).as_str()) == field(form, "hash") => o,
         Ok(_) => {
-            let text = "The playlist has been changed in the meantime. Open it again.";
+            let text = t!("The playlist has been changed in the meantime. Open it again.");
             return Ok(Err(text.to_owned()));
         }
         Err(e) => return Ok(Err(e)),
@@ -483,7 +483,7 @@ fn store(app: &App, form: &[(String, String)]) -> Result<Stored> {
     let name = short(&path);
     let action = field(form, "action").unwrap_or_default();
     if list.automatic.is_some() && matches!(action, "save" | "repair" | "delete") {
-        return Ok(Err("This playlist fills itself by rules.".to_owned()));
+        return Ok(Err(t!("This playlist fills itself by rules.").to_owned()));
     }
     let mut changes = Changes::new();
     let mut to = path.clone();
@@ -491,33 +491,33 @@ fn store(app: &App, form: &[(String, String)]) -> Result<Stored> {
         "save" => {
             rearranged(&mut list, form, &library.path, folder);
             changes.add(library, &path, Some(&old), Some(list.build(format)));
-            format!("Playlist {name}")
+            t!("Playlist {}", name)
         }
         "repair" => {
             let files = lock(&app.db).files(library.id)?;
             let n = repair(app, library, folder, &Index::new(&files), &mut list);
             changes.add(library, &path, Some(&old), Some(list.build(format)));
-            format!("Playlist {name}: {n} files found again")
+            t!("Playlist {}: {} files found again", name, n)
         }
         "delete" => {
             changes.add(library, &path, Some(&old), None);
-            format!("Delete playlist {name}")
+            t!("Delete playlist {}", name)
         }
         "copy" => {
             let format = field(form, "format");
             let format = format.and_then(|f| Format::ALL.into_iter().find(|g| g.ending() == f));
             let Some(format) = format else {
-                return Ok(Err("Choose a format.".to_owned()));
+                return Ok(Err(t!("Choose a format.").to_owned()));
             };
             to = path.with_extension(format.ending());
             if library.path.join(&to).exists() {
-                return Ok(Err(format!("{} already exists.", to.display())));
+                return Ok(Err(t!("{} already exists.", to.display())));
             }
             list.automatic = None;
             changes.add(library, &to, None, Some(list.build(format)));
-            format!("Playlist {name} as {}", format.ending().to_uppercase())
+            t!("Playlist {} as {}", name, format.ending().to_uppercase())
         }
-        _ => return Ok(Err("Choose what to do.".to_owned())),
+        _ => return Ok(Err(t!("Choose what to do.").to_owned())),
     };
     let run = changes.store(app, &title, true)?;
     let to = match (action, run) {
@@ -549,7 +549,7 @@ pub(super) fn saved(answer: Result<String, AppError>) -> Reply {
     match answer {
         Ok(to) => Ok(Redirect::to(&to).into_response()),
         Err(e) => {
-            let page = html(ui::message("Not saved", &format!("{:#}", e.0)));
+            let page = html(ui::message(t!("Not saved"), &format!("{:#}", e.0)));
             Ok((StatusCode::BAD_REQUEST, page).into_response())
         }
     }

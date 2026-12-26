@@ -3,6 +3,25 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.6] - 2026-12-26
+
+### Added
+- The web UI speaks German. It goes by the language of the browser; the menu under *Settings* switches. Other
+  languages and your own words come from files next to the configuration, without a build, see
+  [Translating](docs/TRANSLATING.md). (#60)
+- Light and dark can be chosen, not only follow the system. (#61)
+- *Activity* shows what runs in the background, what waits, what comes next and what has ended, with buttons to
+  stop jobs or take them out of the queue. The menu shows how many there are. (#63)
+- The documentation has a website with a search, in English and German:
+  [gbomacfly.github.io/groovelint](https://gbomacfly.github.io/groovelint/). *Help* leads there. (#62)
+
+### Changed
+- The menu has groups: *Collection*, *Tidy up* and *Settings*. (#59)
+- rclone 1.76.1 in the larger image, and newer versions of sha2, base64 and mimalloc. (#46)
+
+### Fixed
+- On a phone, the buttons beside a problem could make the page wider than the screen. (#46)
+
 ## [0.5.5] - 2026-12-26
 
 After a review of the whole program: safety, bugs, speed and documentation.

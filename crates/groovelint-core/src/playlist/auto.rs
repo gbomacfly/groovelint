@@ -3,6 +3,7 @@
 use super::{Entry, Format, Playlist};
 use crate::db::{Column, File};
 use crate::Track;
+use crate::{n, t};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -77,16 +78,16 @@ pub enum What {
 
 impl What {
     pub const ALL: [(Self, &'static str); 10] = [
-        (Self::Genre, "Genre"),
-        (Self::Artist, "Artist"),
-        (Self::AlbumArtist, "Album artist"),
-        (Self::Album, "Album"),
-        (Self::Title, "Title"),
-        (Self::Year, "Year"),
-        (Self::Minutes, "Length in minutes"),
-        (Self::Folder, "Folder"),
-        (Self::FileType, "File type"),
-        (Self::Added, "Days in the library"),
+        (Self::Genre, n!("Genre")),
+        (Self::Artist, n!("Artist")),
+        (Self::AlbumArtist, n!("Album artist")),
+        (Self::Album, n!("Album")),
+        (Self::Title, n!("Title")),
+        (Self::Year, n!("Year")),
+        (Self::Minutes, n!("Length in minutes")),
+        (Self::Folder, n!("Folder")),
+        (Self::FileType, n!("File type")),
+        (Self::Added, n!("Days in the library")),
     ];
 }
 
@@ -104,13 +105,13 @@ pub enum How {
 
 impl How {
     pub const ALL: [(Self, &'static str); 7] = [
-        (Self::Equal, "is"),
-        (Self::NotEqual, "is not"),
-        (Self::Contains, "contains"),
-        (Self::ContainsNot, "does not contain"),
-        (Self::AtLeast, "is at least"),
-        (Self::AtMost, "is at most"),
-        (Self::Missing, "is missing"),
+        (Self::Equal, n!("is")),
+        (Self::NotEqual, n!("is not")),
+        (Self::Contains, n!("contains")),
+        (Self::ContainsNot, n!("does not contain")),
+        (Self::AtLeast, n!("is at least")),
+        (Self::AtMost, n!("is at most")),
+        (Self::Missing, n!("is missing")),
     ];
 }
 
@@ -136,15 +137,16 @@ impl Rule {
         let range = matches!(self.is, How::AtLeast | How::AtMost);
         match self.is {
             How::Missing => Ok(()),
-            _ if parts(&self.value).next().is_none() => Err("a rule needs a value".to_owned()),
-            _ if range && !numbers => {
-                Err("“at least” and “at most” are for the year, the length and the days".to_owned())
-            }
+            _ if parts(&self.value).next().is_none() => Err(t!("a rule needs a value").to_owned()),
+            _ if range && !numbers => Err(t!(
+                "“at least” and “at most” are for the year, the length and the days"
+            )
+            .to_owned()),
             _ if range && parts(&self.value).count() > 1 => {
-                Err("“at least” and “at most” need a single value".to_owned())
+                Err(t!("“at least” and “at most” need a single value").to_owned())
             }
             _ if numbers && parts(&self.value).any(|v| number(v).is_none()) => {
-                Err(format!("{:?} is no number", self.value))
+                Err(t!("{} is no number", format!("{:?}", self.value)))
             }
             _ => Ok(()),
         }
@@ -221,15 +223,15 @@ impl Rule {
 impl Automatic {
     pub fn check(&self) -> Result<(), String> {
         let name = super::file_name(&self.name);
-        name.ok_or("a smart playlist needs a name")?;
+        name.ok_or(t!("a smart playlist needs a name"))?;
         self.check_rules()
-            .map_err(|e| format!("playlist {:?}: {e}", self.name))
+            .map_err(|e| t!("playlist {}: {}", format!("{:?}", self.name), e))
     }
 
     /// Without the name.
     pub fn check_rules(&self) -> Result<(), String> {
         if self.rules.is_empty() {
-            return Err("a smart playlist needs a rule".to_owned());
+            return Err(t!("a smart playlist needs a rule").to_owned());
         }
         self.rules.iter().try_for_each(Rule::check)
     }

@@ -3341,8 +3341,8 @@ fn recognized_by_sound() {
     // title and artist of single tracks
     let before = tags(&s.music());
     let mut form = format!("{here}&action=plan&mode=fill");
-    for part in found.split("<select name=\"").skip(1) {
-        let name = part.split('"').next().unwrap();
+    for part in found.split("<select name=\"r").skip(1) {
+        let name = format!("r{}", part.split('"').next().unwrap());
         let chosen = part.split("</select>").next().unwrap();
         let chosen = chosen
             .split("<option")
@@ -4165,4 +4165,116 @@ fn exports() {
     let left = fs::read_dir(s.dir.path()).unwrap().flatten();
     let left = left.filter(|e| e.file_name().to_string_lossy().starts_with("export-"));
     assert_eq!(left.count(), 0);
+}
+
+#[test]
+fn languages_and_colours() {
+    let dir = tempfile::tempdir().unwrap();
+    generate(
+        &dir.path().join("music"),
+        &Options {
+            tracks: 200,
+            seed: 5,
+            defect_percent: 60,
+        },
+    )
+    .unwrap();
+    // own files: another word, another language, and a broken one
+    let own = dir.path().join("locales");
+    fs::create_dir(&own).unwrap();
+    fs::write(
+        own.join("de.toml"),
+        "language = \"Deutsch\"\n[texts]\n\"Covers\" = \"Plattenhüllen\"\n",
+    )
+    .unwrap();
+    fs::write(
+        own.join("fr.toml"),
+        "language = \"Français\"\n[texts]\n\"Settings\" = \"Réglages <b>\"\n",
+    )
+    .unwrap();
+    fs::write(own.join("xx.toml"), "language = 5").unwrap();
+    let s = Server::start_in(dir);
+    assert!(s.log.contains("language file"), "{}", s.log);
+
+    let get = |url: &str, headers: &str| s.request("GET", url, headers, "").body;
+    let english = get("/?q=", "");
+    assert!(english.contains("<html lang=\"en\">"), "{english}");
+    assert!(english.contains("albums need attention"));
+    let german = get("/?q=", "Accept-Language: de-AT,de;q=0.9,en;q=0.5\r\n");
+    assert!(german.contains("<html lang=\"de\">"));
+    assert!(german.contains("Alben brauchen Aufmerksamkeit"));
+    assert!(german.contains("fehlt bei") || german.contains("kein Cover"));
+    assert!(german.contains("Plattenhüllen") && german.contains("Einstellungen"));
+    let french = get("/?q=", "Accept-Language: fr\r\n");
+    assert!(french.contains("Réglages &lt;b&gt;") && french.contains("Problems"));
+    // pages that could not be made, too
+    let gone = get("/folder?lib=9&folder=x", "Accept-Language: de\r\n");
+    assert!(gone.contains("Dieser Musikordner ist unbekannt."), "{gone}");
+    // what programs read is the same for everybody
+    let of = |headers| get("/api/report", headers);
+    assert_eq!(of(""), of("Accept-Language: de\r\n"));
+    let script = get("/static/texts.js", "Accept-Language: de\r\n");
+    assert!(script.contains("\"Undo\":\"Rückgängig\""), "{script}");
+
+    // chosen by hand
+    let a = s.post("/look", "theme=dark&language=en&back=%2Fsettings");
+    assert_eq!(a.status, 303);
+    assert!(a.head.contains("location: /settings"), "{}", a.head);
+    assert!(a.head.contains("groovelint_theme=dark; path=/"));
+    assert!(a.head.contains("groovelint_language=en; path=/"));
+    let page = get(
+        "/?q=",
+        "Accept-Language: de\r\nCookie: groovelint_theme=dark; groovelint_language=en\r\n",
+    );
+    assert!(page.contains("<html lang=\"en\" data-theme=\"dark\">"));
+    let page = get(
+        "/?q=",
+        "Cookie: groovelint_theme=\"><x; groovelint_language=zz\r\n",
+    );
+    assert!(page.contains("<html lang=\"en\">"));
+    let a = s.post(
+        "/look",
+        "theme=x&language=%0D%0Ay&back=https%3A%2F%2Fexample.org",
+    );
+    assert!(!a.head.contains("example.org"), "{}", a.head);
+
+    // a change keeps the language of the one who made it
+    s.allow_changes();
+    let german = "Accept-Language: de\r\n";
+    let a = s.request("POST", "/fix", german, "rule=whitespace");
+    assert_eq!(a.status, 303, "{}", a.body);
+    assert!(s
+        .get("/changes")
+        .body
+        .contains("Leerzeichen und HTML-Codes"));
+}
+
+#[test]
+fn activity() {
+    let s = Server::start(300);
+    let page = s.get("/activity").body;
+    assert!(page.contains("Nothing is running."), "{page}");
+    assert!(page.contains("Finished since the start") && page.contains("Scan"));
+    let part = s.get("/activity?part=1").body;
+    assert!(!part.contains("<html") && part.contains("Nothing is running."));
+
+    s.allow_changes();
+    let a = s.post("/fix", "rule=whitespace");
+    let run = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+    let run = run.unwrap().to_owned();
+    // something in front, so that the change has to wait for a moment
+    for _ in 0..3 {
+        s.post("/scan", "");
+    }
+    assert_eq!(s.post(&run, "action=apply").status, 303);
+    s.wait_until_idle();
+    let page = s.get("/activity").body;
+    assert!(page.contains(&format!("href=\"{run}\"")), "{page}");
+    assert!(page.contains("Clean up spaces and HTML codes"));
+    // taking out what is not there does no harm
+    for what in ["scan", "1", "99", "x", ""] {
+        let a = s.post("/activity", &encode(&[("action", what)]));
+        assert_eq!(a.status, 303);
+    }
+    assert!(s.get("/status").body.contains("\"jobs\":0"));
 }

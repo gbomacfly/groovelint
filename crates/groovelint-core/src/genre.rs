@@ -4,6 +4,7 @@ use crate::album::key;
 use crate::db::File;
 use crate::edit::Field;
 use crate::journal::{Plan, Values};
+use crate::t;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -93,14 +94,14 @@ pub fn tidy(map: &BTreeMap<String, String>) -> Result<BTreeMap<String, String>, 
     let mut out = BTreeMap::new();
     for (old, first) in map.iter().filter(|(old, new)| old != new) {
         if first.is_empty() || first.chars().any(char::is_control) {
-            return Err(format!("“{old}” needs a new genre."));
+            return Err(t!("“{}” needs a new genre.", old));
         }
         let mut new = first;
         let mut steps = 0;
         while let Some(next) = map.get(new).filter(|next| *next != new) {
             steps += 1;
             if steps > map.len() {
-                return Err(format!("“{old}” and “{first}” lead in a circle."));
+                return Err(t!("“{}” and “{}” lead in a circle.", old, first));
             }
             new = next;
         }

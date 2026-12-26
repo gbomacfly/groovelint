@@ -4,6 +4,7 @@ use super::client::{host, server, test_server, Answer};
 use super::musicbrainz::{self as mb, text};
 use super::*;
 use groovelint_core::config::CoverSource;
+use groovelint_core::t;
 use serde_json::Value;
 
 /// Pictures on the page.
@@ -125,7 +126,7 @@ fn allowed(url: &str) -> bool {
 
 fn deezer(v: &Value, w: &Wanted) -> Result<Vec<Art>, String> {
     if !v["error"].is_null() {
-        return Err(format!("Deezer says: {}", text(&v["error"], "message")));
+        return Err(t!("Deezer says: {}", text(&v["error"], "message")));
     }
     let all = v["data"].as_array().into_iter().flatten();
     let art = |v: &Value| {
@@ -343,7 +344,7 @@ impl Service {
                 s.spawn(move || self.from(source, config, w))
             };
             let all: Vec<_> = config.covers.iter().map(ask).collect();
-            let crashed = |_| Err("the search crashed".to_owned());
+            let crashed = |_| Err(t!("the search crashed").to_owned());
             all.into_iter()
                 .map(|t| t.join().unwrap_or_else(crashed))
                 .collect()
@@ -391,7 +392,7 @@ impl Service {
 
     fn download(&self, url: &str) -> Result<Option<Vec<u8>>, String> {
         if !allowed(url) {
-            return Err("a picture from an unknown server".to_owned());
+            return Err(t!("a picture from an unknown server").to_owned());
         }
         match self.client.get(url)? {
             Answer::Data(d) => Ok(groovelint_core::cover::check(&d).is_ok().then_some(d)),

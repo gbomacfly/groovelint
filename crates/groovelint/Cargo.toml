@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 anyhow.workspace = true
-base64 = "0.22"
+base64 = "0.23"
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "multipart", "query", "tokio"] }
 flate2 = "1.1"
@@ -34,7 +34,7 @@ ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] 
 
 # musl's own allocator serialises all threads
 [target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "3.7", default-features = false }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg"] }

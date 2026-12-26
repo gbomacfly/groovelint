@@ -1,5 +1,6 @@
 //! Asks other servers, slowly enough for their rules.
 
+use groovelint_core::t;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -105,8 +106,8 @@ impl Client {
             .map_err(|e| e.to_string())?;
         match self.send(url, Some(&packed))? {
             Answer::Data(d) => serde_json::from_slice(&d)
-                .map_err(|_| format!("{} sent something unexpected", host(url))),
-            Answer::Missing => Err(format!("{} does not know this question", host(url))),
+                .map_err(|_| t!("{} sent something unexpected", host(url))),
+            Answer::Missing => Err(t!("{} does not know this question", host(url))),
         }
     }
 
@@ -125,7 +126,7 @@ impl Client {
             };
             let mut r = match answer {
                 Ok(r) => r,
-                Err(e) => return Err(format!("{host} cannot be reached: {e}")),
+                Err(e) => return Err(t!("{} cannot be reached: {}", host, e)),
             };
             // Apple says "forbidden" for "too often"
             let status = match r.status().as_u16() {
@@ -139,7 +140,7 @@ impl Client {
                     let data = body.read_to_vec();
                     return data
                         .map(Answer::Data)
-                        .map_err(|e| format!("reading from {host}: {e}"));
+                        .map_err(|e| t!("reading from {}: {}", host, e));
                 }
                 400 | 404 | 410 => return Ok(Answer::Missing),
                 429 | 503 if attempt < TRIES => {
@@ -148,8 +149,8 @@ impl Client {
                     let wait = wait.unwrap_or(u64::from(attempt) * 2).min(10);
                     std::thread::sleep(Duration::from_secs(wait));
                 }
-                429 | 503 => return Err(format!("{host} is busy, please try again later")),
-                status => return Err(format!("{host} answered with error {status}")),
+                429 | 503 => return Err(t!("{} is busy, please try again later", host)),
+                status => return Err(t!("{} answered with error {}", host, status)),
             }
         }
         unreachable!("the last attempt returns")
@@ -160,7 +161,7 @@ impl Client {
             Answer::Missing => Ok(None),
             Answer::Data(d) => serde_json::from_slice(&d)
                 .map(Some)
-                .map_err(|_| format!("{} sent something unexpected", host(url))),
+                .map_err(|_| t!("{} sent something unexpected", host(url))),
         }
     }
 }

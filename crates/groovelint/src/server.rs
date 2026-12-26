@@ -2,6 +2,7 @@
 //! the background scan.
 
 pub mod access;
+pub mod activity;
 pub mod backups;
 pub mod covers;
 pub mod export;
@@ -22,6 +23,7 @@ mod thumbs;
 
 use crate::backup::Paths;
 use crate::login::Login;
+use crate::look::{self, Theme};
 use crate::report::{report, Misplaced, Report};
 use crate::ui;
 use anyhow::{bail, Context, Result};
@@ -37,12 +39,14 @@ use groovelint_core::check::{check, Covers, REQUIRED, RULES};
 use groovelint_core::config::{Config, CoverSource, Feature, Ignore, Online};
 use groovelint_core::cover::image_type;
 use groovelint_core::db::{Db, Library};
+use groovelint_core::i18n::{self, Language};
 use groovelint_core::journal::Plan;
 use groovelint_core::scan::scan;
+use groovelint_core::t;
 use groovelint_core::text::visible;
 use groovelint_core::{apply, edit, embedded_cover, filename, genre};
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -96,6 +100,13 @@ pub struct App {
     tasks: Sender<Task>,
     /// Runs that are being applied or undone, or wait for their turn.
     pending: Mutex<Vec<i64>>,
+    /// What waits, in this order.
+    queue: Mutex<Vec<Task>>,
+    ended: Mutex<VecDeque<activity::Ended>>,
+    /// Between two scans; zero for none by themselves.
+    pause: Duration,
+    /// Of the last one who changed something; the threads speak it, too.
+    language: Mutex<Option<&'static Language>>,
     thumbs: Mutex<thumbs::Thumbs>,
     /// Found by the last scan or created since; some may be gone.
     playlists: Mutex<Vec<playlists::Name>>,
@@ -116,6 +127,7 @@ pub struct App {
 
 /// Scans and changes run one after the other in a single thread, so a scan never
 /// sees half of a change.
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Task {
     Scan,
     Apply(i64),
@@ -174,8 +186,24 @@ impl App {
         if let Task::Apply(run) | Task::Undo(run, _) = task {
             lock(&self.pending).push(run);
         }
+        *lock(&self.language) = i18n::current();
+        lock(&self.queue).push(task);
         // fails only if the thread is gone, which ends the program anyway
         let _ = self.tasks.send(task);
+    }
+
+    fn no_longer_pending(&self, run: i64) {
+        let mut pending = lock(&self.pending);
+        if let Some(i) = pending.iter().position(|r| *r == run) {
+            pending.remove(i);
+        }
+    }
+
+    /// Whether a task that was sent is still wanted.
+    fn take(&self, task: Task) -> bool {
+        let mut queue = lock(&self.queue);
+        let at = queue.iter().position(|t| *t == task);
+        at.map(|i| queue.remove(i)).is_some()
     }
 
     fn rebuild(&self) -> Result<()> {
@@ -227,6 +255,10 @@ fn build(db: &Db, libraries: &[Library], file: &Path, fallback: Config) -> Resul
 }
 
 pub fn serve(o: Options) -> Result<()> {
+    let folder = o.config_file.with_file_name("locales");
+    for problem in i18n::load(&folder) {
+        eprintln!("groovelint: language file {}", visible(&problem));
+    }
     let view = build(&o.db, &o.libraries, &o.config_file, Config::default())?;
     if let Some(e) = &view.config_error {
         bail!("{e}");
@@ -247,6 +279,7 @@ pub fn serve(o: Options) -> Result<()> {
     if interrupted > 0 {
         eprintln!("groovelint: checked {interrupted} changes that were interrupted");
     }
+    let pause = Duration::from_secs(u64::from(o.scan_hours) * 3600);
     let (tasks, queue) = mpsc::channel();
     let (backup_now, backup_queue) = mpsc::channel();
     let app = Arc::new(App {
@@ -264,6 +297,10 @@ pub fn serve(o: Options) -> Result<()> {
         scan: Mutex::default(),
         tasks,
         pending: Mutex::default(),
+        queue: Mutex::default(),
+        ended: Mutex::default(),
+        pause,
+        language: Mutex::default(),
         thumbs: Mutex::default(),
         playlists: Mutex::default(),
         exports: Mutex::default(),
@@ -276,7 +313,6 @@ pub fn serve(o: Options) -> Result<()> {
     // its own connection, so that pages stay available during a scan
     let scan_db = Db::open(&o.db_file)?;
     let scanner = app.clone();
-    let pause = Duration::from_secs(u64::from(o.scan_hours) * 3600);
     let settle = o.settle;
     std::thread::Builder::new()
         .name("scan".into())
@@ -406,6 +442,12 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, se
     let mut last_scan = Instant::now();
     loop {
         let old = app.scan_state();
+        let began = Instant::now();
+        // what a scan finds is stored in English and translated when it is shown
+        i18n::set(match task {
+            Task::Scan => None,
+            _ => *lock(&app.language),
+        });
         *lock(&app.scan) = ScanState {
             running: true,
             activity: match task {
@@ -445,11 +487,10 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, se
             eprintln!("groovelint: {}", visible(e));
         }
         let scanned = matches!(task, Task::Scan);
+        let (title, link) = activity::about(app, task);
+        app.ended(title, &link, began, errors.first().cloned());
         if let Task::Apply(run) | Task::Undo(run, _) = task {
-            let mut pending = lock(&app.pending);
-            if let Some(i) = pending.iter().position(|r| *r == run) {
-                pending.remove(i);
-            }
+            app.no_longer_pending(run);
         }
         if scanned {
             last_scan = Instant::now();
@@ -484,7 +525,8 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, se
                 None => queue.recv().map_err(|_| RecvTimeoutError::Disconnected),
             };
             match next {
-                Ok(t) => break t,
+                Ok(t) if app.take(t) => break t,
+                Ok(_) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
                 Err(RecvTimeoutError::Timeout) => {
                     if !pause.is_zero() && last_scan.elapsed() >= pause {
@@ -647,6 +689,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/changes", get(runs))
         .route("/changes/{run}", get(run).post(run_action))
         .route("/status", get(status))
+        .route("/activity", get(activity::page).post(activity::drop))
+        .route("/look", post(change_look))
         .route("/login", get(access::login_page).post(access::login))
         .route("/logout", post(access::logout))
         .route("/access", get(access::page).post(access::set_password))
@@ -668,6 +712,7 @@ fn router(app: Arc<App>) -> Router {
         ))
         // before everything else but packing
         .layer(middleware::from_fn_with_state(app.clone(), access::protect))
+        .layer(middleware::from_fn(look::choose))
         .layer(middleware::from_fn(pack::pack))
         .with_state(app)
 }
@@ -684,7 +729,7 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let text = format!("{:#}", self.0);
         eprintln!("groovelint: {}", visible(&text));
-        let page = Html(ui::message("Something went wrong", &text).into_string());
+        let page = Html(ui::message(t!("Something went wrong"), &text).into_string());
         (StatusCode::INTERNAL_SERVER_ERROR, page).into_response()
     }
 }
@@ -695,7 +740,8 @@ type Reply = Result<Response, AppError>;
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T> + Send + 'static,
 ) -> Result<T, AppError> {
-    Ok(tokio::task::spawn_blocking(work).await??)
+    let look = look::now();
+    Ok(tokio::task::spawn_blocking(move || look::within(look, work)).await??)
 }
 
 fn html(page: maud::Html) -> Response {
@@ -703,7 +749,7 @@ fn html(page: maud::Html) -> Response {
 }
 
 fn not_found(text: &str) -> Response {
-    let page = Html(ui::message("Not found", text).into_string());
+    let page = Html(ui::message(t!("Not found"), text).into_string());
     (StatusCode::NOT_FOUND, page).into_response()
 }
 
@@ -736,7 +782,7 @@ async fn folder(State(app): State<Arc<App>>, Query(q): Query<FolderQuery>) -> Re
     blocking(move || {
         let view = app.fresh_view()?;
         let Some(lib) = app.libraries.iter().find(|l| l.id == q.lib) else {
-            return Ok(not_found("This music folder is unknown."));
+            return Ok(not_found(t!("This music folder is unknown.")));
         };
         let path = Path::new(&q.folder);
         let (files, covers, misplaced) = {
@@ -761,7 +807,9 @@ async fn folder(State(app): State<Arc<App>>, Query(q): Query<FolderQuery>) -> Re
             })
             .collect();
         if albums.is_empty() {
-            return Ok(not_found("There is no music in this folder (any more)."));
+            return Ok(not_found(t!(
+                "There is no music in this folder (any more)."
+            )));
         }
         Ok(html(ui::folder(&app, &view, lib, &q.folder, &albums)))
     })
@@ -893,10 +941,7 @@ fn refused_folder(app: &App, writable: &[String]) -> Option<String> {
     let mut new = writable.iter().filter(|w| !allowed.contains(w));
     new.find_map(|folder| {
         let e = edit::folder_writable(Path::new(folder)).err()?;
-        Some(format!(
-            "{folder}: {e}. In Docker, the folder must be mounted without :ro and the user in \
-             docker-compose.yaml needs write permission."
-        ))
+        Some(t!("{}: {}. In Docker, the folder must be mounted without :ro and the user in docker-compose.yaml needs write permission.", folder, e))
     })
 }
 
@@ -909,8 +954,8 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         number("min_cover_pixels"),
     ) else {
         let page = ui::message(
-            "Not saved",
-            "Please enter whole numbers, percent up to 100.",
+            t!("Not saved"),
+            t!("Please enter whole numbers, percent up to 100."),
         );
         return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
     };
@@ -987,7 +1032,11 @@ async fn save_settings(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     })
     .await?;
     if let Some(e) = refused {
-        return Ok((StatusCode::BAD_REQUEST, html(ui::message("Not saved", &e))).into_response());
+        return Ok((
+            StatusCode::BAD_REQUEST,
+            html(ui::message(t!("Not saved"), &e)),
+        )
+            .into_response());
     }
     Ok(Redirect::to("/settings").into_response())
 }
@@ -1082,8 +1131,8 @@ fn to_run(run: Option<i64>) -> Response {
     match run {
         Some(id) => Redirect::to(&format!("/changes/{id}")).into_response(),
         None => html(ui::message(
-            "Nothing to do",
-            "No file needs this change (any more).",
+            t!("Nothing to do"),
+            t!("No file needs this change (any more)."),
         )),
     }
 }
@@ -1108,8 +1157,8 @@ async fn plan_genres(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         .collect();
     if target.is_empty() || target.chars().any(char::is_control) || sources.is_empty() {
         let page = ui::message(
-            "Nothing selected",
-            "Please select at least one genre and enter the genre they should get.",
+            t!("Nothing selected"),
+            t!("Please select at least one genre and enter the genre they should get."),
         );
         return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
     }
@@ -1120,12 +1169,12 @@ async fn plan_genres(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let sources: Vec<String> = sources.into_iter().collect();
         let map = sources.iter().map(|s| (s.clone(), target.clone()));
         let names = sources.iter().map(|s| match s.as_str() {
-            "" => "no genre",
+            "" => t!("no genre"),
             s => s,
         });
         let mut title = format!("{} → {target}", names.collect::<Vec<_>>().join(", "));
         if !folder.is_empty() {
-            title += &format!(" in {folder}");
+            title += &format!(" {}", t!("in {}", folder));
         }
         let map = map.collect();
         let mut remembered = Vec::new();
@@ -1146,7 +1195,7 @@ async fn plan_known_genres(State(app): State<Arc<App>>) -> Reply {
     }
     let run = blocking(move || {
         let map = app.fresh_view()?.config.genre_map.clone();
-        plan(&app, &map, true, "", "Genres merged before", &[])
+        plan(&app, &map, true, "", t!("Genres merged before"), &[])
     });
     Ok(to_run(run.await?))
 }
@@ -1195,7 +1244,7 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         text => match filename::Pattern::parse(text) {
             Ok(p) => Some(p),
             Err(e) => {
-                let page = ui::message("This pattern does not work", &e);
+                let page = ui::message(t!("This pattern does not work"), &e);
                 return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
             }
         },
@@ -1206,11 +1255,11 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         drop_brackets: field(&form, "brackets").is_some(),
     };
     let mut title = match text {
-        "" => "Tags from file names".to_owned(),
-        text => format!("Tags from {text}"),
+        "" => t!("Tags from file names").to_owned(),
+        text => t!("Tags from {}", text),
     };
     if !folder.is_empty() {
-        title += &format!(" in {folder}");
+        title += &format!(" {}", t!("in {}", folder));
     }
     let config = app.view().config.clone();
     let (run, unmatched) = blocking(move || {
@@ -1223,7 +1272,7 @@ async fn plan_filenames(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             unmatched.extend(o.unmatched.into_iter().map(|f| (lib.id, f)));
         }
         if !unmatched.is_empty() {
-            title += &format!(" ({} names do not fit)", unmatched.len());
+            title += &format!(" {}", t!("({} names do not fit)", unmatched.len()));
         }
         let run = match plans.is_empty() {
             true => None,
@@ -1266,7 +1315,7 @@ async fn run(
         let view = app.fresh_view()?;
         let db = lock(&app.db);
         let Some(run) = db.run(id)? else {
-            return Ok(not_found("This change does not exist (any more)."));
+            return Ok(not_found(t!("This change does not exist (any more).")));
         };
         let changes = db.changes(id, q.page.saturating_mul(ui::PER_PAGE), ui::PER_PAGE)?;
         let folders = db.new_folders(id)?;
@@ -1288,9 +1337,8 @@ async fn run_action(State(app): State<Arc<App>>, UrlPath(id): UrlPath<i64>, body
     let change = field(&form, "change").and_then(|c| c.parse().ok());
     let here = format!("/changes/{id}");
     if online_covers::fills(&app, id) {
-        let text = "groovelint is still looking for covers for this preview. Wait until it is \
-                    done, or stop it on the page “Covers”.";
-        let page = html(ui::message("Not finished yet", text));
+        let text = t!("groovelint is still looking for covers for this preview. Wait until it is done, or stop it on the page “Covers”.");
+        let page = html(ui::message(t!("Not finished yet"), text));
         return Ok((StatusCode::CONFLICT, page).into_response());
     }
     let to = match (field(&form, "action"), change) {
@@ -1333,6 +1381,7 @@ async fn status(State(app): State<Arc<App>>) -> Reply {
         "total": s.total,
         "text": ui::scan_text(&s),
         "run": s.run,
+        "jobs": app.busy(),
         "pending": *lock(&app.pending),
         "backup": app.backups().running,
         "export": lock(&app.exports).text(),
@@ -1345,14 +1394,51 @@ async fn api_report(State(app): State<Arc<App>>) -> Reply {
     json(&view.report)
 }
 
+/// The texts the scripts need, with a function to get them.
+fn script_texts() -> String {
+    let scripts = SCRIPTS.iter().flat_map(|(_, s)| s.split("_(\"").skip(1));
+    let keys: BTreeSet<&str> = scripts.filter_map(|s| Some(s.split_once('"')?.0)).collect();
+    let texts: BTreeMap<&str, &str> = keys.into_iter().map(|k| (k, i18n::tr(k))).collect();
+    let texts = serde_json::to_string(&texts).unwrap_or_else(|_| "{}".to_owned());
+    include_str!("texts.js").replace("{}/*texts*/", &texts)
+}
+
+async fn change_look(body: Bytes) -> Response {
+    let form = fields(&body);
+    let theme = Theme::parse(field(&form, "theme").unwrap_or_default());
+    // empty: the one of the browser
+    let language = field(&form, "language").and_then(i18n::find);
+    let mut answer = back(&form);
+    for (name, value) in [
+        (look::THEME, theme.id()),
+        (look::LANGUAGE, language.map_or("", |l| &l.code)),
+    ] {
+        let cookie = format!("{name}={value}; Path=/; SameSite=Lax; Max-Age=31536000");
+        if let Ok(v) = HeaderValue::from_str(&cookie) {
+            answer.headers_mut().append(header::SET_COOKIE, v);
+        }
+    }
+    answer
+}
+
+const SCRIPTS: [(&str, &str); 5] = [
+    ("app.js", include_str!("app.js")),
+    ("files.js", include_str!("files.js")),
+    ("playlist.js", include_str!("playlist.js")),
+    ("smart.js", include_str!("smart.js")),
+    ("player.js", include_str!("player.js")),
+];
+
 async fn static_file(UrlPath(file): UrlPath<String>) -> Response {
+    let script = SCRIPTS.iter().find(|(name, _)| *name == file);
+    let texts;
     let (kind, text) = match file.as_str() {
         "style.css" => ("text/css", include_str!("style.css")),
-        "app.js" => ("text/javascript", include_str!("app.js")),
-        "files.js" => ("text/javascript", include_str!("files.js")),
-        "playlist.js" => ("text/javascript", include_str!("playlist.js")),
-        "smart.js" => ("text/javascript", include_str!("smart.js")),
-        "player.js" => ("text/javascript", include_str!("player.js")),
+        "texts.js" => {
+            texts = script_texts();
+            ("text/javascript", texts.as_str())
+        }
+        _ if script.is_some() => ("text/javascript", script.map_or("", |s| s.1)),
         "icon.svg" => ("image/svg+xml", include_str!("icon.svg")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
@@ -1360,7 +1446,7 @@ async fn static_file(UrlPath(file): UrlPath<String>) -> Response {
         (header::CONTENT_TYPE, kind),
         (header::CACHE_CONTROL, "max-age=3600"),
     ];
-    (headers, text).into_response()
+    (headers, text.to_owned()).into_response()
 }
 
 pub fn health(listen: SocketAddr) -> Result<ExitCode> {

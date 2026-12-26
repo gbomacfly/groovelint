@@ -9,6 +9,7 @@ use crate::playlist::auto::Automatic;
 use crate::playlist::{file_name, Format};
 use crate::sort::Sort;
 use crate::steps::Group;
+use crate::t;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -132,37 +133,39 @@ impl Feature {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Library => "Library",
-            Self::Files => "File browser",
-            Self::Listen => "Listen",
-            Self::Genres => "Genres",
-            Self::FileNames => "File names",
-            Self::Matching => "Matching",
-            Self::Covers => "Covers",
-            Self::Sort => "Sort",
-            Self::Playlists => "Playlists",
-            Self::Export => "Export",
-            Self::Fixes => "One-click fixes",
-            Self::Actions => "Actions",
-            Self::Backup => "Backup",
+            Self::Library => t!("Library"),
+            Self::Files => t!("File browser"),
+            Self::Listen => t!("Listen"),
+            Self::Genres => t!("Genres"),
+            Self::FileNames => t!("File names"),
+            Self::Matching => t!("Matching"),
+            Self::Covers => t!("Covers"),
+            Self::Sort => t!("Sort"),
+            Self::Playlists => t!("Playlists"),
+            Self::Export => t!("Export"),
+            Self::Fixes => t!("One-click fixes"),
+            Self::Actions => t!("Actions"),
+            Self::Backup => t!("Backup"),
         }
     }
 
     pub fn describe(self) -> &'static str {
         match self {
-            Self::Library => "Pages for artists, albums and genres",
-            Self::Files => "Browse files and edit their tags",
-            Self::Listen => "Play files in the browser",
-            Self::Genres => "Merge genres and keep them that way",
-            Self::FileNames => "Fill in tags from the names of files and folders",
-            Self::Matching => "Compare albums with MusicBrainz and take over its tags",
-            Self::Covers => "Choose, embed and save covers",
-            Self::Sort => "Move files to folders built from their tags",
-            Self::Playlists => "Create and repair playlists, also by rules",
-            Self::Export => "Lists of your music, and copies for DJ software, cars and USB sticks",
-            Self::Fixes => "Buttons next to problems that need no decision",
-            Self::Actions => "Several steps under one name, for many files",
-            Self::Backup => "Copies of the database by schedule",
+            Self::Library => t!("Pages for artists, albums and genres"),
+            Self::Files => t!("Browse files and edit their tags"),
+            Self::Listen => t!("Play files in the browser"),
+            Self::Genres => t!("Merge genres and keep them that way"),
+            Self::FileNames => t!("Fill in tags from the names of files and folders"),
+            Self::Matching => t!("Compare albums with MusicBrainz and take over its tags"),
+            Self::Covers => t!("Choose, embed and save covers"),
+            Self::Sort => t!("Move files to folders built from their tags"),
+            Self::Playlists => t!("Create and repair playlists, also by rules"),
+            Self::Export => {
+                t!("Lists of your music, and copies for DJ software, cars and USB sticks")
+            }
+            Self::Fixes => t!("Buttons next to problems that need no decision"),
+            Self::Actions => t!("Several steps under one name, for many files"),
+            Self::Backup => t!("Copies of the database by schedule"),
         }
     }
 }
@@ -219,10 +222,13 @@ impl Backup {
 
     fn validate(&self) -> Result<(), String> {
         if self.at().is_none() {
-            return Err(format!("backup time {:?} is not like \"03:30\"", self.time));
+            return Err(t!(
+                "backup time {} is not like \"03:30\"",
+                format!("{:?}", self.time)
+            ));
         }
         if self.folder.as_deref().is_some_and(|f| !f.starts_with('/')) {
-            return Err("the backup folder needs a full path".to_owned());
+            return Err(t!("the backup folder needs a full path").to_owned());
         }
         self.remotes
             .iter()
@@ -243,7 +249,7 @@ pub struct Playlists {
 impl Default for Playlists {
     fn default() -> Self {
         Self {
-            folder: "Playlists".to_owned(),
+            folder: t!("Playlists").to_owned(),
             format: Format::M3u8,
             automatic: Vec::new(),
         }
@@ -260,18 +266,21 @@ impl Playlists {
     fn validate(&self) -> Result<(), String> {
         let inside = |c: std::path::Component<'_>| matches!(c, std::path::Component::Normal(_));
         if !Path::new(&self.folder).components().all(inside) {
-            return Err("the folder for playlists is relative to the music folder".to_owned());
+            return Err(t!("the folder for playlists is relative to the music folder").to_owned());
         }
         let mut names: Vec<String> = Vec::new();
         for a in &self.automatic {
             a.check()?;
             // there is no place in PLS and XSPF to mark them as automatic
             if a.file && !matches!(self.format, Format::M3u8 | Format::M3u) {
-                return Err("smart playlists need the format M3U8 or M3U".to_owned());
+                return Err(t!("smart playlists need the format M3U8 or M3U").to_owned());
             }
             let name = file_name(&a.name).unwrap_or_default().to_lowercase();
             if names.contains(&name) {
-                return Err(format!("there are two smart playlists {:?}", a.name));
+                return Err(t!(
+                    "there are two smart playlists {}",
+                    format!("{:?}", a.name)
+                ));
             }
             names.push(name);
         }
@@ -362,14 +371,14 @@ impl Online {
     fn validate(&self) -> Result<(), String> {
         let letters = |c: char| c.is_ascii_lowercase() || c == '-';
         if !(2..=12).contains(&self.language.len()) || !self.language.chars().all(letters) {
-            return Err(format!(
-                "online language {:?} is not like \"de\"",
-                self.language
+            return Err(t!(
+                "online language {} is not like \"de\"",
+                format!("{:?}", self.language)
             ));
         }
         let server = &self.musicbrainz;
         if !server.starts_with("https://") && !server.starts_with("http://") {
-            return Err("the MusicBrainz server needs https:// or http://".to_owned());
+            return Err(t!("the MusicBrainz server needs https:// or http://").to_owned());
         }
         Ok(())
     }
@@ -385,7 +394,12 @@ pub fn remote_name(remote: &str) -> Result<&str, String> {
     };
     name.filter(good)
         .filter(|_| !remote.chars().any(char::is_control))
-        .ok_or_else(|| format!("backup target {remote:?} is not like \"name:folder\""))
+        .ok_or_else(|| {
+            t!(
+                "backup target {} is not like \"name:folder\"",
+                format!("{remote:?}")
+            )
+        })
 }
 
 /// An exception. All given conditions must match; at least a folder or an artist
@@ -446,7 +460,7 @@ impl Config {
     pub fn validate(&self) -> Result<(), String> {
         let rule = |name: &String| match RULES.iter().any(|(r, _)| r == name) {
             true => Ok(()),
-            false => Err(format!("unknown rule {name:?}")),
+            false => Err(t!("unknown rule {}", format!("{name:?}"))),
         };
         self.disabled.iter().try_for_each(rule)?;
         self.ignore
@@ -458,45 +472,45 @@ impl Config {
             .iter()
             .find(|t| !REQUIRED.iter().any(|(r, _)| r == t))
         {
-            return Err(format!("unknown tag {t:?} in required_tags"));
+            return Err(t!("unknown tag {} in required_tags", format!("{t:?}")));
         }
         if self.min_album_percent > 100 {
-            return Err("min_album_percent must be between 0 and 100".to_owned());
+            return Err(t!("min_album_percent must be between 0 and 100").to_owned());
         }
         if let Some(g) = self
             .genre_map
             .values()
             .find(|g| g.is_empty() || self.genre_map.contains_key(*g))
         {
-            return Err(format!("genre_map: {g:?} cannot be a target"));
+            return Err(t!("genre_map: {} cannot be a target", format!("{g:?}")));
         }
         if self.writable.iter().any(|w| !w.starts_with('/')) {
-            return Err("writable needs the full paths of music folders".to_owned());
+            return Err(t!("writable needs the full paths of music folders").to_owned());
         }
         self.online.validate()?;
         self.playlists.validate()?;
         for (i, p) in self.export.iter().enumerate() {
             p.check()?;
             if self.export[..i].iter().any(|o| o.name == p.name) {
-                return Err("every export needs its own name".to_owned());
+                return Err(t!("every export needs its own name").to_owned());
             }
         }
         self.backup.validate()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {
-                return Err("every action group needs its own name".to_owned());
+                return Err(t!("every action group needs its own name").to_owned());
             }
             for step in &g.steps {
                 step.check()
-                    .map_err(|e| format!("action group {:?}: {e}", g.name))?;
+                    .map_err(|e| t!("action group {}: {}", format!("{:?}", g.name), e))?;
             }
         }
         for i in &self.ignore {
             if i.folder.is_none() && i.artist.is_none() {
-                return Err("an [[ignore]] entry needs a folder or an artist".to_owned());
+                return Err(t!("an [[ignore]] entry needs a folder or an artist").to_owned());
             }
             if i.folder.as_deref().is_some_and(|f| f.starts_with('/')) {
-                return Err("folder in [[ignore]] is relative to the music folder".to_owned());
+                return Err(t!("folder in [[ignore]] is relative to the music folder").to_owned());
             }
         }
         Ok(())

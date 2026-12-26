@@ -1,7 +1,9 @@
 //! The page for sorting files by path templates.
 
 use super::*;
+use groovelint_core::i18n::tr;
 use groovelint_core::sort::{Sort, Token, PRESETS};
+use groovelint_core::t;
 use std::path::Path;
 
 /// `waiting`: new files that cannot be sorted yet, and why.
@@ -31,101 +33,99 @@ pub fn page(
         html! {
             label { (title)
                 input .wide type="text" name=(name) value=(value) required autocomplete="off" spellcheck="false";
-                @if let Ok(e) = &examples { span .muted { "Example: " (visible(&e[i])) } }
+                @if let Ok(e) = &examples { span .muted { (t!("Example: {}", visible(&e[i]))) } }
             }
         }
     };
     super::page(
-        "Sort files",
+        t!("Sort files"),
         html! {
             (header(app, view, "/sort"))
             main {
-                h1 { "Sort files" }
+                h1 { (t!("Sort files")) }
                 p .muted {
-                    "Moves files into folders built from their tags. Covers, lyrics and booklets come along, "
-                    "and playlists and cue sheets get the new paths. You see a preview before anything changes, and everything can be undone."
+                    (t!("Moves files into folders built from their tags. Covers, lyrics and booklets come along, and playlists and cue sheets get the new paths. You see a preview before anything changes, and everything can be undone."))
                 }
-                @if let Some(e) = error { p .notice role="alert" { strong { "Not saved. " } (visible(e)) } }
+                @if let Some(e) = error { p .notice role="alert" { strong { (t!("Not saved.")) " " } (visible(e)) } }
                 @if !waiting.is_empty() {
                     details .notice {
-                        summary { (waiting.len()) " new files cannot be sorted yet" }
-                        p { "They go to their places as soon as their tags allow it." }
+                        summary { (t!("{} new files cannot be sorted yet", waiting.len())) }
+                        p { (t!("They go to their places as soon as their tags allow it.")) }
                         ul .files {
                             @for (lib, path, why) in waiting.iter().take(SHOWN) {
                                 @let path = path.to_string_lossy();
                                 li { (file_link(&view.config, *lib, &path, &path)) ": " (visible(why)) }
                             }
                         }
-                        @if waiting.len() > SHOWN { p { "… and " (waiting.len() - SHOWN) " more" } }
+                        @if waiting.len() > SHOWN { p { (t!("… and {} more", waiting.len() - SHOWN)) } }
                     }
                 }
-                nav .chips aria-label="Templates to start with" {
+                nav .chips aria-label=(t!("Templates to start with")) {
                     @for (name, title, about) in PRESETS {
-                        a .on[current.is_some_and(|c| c.0 == name)] href={ "/sort?" (query(&[("preset", name), ("folder", folder)])) } title=(about) { (title) }
+                        a .on[current.is_some_and(|c| c.0 == name)] href={ "/sort?" (query(&[("preset", name), ("folder", folder)])) } title=(tr(about)) { (tr(title)) }
                     }
                 }
                 p .muted {
                     @match current {
-                        Some((_, title, about)) => { strong { (title) ": " } (about) "." },
-                        None => "Your own templates.",
+                        Some((_, title, about)) => { strong { (tr(title)) ": " } (tr(about)) "." },
+                        None => (t!("Your own templates.")),
                     }
-                    " A template is used once you save it or show a preview."
+                    " " (t!("A template is used once you save it or show a preview."))
                 }
                 form .cards method="post" action="/sort" {
                     fieldset {
-                        legend { "Templates" }
-                        (template(0, "album", "Albums", &sort.album))
-                        (template(1, "multidisc", "Albums with several discs", &sort.multidisc))
-                        (template(2, "compilation", "Compilations", &sort.compilation))
-                        (template(3, "single", "Single tracks", &sort.single))
+                        legend { (t!("Templates")) }
+                        (template(0, "album", t!("Albums"), &sort.album))
+                        (template(1, "multidisc", t!("Albums with several discs"), &sort.multidisc))
+                        (template(2, "compilation", t!("Compilations"), &sort.compilation))
+                        (template(3, "single", t!("Single tracks"), &sort.single))
                         p .muted {
-                            "Fields: " code { @for (i, (_, name, _)) in Token::ALL.iter().enumerate() { @if i > 0 { " " } "<" (name) ">" } }
-                            ". What is in " code { "[ ]" } " vanishes if its field is empty. Folders are separated by /, the ending is added."
+                            (t!("Fields:")) " " code { @for (i, (_, name, _)) in Token::ALL.iter().enumerate() { @if i > 0 { " " } "<" (name) ">" } }
+                            (t!(". What is in")) " " code { "[ ]" } " " (t!("vanishes if its field is empty. Folders are separated by /, the ending is added."))
                         }
                     }
                     div {
                         fieldset {
-                            legend { "Options" }
+                            legend { (t!("Options")) }
                             (folder_input(folder))
-                            label { "It counts as an album if at least this much of it is there (percent)"
+                            label { (t!("It counts as an album if at least this much of it is there (percent)"))
                                 input type="number" name="percent" min="0" max="100" required value=(sort.album_from_percent);
                             }
                             label .check {
                                 input type="checkbox" name="check" checked[sort.check];
                                 span {
-                                    "Report files that are elsewhere" br;
-                                    span .muted { "As the problem " code { "path-wrong" } ", with a button to sort just that album" }
+                                    (t!("Report files that are elsewhere")) br;
+                                    span .muted { (t!("As the problem")) " " code { "path-wrong" } (t!(", with a button to sort just that album")) }
                                 }
                             }
                         }
                         fieldset {
-                            legend { "Without asking" }
+                            legend { (t!("Without asking")) }
                             label .check {
                                 input type="checkbox" name="new_files" checked[sort.new_files];
                                 span {
-                                    "Sort new files" br;
-                                    span .muted { "After each scan, as soon as they are complete. What is there already stays where it is. Files without the needed tags wait." }
+                                    (t!("Sort new files")) br;
+                                    span .muted { (t!("After each scan, as soon as they are complete. What is there already stays where it is. Files without the needed tags wait.")) }
                                 }
                             }
                             label .check {
                                 input type="checkbox" name="after_changes" checked[sort.after_changes];
                                 span {
-                                    "Move files when their tags change" br;
-                                    span .muted { "Also the rest of the album, for example to the folder of its new genre. Without it, there is a button after each change." }
+                                    (t!("Move files when their tags change")) br;
+                                    span .muted { (t!("Also the rest of the album, for example to the folder of its new genre. Without it, there is a button after each change.")) }
                                 }
                             }
-                            p .muted { "Both appear under Changes and can be undone. Exceptions for " code { "path-wrong" } " count here, too. Leave them off for folders that Lidarr or another program manages: it would not find its files any more." }
+                            p .muted { (t!("Both appear under Changes and can be undone. Exceptions for")) " " code { "path-wrong" } " " (t!("count here, too. Leave them off for folders that Lidarr or another program manages: it would not find its files any more.")) }
                         }
                         p .muted {
-                            "An album moves as a whole or not at all. Files without the tags a template needs stay where they are, and the preview says why. "
-                            "Nothing is ever overwritten."
+                            (t!("An album moves as a whole or not at all. Files without the tags a template needs stay where they are, and the preview says why. Nothing is ever overwritten."))
                         }
                         p .muted {
-                            "Jellyfin wants a folder of its own for each album, so single tracks of one artist should not lie loose in a folder there."
+                            (t!("Jellyfin wants a folder of its own for each album, so single tracks of one artist should not lie loose in a folder there."))
                         }
                         div .actions {
-                            button .primary name="action" value="preview" { "Preview" }
-                            button name="action" value="save" { "Only save" }
+                            button .primary name="action" value="preview" { (t!("Preview")) }
+                            button name="action" value="save" { (t!("Only save")) }
                         }
                     }
                 }
@@ -138,21 +138,21 @@ pub fn page(
 pub fn nothing(c: &Config, stay: &[(i64, &PathBuf, &String)]) -> Html {
     const SHOWN: usize = 200;
     super::page(
-        "Nothing to sort",
+        t!("Nothing to sort"),
         html! {
             main {
-                h1 { @if stay.is_empty() { "Everything is in its place" } @else { "Nothing can be sorted yet" } }
+                h1 { @if stay.is_empty() { (t!("Everything is in its place")) } @else { (t!("Nothing can be sorted yet")) } }
                 @if !stay.is_empty() {
-                    p { "These files stay where they are:" }
+                    p { (t!("These files stay where they are:")) }
                     ul .files {
                         @for (lib, path, why) in stay.iter().take(SHOWN) {
                             @let path = path.to_string_lossy();
                             li { (file_link(c, *lib, &path, &path)) ": " (visible(why)) }
                         }
                     }
-                    @if stay.len() > SHOWN { p { "… and " (stay.len() - SHOWN) " more" } }
+                    @if stay.len() > SHOWN { p { (t!("… and {} more", stay.len() - SHOWN)) } }
                 }
-                p { a href="/sort" { "Back to the templates" } }
+                p { a href="/sort" { (t!("Back to the templates")) } }
             }
         },
     )
@@ -165,19 +165,18 @@ pub fn folders(run: &Run, folders: &BTreeMap<PathBuf, usize>) -> Html {
         @if !folders.is_empty() {
             @if !run.started {
                 div .notice {
-                    "Programs that remember where files are, such as Traktor, rekordbox or Lidarr, have to be told about the new places. "
-                    "Playlists and cue sheets in the music folder get the new paths; they appear in this list afterwards."
-                    @if run.count(Status::Skipped) > 0 { " Files that have to stay where they are come last, with the reason." }
+                    (t!("Programs that remember where files are, such as Traktor, rekordbox or Lidarr, have to be told about the new places. Playlists and cue sheets in the music folder get the new paths; they appear in this list afterwards."))
+                    @if run.count(Status::Skipped) > 0 { " " (t!("Files that have to stay where they are come last, with the reason.")) }
                 }
             }
             details .overview {
-                summary { (folders.len()) " folders" }
+                summary { (t!("{} folders", folders.len())) }
                 ul {
                     @for (folder, n) in folders.iter().take(SHOWN) {
                         li { (folder_name(&folder.to_string_lossy())) " " span .muted { (n) } }
                     }
                 }
-                @if folders.len() > SHOWN { p { "… and " (folders.len() - SHOWN) " more" } }
+                @if folders.len() > SHOWN { p { (t!("… and {} more", folders.len() - SHOWN)) } }
             }
         }
     }

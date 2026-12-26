@@ -3,6 +3,7 @@
 use crate::db::Cover;
 use crate::edit;
 use crate::journal::{Plan, Values};
+use crate::t;
 use image::codecs::jpeg::JpegEncoder;
 use image::{imageops::FilterType, DynamicImage, ImageDecoder, ImageReader, Limits};
 use std::ffi::OsStr;
@@ -31,11 +32,11 @@ pub fn shorter_side(data: &[u8]) -> i64 {
 /// Checks a picture for use as a cover file.
 pub fn check(data: &[u8]) -> Result<(), String> {
     if data.len() > MAX_BYTES {
-        return Err(format!("the picture is larger than {} MB", MAX_BYTES >> 20));
+        return Err(t!("the picture is larger than {} MB", MAX_BYTES >> 20));
     }
     match image_type(data) {
         Some("image/jpeg" | "image/png" | "image/webp") => decode(data).map(|_| ()),
-        _ => Err("only JPEG, PNG and WebP pictures are supported".to_owned()),
+        _ => Err(t!("only JPEG, PNG and WebP pictures are supported").to_owned()),
     }
 }
 
@@ -54,15 +55,15 @@ fn decode(data: &[u8]) -> Result<DynamicImage, String> {
         Ok(picture)
     };
     std::panic::catch_unwind(read)
-        .map_err(|_| "the picture is damaged".to_owned())?
-        .map_err(|e| format!("the picture cannot be read: {e}"))
+        .map_err(|_| t!("the picture is damaged").to_owned())?
+        .map_err(|e| t!("the picture cannot be read: {}", e))
 }
 
 /// The picture for the tags: unchanged if possible, otherwise a JPEG whose longer
 /// side has at most `max` pixels.
 pub fn for_tags(data: &[u8], max: Option<u32>) -> Result<Vec<u8>, String> {
     check(data)?;
-    let size = imagesize::blob_size(data).map_err(|e| format!("the picture: {e}"))?;
+    let size = imagesize::blob_size(data).map_err(|e| t!("the picture: {}", e))?;
     let max = max.unwrap_or(u32::MAX);
     let fits = size.width.max(size.height) <= max as usize;
     if fits && matches!(image_type(data), Some("image/jpeg" | "image/png")) {
@@ -75,7 +76,7 @@ pub fn for_tags(data: &[u8], max: Option<u32>) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, 90)
         .encode_image(&on_white(picture))
-        .map_err(|e| format!("converting the picture: {e}"))?;
+        .map_err(|e| t!("converting the picture: {}", e))?;
     Ok(out)
 }
 
@@ -91,7 +92,7 @@ pub fn thumbnail(data: &[u8], side: u32) -> Result<Vec<u8>, String> {
     let mut out = Vec::new();
     JpegEncoder::new_with_quality(&mut out, 82)
         .encode_image(&on_white(picture))
-        .map_err(|e| format!("converting the picture: {e}"))?;
+        .map_err(|e| t!("converting the picture: {}", e))?;
     Ok(out)
 }
 

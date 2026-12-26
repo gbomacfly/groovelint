@@ -4,7 +4,9 @@
 use crate::db::File;
 use crate::edit::{self, id3v1, Field, Fields};
 use crate::filename;
+use crate::i18n::tr;
 use crate::journal::{Plan, Values};
+use crate::t;
 use crate::Track;
 use regex::{Regex, RegexBuilder};
 use serde::{Deserialize, Serialize};
@@ -131,9 +133,9 @@ fn list(fields: &[Field]) -> &[Field] {
 
 fn names(fields: &[Field]) -> String {
     if fields.is_empty() {
-        return "the main fields".to_owned();
+        return t!("the main fields").to_owned();
     }
-    let names: Vec<&str> = fields.iter().map(|f| f.name()).collect();
+    let names: Vec<&str> = fields.iter().map(|f| tr(f.name())).collect();
     names.join(", ")
 }
 
@@ -141,43 +143,44 @@ impl Step {
     /// For titles and lists.
     pub fn describe(&self) -> String {
         match self {
-            Self::Set { field, values } if values.is_empty() => format!("Empty {}", field.name()),
+            Self::Set { field, values } if values.is_empty() => t!("Empty {}", tr(field.name())),
             Self::Set { field, values } => {
-                format!("Set {} to “{}”", field.name(), values.join("; "))
+                t!("Set {} to “{}”", tr(field.name()), values.join("; "))
             }
             Self::Replace {
                 fields, find, with, ..
-            } => format!("Replace “{find}” with “{with}” in {}", names(fields)),
+            } => t!("Replace “{}” with “{}” in {}", find, with, names(fields)),
             Self::Case { fields, to } => {
                 let to = match to {
-                    Case::Title => "Every Word",
-                    Case::Sentence => "Only the first",
-                    Case::Upper => "UPPER CASE",
-                    Case::Lower => "lower case",
+                    Case::Title => t!("Every Word"),
+                    Case::Sentence => t!("Only the first"),
+                    Case::Upper => t!("UPPER CASE"),
+                    Case::Lower => t!("lower case"),
                 };
-                format!("Write {} as “{to}”", names(fields))
+                t!("Write {} as “{}”", names(fields), to)
             }
             Self::Clean { fields } => {
-                format!("Clean up spaces and HTML codes in {}", names(fields))
+                t!("Clean up spaces and HTML codes in {}", names(fields))
             }
             Self::Copy {
                 from,
                 to,
                 only_empty,
             } => {
-                let end = if *only_empty {
-                    " where that is empty"
-                } else {
-                    ""
-                };
-                format!("Copy {} to {}{end}", from.name(), to.name())
+                let (from, to) = (tr(from.name()), tr(to.name()));
+                match only_empty {
+                    true => t!("Copy {} to {} where that is empty", from, to),
+                    false => t!("Copy {} to {}", from, to),
+                }
             }
-            Self::Compose { to, pattern } => format!("Build {} from {pattern}", to.name()),
-            Self::Number { start, .. } => format!("Number tracks from {start}"),
-            Self::Names { pattern, .. } if pattern.is_empty() => "Tags from file names".to_owned(),
-            Self::Names { pattern, .. } => format!("Tags from {pattern}"),
+            Self::Compose { to, pattern } => t!("Build {} from {}", tr(to.name()), pattern),
+            Self::Number { start, .. } => t!("Number tracks from {}", start),
+            Self::Names { pattern, .. } if pattern.is_empty() => {
+                t!("Tags from file names").to_owned()
+            }
+            Self::Names { pattern, .. } => t!("Tags from {}", pattern),
             Self::Id3v1 { sync } => sync.describe().to_owned(),
-            Self::Id3v2 { version } => format!("Convert to ID3v2.{version}"),
+            Self::Id3v2 { version } => t!("Convert to ID3v2.{}", version),
         }
     }
 
@@ -196,7 +199,7 @@ impl Step {
                 whole_words,
             } => {
                 if find.is_empty() {
-                    return Err("Enter what to search for.".to_owned());
+                    return Err(t!("Enter what to search for.").to_owned());
                 }
                 let mut text = match regex {
                     true => find.clone(),
@@ -210,7 +213,7 @@ impl Step {
                     .case_insensitive(!match_case)
                     .size_limit(1 << 20)
                     .build()
-                    .map_err(|e| format!("The search pattern does not work: {e}"))?;
+                    .map_err(|e| t!("The search pattern does not work: {}", e))?;
                 // "$1" only means something in patterns
                 let with = match regex {
                     true => with.clone(),
@@ -219,10 +222,10 @@ impl Step {
                 Ready::Replace(list(fields), found, with)
             }
             Self::Id3v2 { version } if !matches!(version, 3 | 4) => {
-                return Err("Tags can be converted to ID3v2.3 or ID3v2.4.".to_owned())
+                return Err(t!("Tags can be converted to ID3v2.3 or ID3v2.4.").to_owned())
             }
             Self::Copy { from, to, .. } if from == to => {
-                return Err("Choose two different fields.".to_owned())
+                return Err(t!("Choose two different fields.").to_owned())
             }
             Self::Compose { to, pattern } => Ready::Compose(*to, parts(pattern)?),
             Self::Names {
@@ -360,12 +363,12 @@ fn parts(pattern: &str) -> Result<Vec<Part>, String> {
         let end = start
             + rest[start..]
                 .find('>')
-                .ok_or("A “>” is missing in the pattern.")?;
+                .ok_or(t!("A “>” is missing in the pattern."))?;
         if start > 0 {
             out.push(Part::Text(rest[..start].to_owned()));
         }
         let name = &rest[start + 1..end];
-        let field = Field::by_name(name).ok_or_else(|| format!("There is no field <{name}>."))?;
+        let field = Field::by_name(name).ok_or_else(|| t!("There is no field <{}>.", name))?;
         out.push(Part::Field(field));
         rest = &rest[end + 1..];
     }
@@ -373,7 +376,7 @@ fn parts(pattern: &str) -> Result<Vec<Part>, String> {
         out.push(Part::Text(rest.to_owned()));
     }
     if !out.iter().any(|p| matches!(p, Part::Field(_))) {
-        return Err("The pattern needs at least one field such as <artist>.".to_owned());
+        return Err(t!("The pattern needs at least one field such as <artist>.").to_owned());
     }
     Ok(out)
 }
@@ -535,7 +538,11 @@ pub fn plan(files: &[(&Path, &File)], steps: &[Step]) -> Result<Planned, String>
     for (i, (library, f)) in files.iter().enumerate() {
         let name = f.path.to_string_lossy();
         if !edit::supported(&f.path) {
-            left_out.push(format!("{name}: this file type cannot be changed yet"));
+            left_out.push(format!(
+                "{}: {}",
+                name,
+                t!("this file type cannot be changed yet")
+            ));
             continue;
         }
         let mp3 = edit::is_mp3(&f.path);
@@ -569,7 +576,7 @@ pub fn plan(files: &[(&Path, &File)], steps: &[Step]) -> Result<Planned, String>
         };
         if let [Ready::Names(o)] = ready.as_slice() {
             if filename::read(&f.path, o).is_none() {
-                left_out.push(format!("{name}: the name does not fit the pattern"));
+                left_out.push(t!("{}: the name does not fit the pattern", name));
                 continue;
             }
         }

@@ -27,7 +27,7 @@
     };
     const span = document.createElement("span");
     span.className = "moves";
-    span.append(move("↑", "Up", -1), move("↓", "Down", 1));
+    span.append(move("↑", _("Up"), -1), move("↓", _("Down"), 1));
     li.prepend(span);
     li.draggable = true;
   }

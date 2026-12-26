@@ -1,5 +1,6 @@
 //! Comparing albums with MusicBrainz.
 
+use super::activity::{self, Background};
 use super::covers::load;
 use super::files::store_plans;
 use super::*;
@@ -8,6 +9,7 @@ use crate::online::Progress;
 use groovelint_core::album::Album;
 use groovelint_core::db::{File, MatchResult};
 use groovelint_core::matching::{self, Match, Names, Part, Ranked, Release, Take, MOST};
+use groovelint_core::{i18n, t, text};
 
 /// Albums of one preview for many.
 const MAX_ALBUMS: usize = 200;
@@ -141,7 +143,7 @@ fn about(r: &Release, m: &Match) -> String {
     let (here, all) = (m.pairs.len(), r.tracks());
     match here == all {
         true => format!("{} – {}", r.artist, r.title),
-        false => format!("{} – {}, {here} of {all} tracks", r.artist, r.title),
+        false => t!("{} – {}, {} of {} tracks", r.artist, r.title, here, all),
     }
 }
 
@@ -167,7 +169,9 @@ pub(super) async fn album(State(app): State<Arc<App>>, Query(s): Query<Subject>)
         let files = all.map(|a| a.files).unwrap_or_default();
         Ok(match find(&files, &s.folder, &s.album) {
             Some(_) => html(ui::matching::album(&app, &view, &s)),
-            None => not_found("This album is not there (any more), or it cannot be compared."),
+            None => not_found(t!(
+                "This album is not there (any more), or it cannot be compared."
+            )),
         })
     })
     .await
@@ -289,14 +293,14 @@ pub(super) async fn decide(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let back = ui::matching::url(s.lib, &s.folder, &s.album);
         let config = app.fresh_view()?.config.clone();
         let bad = |text: &str| {
-            let page = html(ui::message("This does not work", text));
+            let page = html(ui::message(t!("This does not work"), text));
             Ok((StatusCode::BAD_REQUEST, page).into_response())
         };
         let Some(all) = load(&app, s.lib, &s.folder)? else {
-            return bad("This music folder is unknown.");
+            return bad(t!("This music folder is unknown."));
         };
         let Some(album) = find(&all.files, &s.folder, &s.album) else {
-            return bad("This album is not there (any more).");
+            return bad(t!("This album is not there (any more)."));
         };
         match action.as_str() {
             "on" => {
@@ -315,14 +319,16 @@ pub(super) async fn decide(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             }
             "plan" => {
                 if !config.may_write(&all.library.path) {
-                    return bad(
-                        "groovelint may not change files here yet. Allow it in the settings.",
-                    );
+                    return bad(t!(
+                        "groovelint may not change files here yet. Allow it in the settings."
+                    ));
                 }
                 let id = s.release.as_deref().unwrap_or_default();
                 let release = match app.online.release(&config.online, id) {
                     Ok(Some(r)) => r,
-                    Ok(None) => return bad("MusicBrainz does not know this release (any more)."),
+                    Ok(None) => {
+                        return bad(t!("MusicBrainz does not know this release (any more)."))
+                    }
                     Err(e) => return bad(&e),
                 };
                 let take = take_from(&form);
@@ -334,12 +340,13 @@ pub(super) async fn decide(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 let release = release.named(take.names, &config.online.language);
                 let root = &all.library.path;
                 let (plans, left) = matching::plan(root, &album, &release, &found, &take, true);
-                let title = format!(
+                let title = t!(
                     "Tags of MusicBrainz for {} – {}",
-                    release.artist, release.title
+                    release.artist,
+                    release.title
                 );
                 return Ok(match store_plans(&app, title, &plans, &left)? {
-                    Err(e) => html(ui::message("Nothing to do", &e)),
+                    Err(e) => html(ui::message(t!("Nothing to do"), &e)),
                     Ok(run) => {
                         let row = MatchResult {
                             release: release.id.clone(),
@@ -510,21 +517,16 @@ fn start(app: &Arc<App>, folder: &str, again: bool, listen: bool) -> Result<()> 
         return Ok(());
     }
     let app = app.clone();
+    let language = i18n::current();
     std::thread::Builder::new()
         .name("matching".into())
         .spawn(move || {
-            let _end = End(&app);
+            let about = (text!("Compare albums with MusicBrainz"), "/match");
+            let _job =
+                Background::begin(&app, language, about, |o| activity::stopped(&o.match_job));
             compare_all(&app, open, listen);
         })?;
     Ok(())
-}
-
-struct End<'a>(&'a App);
-
-impl Drop for End<'_> {
-    fn drop(&mut self) {
-        lock(&self.0.online.match_job).running = false;
-    }
 }
 
 fn compare_all(app: &App, open: Vec<(i64, String, String)>, listen: bool) {
@@ -593,8 +595,8 @@ fn plan_sure(app: &App, folder: &str, incomplete: bool) -> Result<Response> {
         lib.is_some_and(|l| config.may_write(&l.path))
     };
     if rows.iter().any(|r| !writable(r)) {
-        let text = "groovelint may not change files here yet. Allow it in the settings.";
-        let page = html(ui::message("This does not work", text));
+        let text = t!("groovelint may not change files here yet. Allow it in the settings.");
+        let page = html(ui::message(t!("This does not work"), text));
         return Ok((StatusCode::BAD_REQUEST, page).into_response());
     }
     let mut run = None;
@@ -627,7 +629,7 @@ fn plan_sure(app: &App, folder: &str, incomplete: bool) -> Result<Response> {
         let mut db = lock(&app.db);
         let id = match run {
             Some(id) => id,
-            None => *run.insert(db.new_run("Tags of MusicBrainz", now(), &[])?),
+            None => *run.insert(db.new_run(t!("Tags of MusicBrainz"), now(), &[])?),
         };
         db.extend_run(id, &plans, &[])?;
         let result = MatchResult {

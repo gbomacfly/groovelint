@@ -7,6 +7,7 @@ use crate::db::File;
 use crate::edit::{self, Field, Fields};
 use crate::journal::{Plan, Values};
 use crate::steps::Planned;
+use crate::t;
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
@@ -495,8 +496,12 @@ fn pairs(files: &[&File], release: &Release, heard: &[Heard]) -> Vec<Pair> {
     out
 }
 
-fn many(n: usize, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+fn many_tracks(n: usize) -> String {
+    t!("{} track|{} tracks", n)
+}
+
+fn many_files(n: usize) -> String {
+    t!("{} file|{} files", n)
 }
 
 /// How many tracks the whole album has.
@@ -581,8 +586,8 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
             n if n == album.files.len() => Tone::Good,
             _ => Tone::Doubt,
         };
-        let files = many(album.files.len(), "file");
-        say(tone, format!("{same} of {files} recognized by their sound"));
+        let files = many_files(album.files.len());
+        say(tone, t!("{} of {} recognized by their sound", same, files));
     }
     // enough to do without any tags
     let sound = same >= 3 && same == album.files.len();
@@ -604,7 +609,7 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
         };
         say(
             tone,
-            format!("{equal} of {} titles are the same", titled.len()),
+            t!("{} of {} titles are the same", equal, titled.len()),
         );
     }
     let off: Vec<i64> = pairs
@@ -620,8 +625,8 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
         Some(most) if most <= SAME_LENGTH_MS => say(
             Tone::Good,
             match (most + 500) / 1000 {
-                0 => "All lengths agree".to_owned(),
-                s => format!("All lengths agree, at most {s} s apart"),
+                0 => t!("All lengths agree").to_owned(),
+                s => t!("All lengths agree, at most {} s apart", s),
             },
         ),
         Some(most) => {
@@ -631,7 +636,7 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
             } else {
                 Tone::Doubt
             };
-            let text = format!(
+            let text = t!(
                 "{} of {} lengths differ, by up to {} s",
                 far,
                 off.len(),
@@ -639,7 +644,7 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
             );
             say(tone, text);
         }
-        None if !pairs.is_empty() => say(Tone::Doubt, "No lengths to compare".to_owned()),
+        None if !pairs.is_empty() => say(Tone::Doubt, t!("No lengths to compare").to_owned()),
         None => {}
     }
     let elsewhere = pairs.iter().filter(|p| {
@@ -651,28 +656,19 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
     let elsewhere = elsewhere.count();
     match elsewhere {
         0 => {}
-        n => say(
-            Tone::Doubt,
-            format!("{} at another place", many(n, "track")),
-        ),
+        n => say(Tone::Doubt, t!("{} at another place", many_tracks(n))),
     }
     let missing = songs.len() - pairs.len();
     let left = album.files.len() - pairs.len();
     match (missing, left) {
-        (0, 0) => say(
-            Tone::Good,
-            format!("All {} are there", many(songs.len(), "track")),
-        ),
+        (0, 0) => say(Tone::Good, t!("All {} are there", many_tracks(songs.len()))),
         _ => {
             if missing > 0 {
-                let text = format!("{} of {} missing here", many(missing, "track"), songs.len());
+                let text = t!("{} of {} missing here", many_tracks(missing), songs.len());
                 say(Tone::Doubt, text);
             }
             if left > 0 {
-                say(
-                    Tone::Bad,
-                    format!("{} not on this release", many(left, "file")),
-                );
+                say(Tone::Bad, t!("{} not on this release", many_files(left)));
             }
         }
     }
@@ -689,16 +685,16 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
         .collect();
     let total = (!totals.is_empty()).then(|| totals.iter().all(|(_, same)| *same));
     if let Some((own, _)) = totals.iter().find(|(_, same)| !same) {
-        let text = format!(
+        let text = t!(
             "Your tags say {}, this release has {}",
-            many(*own, "track"),
+            many_tracks(*own),
             songs.len()
         );
         say(Tone::Doubt, text);
     } else if missing > 0 && total == Some(true) {
         say(
             Tone::Good,
-            "The number of tracks in your tags is the same".to_owned(),
+            t!("The number of tracks in your tags is the same").to_owned(),
         );
     }
 
@@ -723,9 +719,9 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
     if let Some(a) = title {
         add(a, 12.0);
         match a {
-            a if a > 0.95 => say(Tone::Good, "The album title is the same".to_owned()),
-            a if a > 0.7 => say(Tone::Doubt, "The album title is similar".to_owned()),
-            _ => say(Tone::Bad, "The album title is different".to_owned()),
+            a if a > 0.95 => say(Tone::Good, t!("The album title is the same").to_owned()),
+            a if a > 0.7 => say(Tone::Doubt, t!("The album title is similar").to_owned()),
+            _ => say(Tone::Bad, t!("The album title is different").to_owned()),
         }
     }
     let both = album.artist.as_deref().is_some_and(is_various) || album.kind == Kind::Compilation;
@@ -746,10 +742,10 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
     if let Some(a) = artist {
         add(a, 13.0);
         match a {
-            _ if both && a > 0.9 => say(Tone::Good, "Both are compilations".to_owned()),
-            a if a > 0.9 => say(Tone::Good, "The artist is the same".to_owned()),
-            a if a > 0.7 => say(Tone::Doubt, "The artist is similar".to_owned()),
-            _ => say(Tone::Bad, "The artist is different".to_owned()),
+            _ if both && a > 0.9 => say(Tone::Good, t!("Both are compilations").to_owned()),
+            a if a > 0.9 => say(Tone::Good, t!("The artist is the same").to_owned()),
+            a if a > 0.7 => say(Tone::Doubt, t!("The artist is similar").to_owned()),
+            _ => say(Tone::Bad, t!("The artist is different").to_owned()),
         }
     }
     let year = |d: &str| d.get(..4).and_then(|y| y.parse::<i32>().ok());
@@ -760,20 +756,26 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
     if let (1, Some(theirs)) = (dates.len(), year(&release.date)) {
         let own = *dates.first().expect("there is one");
         if own == theirs {
-            say(Tone::Good, format!("Released in {own}"));
+            say(Tone::Good, t!("Released in {}", own));
         } else if Some(own) == year(&release.first_date) {
-            let text =
-                format!("Your year {own} is that of the first edition, this one is from {theirs}");
+            let text = t!(
+                "Your year {} is that of the first edition, this one is from {}",
+                own,
+                theirs
+            );
             say(Tone::Doubt, text);
         } else {
             say(
                 Tone::Doubt,
-                format!("Released in {theirs}, your tags say {own}"),
+                t!("Released in {}, your tags say {}", theirs, own),
             );
         }
     }
     if tagged_release(album).is_some_and(|id| id == release.id) {
-        say(Tone::Good, "Your tags name this very release".to_owned());
+        say(
+            Tone::Good,
+            t!("Your tags name this very release").to_owned(),
+        );
     }
 
     let score = (100.0 * sum / weight).round() as u32;
@@ -926,14 +928,14 @@ impl Part {
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::Title => "Title",
-            Self::Artist => "Artist",
-            Self::Album => "Album",
-            Self::AlbumArtist => "Album artist",
-            Self::Numbers => "Track and disc numbers",
-            Self::Date => "Date",
-            Self::Label => "Label, catalogue number, barcode",
-            Self::Ids => "MusicBrainz IDs",
+            Self::Title => t!("Title"),
+            Self::Artist => t!("Artist"),
+            Self::Album => t!("Album"),
+            Self::AlbumArtist => t!("Album artist"),
+            Self::Numbers => t!("Track and disc numbers"),
+            Self::Date => t!("Date"),
+            Self::Label => t!("Label, catalogue number, barcode"),
+            Self::Ids => t!("MusicBrainz IDs"),
         }
     }
 }
@@ -1104,7 +1106,7 @@ fn plan_file(
     complete: bool,
 ) -> Result<Option<Plan>, String> {
     if !edit::supported(&file.path) {
-        return Err("this file type cannot be changed yet".to_owned());
+        return Err(t!("this file type cannot be changed yet").to_owned());
     }
     let mut wanted = wanted(&file.path, release, song, take, edition, complete);
     wanted.retain(|(p, ..)| take.replace.contains(p) || take.fill.contains(p));
@@ -1182,7 +1184,7 @@ pub fn plan_single(
     replace: bool,
 ) -> Result<Option<Plan>, String> {
     if !edit::supported(path) {
-        return Err("this file type cannot be changed yet".to_owned());
+        return Err(t!("this file type cannot be changed yet").to_owned());
     }
     let mut wanted = vec![
         (Field::Title, vec![new.title.clone()]),

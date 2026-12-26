@@ -3,6 +3,7 @@
 use crate::db::File;
 use crate::edit::{self, supported, Field, Fields};
 use crate::journal::{Plan, Values};
+use crate::t;
 use std::path::{Path, PathBuf};
 
 /// Tried in this order if no pattern is given; the first that fits wins.
@@ -50,7 +51,7 @@ impl Pattern {
         let levels = levels.collect::<Result<Vec<_>, _>>()?;
         let any = levels.iter().flatten().any(|p| matches!(p, Part::Field(_)));
         any.then_some(Self { levels })
-            .ok_or_else(|| "the pattern contains no field, such as <artist>".to_owned())
+            .ok_or_else(|| t!("the pattern contains no field, such as <artist>").to_owned())
     }
 
     pub fn fields(&self) -> impl Iterator<Item = Field> + '_ {
@@ -85,7 +86,7 @@ fn level(text: &str) -> Result<Vec<Part>, String> {
             rest = &rest[token..];
             continue;
         }
-        let end = rest.find('>').ok_or("a < without its >")?;
+        let end = rest.find('>').ok_or(t!("a < without its >"))?;
         let part = match rest[1..end].to_lowercase().replace([' ', '_'], "").as_str() {
             "artist" => Part::Field(Field::Artist),
             "title" => Part::Field(Field::Title),
@@ -94,10 +95,10 @@ fn level(text: &str) -> Result<Vec<Part>, String> {
             "track" | "tracknumber" => Part::Field(Field::TrackNumber),
             "genre" => Part::Field(Field::Genre),
             "skip" => Part::Skip,
-            other => return Err(format!("unknown field <{other}>")),
+            other => return Err(t!("unknown field <{}>", other)),
         };
         if matches!(parts.last(), Some(Part::Field(_) | Part::Skip)) {
-            return Err("two fields need something between them".to_owned());
+            return Err(t!("two fields need something between them").to_owned());
         }
         parts.push(part);
         rest = &rest[end + 1..];

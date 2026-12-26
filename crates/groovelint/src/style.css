@@ -2,8 +2,13 @@
   --bg: #f5f7f6; --card: #fff; --text: #1a2423; --muted: #5a6967; --line: #d5dddb;
   --accent: #0b6b5d; --on-accent: #fff; --warn: #8a4b00; --warn-bg: #fdf0dc;
 }
+/* dark: chosen, or as the system is set; both have to be the same */
+:root[data-theme=dark] {
+    --bg: #111817; --card: #1a2322; --text: #e4ebe9; --muted: #9aaba8; --line: #2f3c3a;
+    --accent: #5cc9b5; --on-accent: #0c1a17; --warn: #f5bd6b; --warn-bg: #33270f;
+}
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme=light]) {
     --bg: #111817; --card: #1a2322; --text: #e4ebe9; --muted: #9aaba8; --line: #2f3c3a;
     --accent: #5cc9b5; --on-accent: #0c1a17; --warn: #f5bd6b; --warn-bg: #33270f;
   }
@@ -90,7 +95,29 @@ textarea { width: 100%; }
 .columns { columns: 10rem; }
 .columns label { break-inside: avoid; }
 
-.top nav { display: flex; flex-wrap: wrap; gap: .25rem 1rem; white-space: nowrap; }
+.top nav { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; white-space: nowrap; }
+.top nav > a[aria-current], .top summary.on { font-weight: 650; }
+.top .menu { position: relative; margin: 0; }
+.top .menu summary { color: var(--accent); cursor: pointer; }
+.top .menu > div { position: absolute; z-index: 20; top: calc(100% + .4rem); left: -.75rem; min-width: 12rem; padding: .4rem;
+  display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--card); box-shadow: 0 6px 20px #0003; }
+.top .menu:last-child > div { left: auto; right: 0; }
+/* closed ones would still make the page wider */
+.top .menu:not([open]) > div { display: none; }
+.top .menu > div a { padding: .4rem .6rem; border-radius: 5px; text-decoration: none; }
+.top .menu > div a:hover { background: var(--bg); }
+.top .menu form { display: grid; gap: .5rem; margin-top: .4rem; padding: .6rem; border-top: 1px solid var(--line); }
+.top .menu label { display: grid; gap: .15rem; font-size: .85rem; color: var(--muted); }
+#jobs { margin-left: .3rem; padding: 0 .4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent); font-size: .75rem; font-weight: 650; }
+a#scan { text-decoration: none; }
+a#scan:hover { text-decoration: underline; }
+.jobs { margin-bottom: 1rem; }
+ol.jobs { padding: 0; list-style: none; }
+.jobs li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .6rem .9rem; margin-bottom: .4rem;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.jobs li > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: .1rem .75rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.jobs progress { flex-basis: 100%; width: 100%; height: .5rem; margin-top: .3rem; accent-color: var(--accent); }
+.jobs .problem { flex-basis: 100%; color: var(--warn); }
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin: 0 0 1rem; }
 main .notice { margin: 1rem 0; }
 .merge { position: sticky; top: 0; display: flex; flex-wrap: wrap; align-items: end; gap: .75rem 1.25rem; margin-bottom: 1rem;
@@ -125,6 +152,9 @@ td button { white-space: nowrap; }
 @media (max-width: 45rem) {
   .albums > li { grid-template-columns: minmax(0, 1fr); }
   #scan { margin-left: 0; order: 1; flex-basis: 100%; }
+  .top .menu { position: static; }
+  .findings li { flex-wrap: wrap; }
+  .top .menu > div, .top .menu:last-child > div { left: 0; right: 0; }
 }
 
 .login { max-width: 24rem; padding-top: 12vh; }
@@ -375,8 +405,8 @@ main.wide { max-width: none; }
 #files tr:hover .play, #files tr.cursor .play, #files .play.on { opacity: 1; }
 #files .play.on { background: var(--accent); color: var(--on-accent); }
 @media (hover: none) { #files .play { opacity: .75; } }
-.artwork .play::after { content: "Listen"; }
-.artwork .play.on::after { content: "Pause"; }
+.artwork .play::after { content: attr(data-listen); }
+.artwork .play.on::after { content: attr(data-pause); }
 .plays .artwork .play { display: inline-flex; align-items: center; gap: .4rem; width: auto; height: auto; padding: .25rem .7rem; border-radius: 6px; font-size: .85rem; }
 .c-play { min-width: 0; padding-right: 0; }
 #player { position: fixed; z-index: 8; inset: auto 0 0; display: grid; grid-template-columns: minmax(8rem, 1fr) auto minmax(10rem, 2fr) auto 6rem auto;

@@ -7,6 +7,7 @@ use groovelint_core::album::Kind;
 use groovelint_core::cover::{self, Plans};
 use groovelint_core::db::File;
 use groovelint_core::journal::hash;
+use groovelint_core::t;
 use std::collections::HashMap;
 
 /// The picture and the names of many tracks.
@@ -139,11 +140,13 @@ pub(super) async fn edit(State(app): State<Arc<App>>, Query(q): Query<EditQuery>
     blocking(move || {
         let view = app.fresh_view()?;
         let Some(folder) = load(&app, q.lib, &q.folder)? else {
-            return Ok(not_found("This music folder is unknown."));
+            return Ok(not_found(t!("This music folder is unknown.")));
         };
         let (files, loose) = own(&folder.files, Path::new(&q.folder));
         if files.is_empty() {
-            return Ok(not_found("There is no music in this folder (any more)."));
+            return Ok(not_found(t!(
+                "There is no music in this folder (any more)."
+            )));
         }
         let mut others = Vec::new();
         if let Some(lib) = q.from_lib {
@@ -230,7 +233,7 @@ impl Form {
 }
 
 fn bad_request(text: &str) -> Response {
-    let page = html(ui::message("This does not work", text));
+    let page = html(ui::message(t!("This does not work"), text));
     (StatusCode::BAD_REQUEST, page).into_response()
 }
 
@@ -247,7 +250,7 @@ pub(super) async fn plan(State(app): State<Arc<App>>, body: Multipart) -> Reply 
         let name = get("folder");
         let library = get("lib").parse().unwrap_or(-1);
         let Some(folder) = load(&app, library, name)? else {
-            return Ok(bad_request("This music folder is unknown."));
+            return Ok(bad_request(t!("This music folder is unknown.")));
         };
         let (files, loose) = own(&folder.files, Path::new(name));
         let image = match get("source").strip_prefix("online:") {
@@ -260,7 +263,7 @@ pub(super) async fn plan(State(app): State<Arc<App>>, body: Multipart) -> Reply 
         let image = match image {
             Ok(Some(i)) => i,
             Err(e) => return Ok(bad_request(&e)),
-            Ok(None) => return Ok(bad_request("Choose a picture first.")),
+            Ok(None) => return Ok(bad_request(t!("Choose a picture first."))),
         };
         let max = get("size")
             .parse()
@@ -292,8 +295,8 @@ pub(super) async fn plan(State(app): State<Arc<App>>, body: Multipart) -> Reply 
             plans.save(root, Path::new(name), &here, &image);
         }
         let title = match name {
-            "" => "Cover".to_owned(),
-            name => format!("Cover for {name}"),
+            "" => t!("Cover").to_owned(),
+            name => t!("Cover for {}", name),
         };
         finish(&app, &title, plans)
     })
@@ -328,16 +331,18 @@ fn finish(app: &App, title: &str, plans: Plans) -> Result<Response> {
     let refused = plans.refused.len();
     if plans.plans.is_empty() {
         return Ok(match plans.refused.first() {
-            Some((path, why)) => bad_request(&format!(
-                "{refused} files cannot be changed, for example {}: {why}.",
-                path.to_string_lossy()
+            Some((path, why)) => bad_request(&t!(
+                "{} files cannot be changed, for example {}: {}.",
+                refused,
+                path.to_string_lossy(),
+                why
             )),
             None => to_run(None),
         });
     }
     let title = match refused {
         0 => title.to_owned(),
-        n => format!("{title} ({n} files cannot be changed)"),
+        n => t!("{} ({} files cannot be changed)", title, n),
     };
     let mut db = lock(&app.db);
     let run = db.new_run(&title, now(), &[])?;
@@ -466,12 +471,12 @@ pub(super) async fn plan_all(State(app): State<Arc<App>>, body: Bytes) -> Reply 
         let max = max.filter(|n| (100..=5000).contains(n));
         let embed = field(&form, "action") == Some("embed");
         let mut title = match embed {
-            true => "Embed cover files",
-            false => "Save embedded covers as files",
+            true => t!("Embed cover files"),
+            false => t!("Save embedded covers as files"),
         }
         .to_owned();
         if !folder.is_empty() {
-            title += &format!(" in {folder}");
+            title += &format!(" {}", t!("in {}", folder));
         }
         let mut run = None;
         let mut refused = Plans::default();

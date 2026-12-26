@@ -3,6 +3,7 @@
 
 use super::{read, read_id3v1, Field, Fields};
 use crate::journal::Values;
+use crate::t;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -41,11 +42,11 @@ impl Sync {
 
     pub fn describe(self) -> &'static str {
         match self {
-            Self::Off => "Leave ID3v1 alone",
-            Self::ToV1 => "ID3v2 → ID3v1: make ID3v1 a copy",
-            Self::ToV2 => "ID3v1 → ID3v2: fill in what is missing",
-            Self::Both => "Both directions: fill gaps in ID3v2, then copy it to ID3v1",
-            Self::Remove => "Fill gaps in ID3v2, then remove ID3v1",
+            Self::Off => t!("Leave ID3v1 alone"),
+            Self::ToV1 => t!("ID3v2 → ID3v1: make ID3v1 a copy"),
+            Self::ToV2 => t!("ID3v1 → ID3v2: fill in what is missing"),
+            Self::Both => t!("Both directions: fill gaps in ID3v2, then copy it to ID3v1"),
+            Self::Remove => t!("Fill gaps in ID3v2, then remove ID3v1"),
         }
     }
 }

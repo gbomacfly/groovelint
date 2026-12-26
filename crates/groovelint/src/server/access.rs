@@ -4,12 +4,13 @@ use super::*;
 use crate::login::{COOKIE, DAYS};
 use axum::http::Uri;
 use base64::prelude::{Engine, BASE64_STANDARD};
+use groovelint_core::t;
 
 /// There need not be a login, so at least other websites must not be able to change
 /// anything through the browser of a visitor.
 pub(super) async fn protect(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     if request.method() == Method::POST && !same_origin(request.headers()) {
-        return (StatusCode::FORBIDDEN, "request from another website").into_response();
+        return (StatusCode::FORBIDDEN, t!("request from another website")).into_response();
     }
     let (method, uri) = (request.method().clone(), request.uri().clone());
     let refused = refused(&app, &method, &uri, request.headers().clone()).await;
@@ -102,7 +103,7 @@ async fn refused(
         if right.await.unwrap_or(false) {
             return None;
         }
-        return Some((StatusCode::UNAUTHORIZED, "wrong password").into_response());
+        return Some((StatusCode::UNAUTHORIZED, t!("wrong password")).into_response());
     }
     // scripts and programs cannot do anything with a login page
     let page = *method == Method::GET
@@ -111,7 +112,7 @@ async fn refused(
             .is_none_or(|d| d == "document")
         && !path.starts_with("/api/");
     if !page {
-        return Some((StatusCode::UNAUTHORIZED, "login needed").into_response());
+        return Some((StatusCode::UNAUTHORIZED, t!("login needed")).into_response());
     }
     let next = uri.path_and_query().map_or("/", |p| p.as_str());
     let query = form_urlencoded::Serializer::new(String::new())
@@ -121,16 +122,12 @@ async fn refused(
 }
 
 fn busy() -> Response {
-    let text = "too many attempts, try again in a few seconds";
+    let text = t!("too many attempts, try again in a few seconds");
     (StatusCode::TOO_MANY_REQUESTS, text).into_response()
 }
 
 fn session(headers: &HeaderMap) -> Option<&str> {
-    let all = headers.get_all(header::COOKIE).iter();
-    let mut pairs = all
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'));
-    pairs.find_map(|p| p.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+    crate::look::cookie(headers, COOKIE)
 }
 
 /// For scripts: `curl -u any:password`.
@@ -242,16 +239,16 @@ pub(super) async fn page(State(app): State<Arc<App>>) -> Reply {
 pub(super) fn change_password(app: &App, form: &[(String, String)]) -> Result<Option<String>> {
     let get = |name: &str| field(form, name).unwrap_or_default();
     if app.login.needed() && !app.login.is_right(get("old")) {
-        return Ok(Some("The present password is wrong.".to_owned()));
+        return Ok(Some(t!("The present password is wrong.").to_owned()));
     }
     if !get("remove").is_empty() {
         return Ok(app.login.set("").err().map(|e| e.to_string()));
     }
     if get("new").is_empty() {
-        return Ok(Some("Enter a new password.".to_owned()));
+        return Ok(Some(t!("Enter a new password.").to_owned()));
     }
     if get("new") != get("again") {
-        return Ok(Some("The two new passwords are different.".to_owned()));
+        return Ok(Some(t!("The two new passwords are different.").to_owned()));
     }
     Ok(app.login.set(get("new")).err().map(|e| e.to_string()))
 }
@@ -260,7 +257,7 @@ pub(super) async fn set_password(State(app): State<Arc<App>>, body: Bytes) -> Re
     let form = fields(&body);
     let error = blocking(move || change_password(&app, &form));
     if let Some(e) = error.await? {
-        let page = html(ui::message("Not changed", &e));
+        let page = html(ui::message(t!("Not changed"), &e));
         return Ok((StatusCode::BAD_REQUEST, page).into_response());
     }
     Ok(Redirect::to("/access").into_response())

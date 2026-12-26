@@ -10,6 +10,7 @@ use crate::playlist::{self, Entry, Format, Place, Playlist};
 use crate::sort::{self, Sort, Template};
 use crate::walk::Stamp;
 use crate::{cue, embedded_cover};
+use crate::{n, t};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
@@ -46,16 +47,16 @@ pub enum Kind {
 
 impl Kind {
     pub const ALL: [(Self, &'static str); 10] = [
-        (Self::All, "Everything"),
+        (Self::All, n!("Everything")),
         (Self::Playlist, "Playlists"),
-        (Self::Smart, "Smart playlists"),
-        (Self::Genre, "Genres"),
-        (Self::Artist, "Artists"),
-        (Self::AlbumArtist, "Album artists"),
-        (Self::Album, "Albums"),
-        (Self::Year, "Years"),
-        (Self::Folder, "Folders"),
-        (Self::Search, "Search"),
+        (Self::Smart, n!("Smart playlists")),
+        (Self::Genre, n!("Genres")),
+        (Self::Artist, n!("Artists")),
+        (Self::AlbumArtist, n!("Album artists")),
+        (Self::Album, n!("Albums")),
+        (Self::Year, n!("Years")),
+        (Self::Folder, n!("Folders")),
+        (Self::Search, n!("Search")),
     ];
 
     fn group(self) -> Option<Group> {
@@ -90,7 +91,8 @@ pub struct Smart<'a> {
 impl Smart<'_> {
     fn files(&self, name: &str, db: &Db, libraries: &[Library]) -> Result<Picked, String> {
         let list = self.lists.iter().find(|a| a.name == name);
-        let list = list.ok_or_else(|| format!("the smart playlist {name:?} is unknown"))?;
+        let list =
+            list.ok_or_else(|| t!("the smart playlist {} is unknown", format!("{name:?}")))?;
         smart_files(list, db, libraries, self.now)
     }
 }
@@ -177,7 +179,7 @@ pub fn named_list<'l, 'n>(
     name: &'n str,
     libraries: &'l [Library],
 ) -> Result<(&'l Library, &'n Path), String> {
-    let unknown = || format!("the playlist {name:?} is unknown");
+    let unknown = || t!("the playlist {} is unknown", format!("{name:?}"));
     let (id, path) = name.split_once(':').ok_or_else(unknown)?;
     let library = libraries.iter().find(|l| l.id.to_string() == id);
     let path = Path::new(path);
@@ -237,18 +239,18 @@ impl Default for Profile {
 pub const PRESETS: [(&str, &str, &str); 3] = [
     (
         "dj",
-        "DJ software",
-        "Traktor, rekordbox, Serato: folders by genre, copies keep their place and cue points",
+        n!("DJ software"),
+        n!("Traktor, rekordbox, Serato: folders by genre, copies keep their place and cue points"),
     ),
     (
         "usb",
-        "USB stick",
-        "Players and TVs: folders by artist, covers up to 800 pixels",
+        n!("USB stick"),
+        n!("Players and TVs: folders by artist, covers up to 800 pixels"),
     ),
     (
         "car",
-        "Car radio",
-        "Plain letters, short names, small covers, ID3v2.3, no FLAC",
+        n!("Car radio"),
+        n!("Plain letters, short names, small covers, ID3v2.3, no FLAC"),
     ),
 ];
 
@@ -282,26 +284,27 @@ impl Profile {
     }
 
     pub fn check(&self) -> Result<(), String> {
-        let fail = |e: &str| Err(format!("export {:?}: {e}", self.name));
+        let fail = |e: &str| Err(t!("export {}: {}", format!("{:?}", self.name), e));
         if sort::name(&self.name).is_none_or(|n| n == "_") {
-            return Err("an export needs a name".to_owned());
+            return Err(t!("an export needs a name").to_owned());
         }
         let folder = Path::new(&self.folder);
         let inside = |c: Component<'_>| matches!(c, Component::Normal(_) | Component::RootDir);
         if !folder.is_absolute() || folder.parent().is_none() || !folder.components().all(inside) {
-            return fail("the target needs a full path, such as /export/usb");
+            return fail(t!("the target needs a full path, such as /export/usb"));
         }
         if self.what.kind != Kind::All && self.what.values.is_empty() {
-            return fail("choose what to copy");
+            return fail(t!("choose what to copy"));
         }
         if !self.template.is_empty() {
-            Template::parse(&self.template).map_err(|e| format!("export {:?}: {e}", self.name))?;
+            Template::parse(&self.template)
+                .map_err(|e| t!("export {}: {}", format!("{:?}", self.name), e))?;
         }
         if !matches!(self.id3v2, 0 | 3 | 4) {
-            return fail("tags can be converted to ID3v2.3 or ID3v2.4");
+            return fail(t!("tags can be converted to ID3v2.3 or ID3v2.4"));
         }
         if self.longest != 0 && self.longest < 12 {
-            return fail("names need room for at least 12 characters");
+            return fail(t!("names need room for at least 12 characters"));
         }
         Ok(())
     }
@@ -409,15 +412,15 @@ type Manifest = BTreeMap<String, BTreeMap<String, Known>>;
 fn manifest(folder: &Path) -> Result<Manifest, String> {
     match fs::read(folder.join(MANIFEST)) {
         Ok(data) => serde_json::from_slice(&data)
-            .map_err(|e| format!("{MANIFEST} in the target is damaged: {e}")),
+            .map_err(|e| t!("{} in the target is damaged: {}", MANIFEST, e)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Manifest::new()),
-        Err(e) => Err(format!("reading the target: {e}")),
+        Err(e) => Err(t!("reading the target: {}", e)),
     }
 }
 
 fn save_manifest(folder: &Path, all: &Manifest) -> Result<(), String> {
     let data = serde_json::to_vec(all).map_err(|e| e.to_string())?;
-    put(folder, Path::new(MANIFEST), &data).map_err(|e| format!("writing to the target: {e}"))
+    put(folder, Path::new(MANIFEST), &data).map_err(|e| t!("writing to the target: {}", e))
 }
 
 /// Writes a small file in one step.
@@ -508,7 +511,7 @@ pub fn target(profile: &Profile, libraries: &[Library]) -> Result<PathBuf, Strin
     let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
     let above = folder.parent().unwrap_or(&folder);
     if !folder.is_dir() && (above.parent().is_none() || !above.is_dir()) {
-        return Err(format!(
+        return Err(t!(
             "{} is not there. Is the drive mounted, and in Docker the folder as a volume?",
             folder.display()
         ));
@@ -520,7 +523,7 @@ pub fn target(profile: &Profile, libraries: &[Library]) -> Result<PathBuf, Strin
     for l in libraries {
         let music = real(&l.path);
         if full.starts_with(&music) || music.starts_with(&full) {
-            return Err("the target must not be in a music folder, or contain one".to_owned());
+            return Err(t!("the target must not be in a music folder, or contain one").to_owned());
         }
     }
     Ok(folder)
@@ -609,7 +612,7 @@ pub fn plan(
     };
     let mut files = profile.what.files(db, libraries, smart)?;
     if files.is_empty() {
-        return Err("nothing fits, so there is nothing to copy".to_owned());
+        return Err(t!("nothing fits, so there is nothing to copy").to_owned());
     }
     let types: Vec<String> = profile.types.iter().map(|t| t.to_lowercase()).collect();
     let ending = |p: &Path| {
@@ -621,7 +624,7 @@ pub fn plan(
     let all = files.len();
     files.retain(|(_, f)| types.is_empty() || types.contains(&ending(&f.path)));
     if files.len() < all {
-        let text = format!("{} files of other types are left out", all - files.len());
+        let text = t!("{} files of other types are left out", all - files.len());
         out.notes.push((PathBuf::new(), text));
     }
 
@@ -690,7 +693,7 @@ pub fn plan(
                         _ => "unknown".to_owned(),
                     };
                     if old.is_none() {
-                        let text = format!("goes to “{OTHERS}”: {why}");
+                        let text = t!("goes to “{}”: {}", OTHERS, why);
                         out.notes.push((f.path.clone(), text));
                     }
                     Path::new(OTHERS).join(f.path.file_name().unwrap_or_default())
@@ -710,7 +713,7 @@ pub fn plan(
             let known = own.get(&name);
             let is_foreign = known.is_none() && there.is_some();
             if is_foreign || foreign.contains(&name.to_lowercase()) {
-                let text = "there is another file in the target, which stays".to_owned();
+                let text = t!("there is another file in the target, which stays").to_owned();
                 out.notes.push((f.path.clone(), text));
                 continue;
             }
@@ -790,7 +793,7 @@ pub fn plan(
                 texts.push((sheet.path.clone(), to, data));
             }
             _ => {
-                let text = "the cue sheet cannot be copied".to_owned();
+                let text = t!("the cue sheet cannot be copied").to_owned();
                 out.notes.push((sheet.path.clone(), text));
             }
         }
@@ -833,7 +836,7 @@ pub fn plan(
         let name = to.to_string_lossy().into_owned();
         let old = fs::read(folder.join(&to)).ok();
         if old.is_some() && !own.contains_key(&name) {
-            let text = "there is another one in the target, which stays".to_owned();
+            let text = t!("there is another one in the target, which stays").to_owned();
             out.notes.push((path, text));
             continue;
         }
@@ -1010,8 +1013,7 @@ pub fn run(
         };
         match result {
             Ok(None) => {
-                let text = "this is another recording now; the copy stays because another \
-                            program has written into it. Delete it to get the new one";
+                let text = t!("this is another recording now; the copy stays because another program has written into it. Delete it to get the new one");
                 out.notes.push(named(&c.from, text));
             }
             Ok(Some(done)) => {
@@ -1041,8 +1043,8 @@ pub fn run(
                 );
                 if full || !folder.is_dir() {
                     finished = Err(match full {
-                        true => "the target is full".to_owned(),
-                        false => "the target has disappeared".to_owned(),
+                        true => t!("the target is full").to_owned(),
+                        false => t!("the target has disappeared").to_owned(),
                     });
                     break;
                 }
@@ -1186,7 +1188,7 @@ fn update(
         let result = change().map_err(io::Error::other).and_then(|()| {
             place(&path, &to, None, || match Stamp::of(&to)? == before {
                 true => Ok(()),
-                false => Err(io::Error::other("another program is changing the copy")),
+                false => Err(io::Error::other(t!("another program is changing the copy"))),
             })
         });
         let _ = fs::remove_file(&path);
@@ -1268,7 +1270,7 @@ fn copy(
     let changed = match prepared(profile, &source, c.cover.as_deref(), covers, work) {
         Ok(changed) => changed,
         Err(e) => {
-            note = Some(format!("copied as it is: {e}"));
+            note = Some(t!("copied as it is: {}", e));
             None
         }
     };

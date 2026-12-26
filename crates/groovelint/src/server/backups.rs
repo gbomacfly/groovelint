@@ -3,6 +3,7 @@
 use super::*;
 use crate::backup::{self, State as Outcome};
 use groovelint_core::config::{remote_name, Every};
+use groovelint_core::{i18n, t, text};
 
 #[derive(Default, Clone)]
 pub struct Backups {
@@ -26,12 +27,17 @@ pub(super) fn work(app: &App, db: &Db, queue: &mpsc::Receiver<()>) {
             continue;
         }
         lock(&app.backups).running = true;
+        i18n::set(*lock(&app.language));
+        let began = Instant::now();
         let state = backup::run(db, &app.paths, &config, None);
         report(&state);
+        let failed = || state.targets.iter().find_map(|t| t.error.clone());
+        let problem = state.error.clone().or_else(failed);
         *lock(&app.backups) = Backups {
             running: false,
             state,
         };
+        app.ended(text!("Backup"), "/backup", began, problem);
     }
 }
 
@@ -88,7 +94,7 @@ pub(super) async fn page(State(app): State<Arc<App>>) -> Reply {
 }
 
 fn refuse(text: &str) -> Response {
-    let page = html(ui::message("This does not work", text));
+    let page = html(ui::message(t!("This does not work"), text));
     (StatusCode::BAD_REQUEST, page).into_response()
 }
 
@@ -144,7 +150,7 @@ fn add_target(app: &App, form: &[(String, String)]) -> Result<()> {
         p if p.is_empty() => String::new(),
         p => p
             .parse::<u16>()
-            .context("the port has to be a number")?
+            .context(t!("the port has to be a number"))?
             .to_string(),
     };
     let config = app.fresh_view()?;
@@ -152,7 +158,7 @@ fn add_target(app: &App, form: &[(String, String)]) -> Result<()> {
     let used = others.any(|r| remote_name(r) == Ok(&name));
     match get("kind").as_str() {
         "sftp" => {
-            anyhow::ensure!(!get("host").is_empty(), "the server is missing");
+            anyhow::ensure!(!get("host").is_empty(), "{}", t!("the server is missing"));
             // the file wants the key in one line
             let key = field(form, "key")
                 .unwrap_or_default()
@@ -208,7 +214,11 @@ fn add_target(app: &App, form: &[(String, String)]) -> Result<()> {
         }
         _ => {
             let known = backup::remotes(paths)?;
-            anyhow::ensure!(known.contains(&name), "rclone does not know {name:?}");
+            anyhow::ensure!(
+                known.contains(&name),
+                "{}",
+                t!("rclone does not know {}", format!("{name:?}"))
+            );
         }
     }
     app.change_config(|c| {
@@ -233,7 +243,7 @@ pub(super) async fn test(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let result = blocking(move || {
         // only what is set up, no free choice of commands
         if !app.fresh_view()?.config.backup.remotes.contains(&target) {
-            return Ok(Err("this target is unknown".to_owned()));
+            return Ok(Err(t!("this target is unknown").to_owned()));
         }
         Ok(backup::try_remote(&app.paths, &target).map_err(|e| format!("{e:#}")))
     });
@@ -253,7 +263,7 @@ pub(super) async fn download(State(app): State<Arc<App>>, UrlPath(name): UrlPath
         })
     });
     let Some((name, data)) = data.await? else {
-        return Ok(not_found("There is no such backup."));
+        return Ok(not_found(t!("There is no such backup.")));
     };
     let headers = [
         (header::CONTENT_TYPE, "application/gzip".to_owned()),

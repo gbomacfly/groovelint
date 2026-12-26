@@ -1,6 +1,7 @@
 //! The page for action groups.
 
 use super::*;
+use groovelint_core::t;
 
 pub fn page(app: &App, view: &View) -> Html {
     let groups = &view.config.action_group;
@@ -17,29 +18,28 @@ pub fn page(app: &App, view: &View) -> Html {
     let mut kinds = tools::all(true);
     kinds.push(tools::set());
     super::page(
-        "Action groups",
+        t!("Action groups"),
         html! {
             (header(app, view, "/groups"))
             main {
-                h1 { "Action groups" }
+                h1 { (t!("Action groups")) }
                 p .muted {
-                    "Several steps under one name, run one after the other as a single change with one preview and one undo. "
-                    "Run them here on a folder"
-                    @if view.config.has(Feature::Files) { ", or on chosen files in the " a href="/files" { "file browser" } }
+                    (t!("Several steps under one name, run one after the other as a single change with one preview and one undo. Run them here on a folder"))
+                    @if view.config.has(Feature::Files) { (t!(", or on chosen files in the")) " " a href="/files" { (t!("file browser")) } }
                     "."
                 }
                 div .cards {
                 @for g in groups {
                     section .group {
                         h2 { (visible(&g.name)) }
-                        @if g.steps.is_empty() { p .muted { "No steps yet." } }
+                        @if g.steps.is_empty() { p .muted { (t!("No steps yet.")) } }
                         ol {
                             @for (i, s) in g.steps.iter().enumerate() {
                                 li {
                                     span { (visible(&s.describe())) }
                                     span .actions {
-                                        @if i > 0 { (button(&g.name, "up", Some(i), "Up")) }
-                                        (button(&g.name, "drop", Some(i), "Remove"))
+                                        @if i > 0 { (button(&g.name, "up", Some(i), t!("Up"))) }
+                                        (button(&g.name, "drop", Some(i), t!("Remove")))
                                     }
                                 }
                             }
@@ -48,11 +48,11 @@ pub fn page(app: &App, view: &View) -> Html {
                             form .merge method="post" action="/groups/run" {
                                 input type="hidden" name="group" value=(g.name);
                                 (folder_input(""))
-                                button .primary { "Preview" }
+                                button .primary { (t!("Preview")) }
                             }
                         }
                         details .add {
-                            summary { "Add a step" }
+                            summary { (t!("Add a step")) }
                             @for (kind, title, inputs) in &kinds {
                                 details {
                                     summary { (title) }
@@ -61,20 +61,20 @@ pub fn page(app: &App, view: &View) -> Html {
                                         input type="hidden" name="what" value="add";
                                         input type="hidden" name="action" value=(kind);
                                         (inputs)
-                                        div .actions { button { "Add" } }
+                                        div .actions { button { (t!("Add")) } }
                                     }
                                 }
                             }
                         }
-                        (button(&g.name, "delete", None, "Delete this group"))
+                        (button(&g.name, "delete", None, t!("Delete this group")))
                     }
                 }
                 form method="post" action="/groups" {
                     fieldset {
-                        legend { "New group" }
+                        legend { (t!("New group")) }
                         input type="hidden" name="what" value="create";
-                        label { "Name" input type="text" name="group" required placeholder="for example: Tidy up new music"; }
-                        div .actions { button .primary { "Create" } }
+                        label { (t!("Name")) input type="text" name="group" required placeholder=(t!("for example: Tidy up new music")); }
+                        div .actions { button .primary { (t!("Create")) } }
                     }
                 }
                 }

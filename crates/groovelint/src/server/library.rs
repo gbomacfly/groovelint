@@ -1,11 +1,14 @@
 //! Pages for artists, albums and genres: what there is, and what the internet knows.
 
+use super::activity::{self, Background};
 use super::*;
 use crate::online::{album_name, cache_name, musicbrainz, Known, Progress};
 use groovelint_core::album::key;
 use groovelint_core::config::Online;
 use groovelint_core::db::File;
+use groovelint_core::i18n::{self, Language};
 use groovelint_core::overview::{albums, Item, Kind, Owned};
+use groovelint_core::{t, text};
 
 pub const CARDS: usize = 120;
 
@@ -107,15 +110,6 @@ pub(super) async fn countries(State(app): State<Arc<App>>) -> Reply {
     Ok(html(page.await?))
 }
 
-/// Also after a panic: or nobody could ever start it again.
-struct End<'a>(&'a Mutex<Progress>);
-
-impl Drop for End<'_> {
-    fn drop(&mut self) {
-        lock(self.0).running = false;
-    }
-}
-
 /// Starts or stops looking up all artists in the background.
 pub(super) async fn look_up(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let form = fields(&body);
@@ -134,9 +128,10 @@ pub(super) async fn look_up(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 };
                 drop(p);
                 let worker = app.clone();
+                let language = i18n::current();
                 std::thread::Builder::new()
                     .name("countries".into())
-                    .spawn(move || look_up_all(&worker, &open))?;
+                    .spawn(move || look_up_all(&worker, &open, language))?;
             }
         }
         Ok(Redirect::to("/library/countries").into_response())
@@ -144,8 +139,12 @@ pub(super) async fn look_up(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     .await
 }
 
-fn look_up_all(app: &App, artists: &[String]) {
-    let _end = End(&app.online.progress);
+fn look_up_all(app: &App, artists: &[String], language: Option<&'static Language>) {
+    let about = (
+        text!("Look up where artists come from"),
+        "/library/countries",
+    );
+    let _job = Background::begin(app, language, about, |o| activity::stopped(&o.progress));
     // a server that is down would be asked in vain for every single artist
     const FAILURES: usize = 5;
     let mut failures = 0;
@@ -188,8 +187,8 @@ pub(super) async fn show(State(app): State<Arc<App>>, Query(s): Query<Subject>) 
         let view = app.fresh_view()?;
         let files = files(&app, &s)?;
         if files.is_empty() {
-            let text = "There is nothing of it in your library (any more).";
-            let page = ui::message("Not found", text);
+            let text = t!("There is nothing of it in your library (any more).");
+            let page = ui::message(t!("Not found"), text);
             return Ok((StatusCode::NOT_FOUND, html(page)).into_response());
         }
         let (albums, single) = albums(&files);
@@ -316,9 +315,10 @@ fn start_refresh(app: &Arc<App>, all: bool) -> Result<()> {
         };
     }
     let app = app.clone();
+    let language = i18n::current();
     std::thread::Builder::new()
         .name("refresh".into())
-        .spawn(move || renew(&app, &old))?;
+        .spawn(move || renew(&app, &old, language))?;
     Ok(())
 }
 
@@ -337,8 +337,12 @@ pub(super) fn keep_fresh(app: &Arc<App>) {
     }
 }
 
-fn renew(app: &App, all: &[(String, String)]) {
-    let _end = End(&app.online.refresh);
+fn renew(app: &App, all: &[(String, String)], language: Option<&'static Language>) {
+    let about = (
+        text!("Refresh information from the internet"),
+        "/settings#online",
+    );
+    let _job = Background::begin(app, language, about, |o| activity::stopped(&o.refresh));
     let mut failed = 0;
     for (kind, name) in all {
         let config = app.view().config.online.clone();
@@ -450,9 +454,8 @@ pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body
                     t => musicbrainz::id(t),
                 };
                 let Some(id) = id else {
-                    let text = "Please paste an address such as https://musicbrainz.org/artist/… \
-                                or the ID at its end.";
-                    let page = ui::message("This is no MusicBrainz address", text);
+                    let text = t!("Please paste an address such as https://musicbrainz.org/artist/… or the ID at its end.");
+                    let page = ui::message(t!("This is no MusicBrainz address"), text);
                     return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
                 };
                 app.change_config(|c| {

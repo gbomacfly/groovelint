@@ -4,60 +4,65 @@ use crate::album::{disc_folder, key, Album, Kind};
 use crate::config::Config;
 use crate::db::{Cover, File};
 use crate::genre;
+use crate::i18n::{Text, Value};
 use crate::text::{hidden_char, visible};
 use crate::Track;
+use crate::{n, text};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 /// All rules with a short explanation, in the order they are shown.
 pub const RULES: &[(&str, &str)] = &[
-    ("unreadable", "Damaged files whose tags cannot be read"),
+    ("unreadable", n!("Damaged files whose tags cannot be read")),
     (
         "filename-hidden",
-        "Invisible or private characters in file or folder names",
+        n!("Invisible or private characters in file or folder names"),
     ),
-    ("tag-missing", "Required tags that are empty"),
+    ("tag-missing", n!("Required tags that are empty")),
     (
         "tag-inconsistent",
-        "Different album titles or album artists within an album",
+        n!("Different album titles or album artists within an album"),
     ),
     (
         "tag-case",
-        "Titles in CAPITALS or all in lower case (switch it on in the settings)",
+        n!("Titles in CAPITALS or all in lower case (switch it on in the settings)"),
     ),
-    ("whitespace", "Spaces at the start or end of tags"),
-    ("html-entity", "HTML code such as &amp; in tags"),
+    ("whitespace", n!("Spaces at the start or end of tags")),
+    ("html-entity", n!("HTML code such as &amp; in tags")),
     (
         "genre-merged",
-        "Genres you have merged before that have turned up again",
+        n!("Genres you have merged before that have turned up again"),
     ),
-    ("genre-unknown", "Genres that are not in your list"),
+    ("genre-unknown", n!("Genres that are not in your list")),
     (
         "disc-missing",
-        "Only some tracks of a set have a disc number",
+        n!("Only some tracks of a set have a disc number"),
     ),
     (
         "track-missing",
-        "Gaps in the numbering or missing tracks at the end",
+        n!("Gaps in the numbering or missing tracks at the end"),
     ),
-    ("track-duplicate", "The same track number twice"),
+    ("track-duplicate", n!("The same track number twice")),
     (
         "cue-wrong",
-        "Cue sheets that name another file than the one next to them",
+        n!("Cue sheets that name another file than the one next to them"),
     ),
-    ("cover-missing", "No cover, neither as file nor embedded"),
-    ("cover-small", "The best cover is smaller than you want"),
+    (
+        "cover-missing",
+        n!("No cover, neither as file nor embedded"),
+    ),
+    ("cover-small", n!("The best cover is smaller than you want")),
     (
         "path-wrong",
-        "Files that are not where your path template puts them (switch it on under Sort)",
+        n!("Files that are not where your path template puts them (switch it on under Sort)"),
     ),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Finding {
     pub rule: &'static str,
-    pub message: String,
+    pub message: Text,
     /// Affected files, relative to the library root. Empty if it is the album.
     pub files: Vec<String>,
 }
@@ -126,32 +131,43 @@ pub fn check(album: &Album<'_>, covers: &Covers, config: &Config) -> Vec<Finding
 }
 
 fn hidden_names(album: &Album<'_>, out: &mut Vec<Finding>) {
-    let hint = |c: char| match c {
-        // how macOS and Samba store characters that Windows shares do not allow
-        '\u{f020}' => " (stands for a quotation mark)",
-        '\u{f021}' => " (stands for *)",
-        '\u{f022}' => " (stands for :, shown as / on a Mac)",
-        '\u{f023}' => " (stands for <)",
-        '\u{f024}' => " (stands for >)",
-        '\u{f025}' => " (stands for ?)",
-        '\u{f026}' => " (stands for a backslash)",
-        '\u{f027}' => " (stands for |)",
-        '\u{f028}' => " (stands for a space at the end)",
-        '\u{f029}' => " (stands for a dot at the end)",
-        _ => "",
+    let hint = |c: char| {
+        Some(match c {
+            // how macOS and Samba store characters that Windows shares do not allow
+            '\u{f020}' => Value::from(text!("a quotation mark")),
+            '\u{f021}' => Value::from("*"),
+            '\u{f022}' => Value::from(text!(":, shown as / on a Mac")),
+            '\u{f023}' => Value::from("<"),
+            '\u{f024}' => Value::from(">"),
+            '\u{f025}' => Value::from("?"),
+            '\u{f026}' => Value::from(text!("a backslash")),
+            '\u{f027}' => Value::from("|"),
+            '\u{f028}' => Value::from(text!("a space at the end")),
+            '\u{f029}' => Value::from(text!("a dot at the end")),
+            _ => return None,
+        })
     };
-    let message = |what: &str, name: &str, c: char| {
-        format!(
-            "hidden character in {what} \"{}\"{}",
-            visible(name),
-            hint(c)
-        )
+    let message = |folder: bool, name: &str, c: char| {
+        let what = match folder {
+            true => text!("folder"),
+            false => text!("file"),
+        };
+        let name = visible(name);
+        match hint(c) {
+            Some(h) => text!(
+                "hidden character in {} \"{}\" (stands for {})",
+                what,
+                name,
+                h
+            ),
+            None => text!("hidden character in {} \"{}\"", what, name),
+        }
     };
     let folder = album.folder.to_string_lossy();
     if let Some(c) = hidden_char(&folder) {
         out.push(Finding {
             rule: "filename-hidden",
-            message: message("folder", &folder, c),
+            message: message(true, &folder, c),
             files: Vec::new(),
         });
     }
@@ -161,7 +177,7 @@ fn hidden_names(album: &Album<'_>, out: &mut Vec<Finding>) {
         if let Some(c) = hidden_char(&file) {
             out.push(Finding {
                 rule: "filename-hidden",
-                message: message("file", &file, c),
+                message: message(false, &file, c),
                 files: vec![name(f)],
             });
         }
@@ -182,11 +198,11 @@ fn cue_sheets(album: &Album<'_>, out: &mut Vec<Finding>) {
         };
         out.push(Finding {
             rule: "cue-wrong",
-            message: format!(
-                "{:?} names the file {:?}, but it is {:?}",
-                short(&s.path),
-                s.names.as_deref().unwrap_or_default(),
-                short(&f.path)
+            message: text!(
+                "\"{}\" names the file \"{}\", but it is \"{}\"",
+                visible(&short(&s.path)),
+                visible(s.names.as_deref().unwrap_or_default()),
+                visible(&short(&f.path))
             ),
             files: vec![name(f)],
         });
@@ -207,19 +223,29 @@ fn genres(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
         if let Some(target) = config.genre_map.get(genre) {
             out.push(Finding {
                 rule: "genre-merged",
-                message: format!("genre {genre:?} should be {target:?}"),
+                message: text!("genre {} should be {}", quoted(genre), quoted(target)),
                 files,
             });
             continue;
         }
         let similar = config.genres.iter().find(|k| key(k) == key(genre));
-        let hint = similar.map_or(String::new(), |k| format!(", did you mean {k:?}?"));
         out.push(Finding {
             rule: "genre-unknown",
-            message: format!("genre {genre:?} is not in your list{hint}"),
+            message: match similar {
+                Some(k) => text!(
+                    "genre {} is not in your list, did you mean {}?",
+                    quoted(genre),
+                    quoted(k)
+                ),
+                None => text!("genre {} is not in your list", quoted(genre)),
+            },
             files,
         });
     }
+}
+
+fn quoted(text: &str) -> String {
+    format!("{text:?}")
 }
 
 fn name(f: &File) -> String {
@@ -231,7 +257,7 @@ fn unreadable(album: &Album<'_>, out: &mut Vec<Finding>) {
         if let Err(e) = &f.track {
             out.push(Finding {
                 rule: "unreadable",
-                message: format!("cannot read tags: {e}"),
+                message: text!("cannot read tags: {}", e),
                 files: vec![name(f)],
             });
         }
@@ -284,14 +310,25 @@ fn missing_tags(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
     for (files, fields) in groups {
         out.push(Finding {
             rule: "tag-missing",
-            message: format!(
-                "no {} on {} of {total} tracks",
-                fields.join(", "),
-                files.len()
+            message: text!(
+                "no {} on {} of {} tracks",
+                list(&fields),
+                files.len(),
+                total
             ),
             files,
         });
     }
+}
+
+/// Names of fields, one after another.
+fn list(fields: &[&'static str]) -> Value {
+    let mut all = fields.iter().rev();
+    let last = Text::new(all.next().unwrap_or(&""), Vec::new());
+    let text = all.fold(last, |rest, f| {
+        text!("{}, {}", Text::new(f, Vec::new()), rest)
+    });
+    text.into()
 }
 
 fn inconsistent(album: &Album<'_>, out: &mut Vec<Finding>) {
@@ -306,7 +343,12 @@ fn inconsistent(album: &Album<'_>, out: &mut Vec<Finding>) {
             let spellings: Vec<String> = spellings.iter().map(|s| format!("{s:?}")).collect();
             out.push(Finding {
                 rule: "tag-inconsistent",
-                message: format!("{field} is {main:?}, but also {}", spellings.join(", ")),
+                message: text!(
+                    "{} is {}, but also {}",
+                    Text::new(field, Vec::new()),
+                    quoted(&main),
+                    spellings.join(", ")
+                ),
                 files: odd.iter().map(|(f, _)| name(f)).collect(),
             });
         }
@@ -328,8 +370,8 @@ pub(crate) fn shouting<'a>(album: &Album<'a>) -> Option<(&'static str, Vec<&'a F
     };
     let count = titles().count();
     let tests: [(&str, Test); 2] = [
-        ("in capitals", char::is_lowercase),
-        ("in lower case", char::is_uppercase),
+        (n!("{} titles in capitals, e.g. {}"), char::is_lowercase),
+        (n!("{} titles in lower case, e.g. {}"), char::is_uppercase),
     ];
     tests.into_iter().find_map(|(text, other)| {
         let hits: Vec<_> = titles().filter(|(_, t)| !t.contains(other)).collect();
@@ -343,7 +385,7 @@ fn case(album: &Album<'_>, out: &mut Vec<Finding>) {
     if let Some((text, files, example)) = shouting(album) {
         out.push(Finding {
             rule: "tag-case",
-            message: format!("{} titles {text}, e.g. {example:?}", files.len()),
+            message: Text::new(text, vec![files.len().into(), quoted(example).into()]),
             files: files.into_iter().map(name).collect(),
         });
     }
@@ -351,11 +393,15 @@ fn case(album: &Album<'_>, out: &mut Vec<Finding>) {
 
 fn dirty_text(album: &Album<'_>, out: &mut Vec<Finding>) {
     type Test = fn(&str) -> bool;
-    let tests: [(&'static str, &str, Test); 2] = [
-        ("whitespace", "stray spaces in", |v| {
+    let tests: [(&'static str, &'static str, Test); 2] = [
+        ("whitespace", n!("stray spaces in {}, e.g. {}"), |v| {
             v != v.trim() && !v.trim().is_empty()
         }),
-        ("html-entity", "HTML code in", has_html_entity),
+        (
+            "html-entity",
+            n!("HTML code in {}, e.g. {}"),
+            has_html_entity,
+        ),
     ];
     for (rule, text, test) in tests {
         for (field, get) in TEXT {
@@ -373,7 +419,10 @@ fn dirty_text(album: &Album<'_>, out: &mut Vec<Finding>) {
             if let Some((_, example)) = hits.first() {
                 out.push(Finding {
                     rule,
-                    message: format!("{text} {field}, e.g. {example:?}"),
+                    message: Text::new(
+                        text,
+                        vec![Text::new(field, Vec::new()).into(), quoted(example).into()],
+                    ),
                     files: hits.iter().map(|(f, _)| name(f)).collect(),
                 });
             }
@@ -434,7 +483,7 @@ fn track_numbers(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
     if !without_disc.is_empty() && discs.keys().any(|d| *d > 1) {
         out.push(Finding {
             rule: "disc-missing",
-            message: format!(
+            message: text!(
                 "no disc number on {} of {} tracks, the others have one",
                 without_disc.len(),
                 album.tracks().count()
@@ -449,15 +498,14 @@ fn track_numbers(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
     let (mut present, mut expected) = (0, 0);
     let mut previous_last = 0;
     for (disc_number, disc) in &discs {
-        let place = if several {
-            format!(" on disc {disc_number}")
-        } else {
-            String::new()
-        };
+        let on = several.then_some(*disc_number);
         for (n, files) in disc.tracks.iter().filter(|(_, f)| f.len() > 1) {
             out.push(Finding {
                 rule: "track-duplicate",
-                message: format!("track {n}{place} exists {} times", files.len()),
+                message: match on {
+                    Some(d) => text!("track {} on disc {} exists {} times", n, d, files.len()),
+                    None => text!("track {} exists {} times", n, files.len()),
+                },
                 files: files.clone(),
             });
         }
@@ -489,12 +537,22 @@ fn track_numbers(album: &Album<'_>, config: &Config, out: &mut Vec<Finding>) {
         if !missing.is_empty() {
             gaps.push(Finding {
                 rule: "track-missing",
-                message: format!(
-                    "{} of {} tracks missing{place}: {}",
-                    missing.len(),
-                    end - start + 1,
-                    ranges(&missing)
-                ),
+                message: {
+                    let (some, all) = (missing.len(), end - start + 1);
+                    let which = ranges(&missing);
+                    match on {
+                        Some(d) => {
+                            text!(
+                                "{} of {} tracks missing on disc {}: {}",
+                                some,
+                                all,
+                                d,
+                                which
+                            )
+                        }
+                        None => text!("{} of {} tracks missing: {}", some, all, which),
+                    }
+                },
                 files: Vec::new(),
             });
         }
@@ -546,13 +604,14 @@ fn cover(album: &Album<'_>, covers: &Covers, config: &Config, out: &mut Vec<Find
     match file.copied().max(embedded) {
         None => finding(
             "cover-missing",
-            "no cover, neither as file nor embedded".to_owned(),
+            text!("no cover, neither as file nor embedded"),
         ),
         // 0: the size could not be determined
         Some(best) if best > 0 && best < i64::from(config.min_cover_pixels) => finding(
             "cover-small",
-            format!(
-                "the best cover has only {best} pixels, wanted are {}",
+            text!(
+                "the best cover has only {} pixels, wanted are {}",
+                best,
                 config.min_cover_pixels
             ),
         ),
@@ -647,7 +706,10 @@ mod tests {
         let found = check(&albums[0], &Covers::new(&[]), &config);
         let rules: Vec<_> = found.iter().map(|f| f.rule).collect();
         assert_eq!(rules, ["tag-missing", "genre-unknown", "track-missing"]);
-        assert!(found[1].message.ends_with("did you mean \"Hip Hop\"?"));
+        assert!(found[1]
+            .message
+            .to_string()
+            .ends_with("did you mean \"Hip Hop\"?"));
     }
 
     #[test]

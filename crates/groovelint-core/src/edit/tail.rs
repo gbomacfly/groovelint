@@ -2,6 +2,7 @@
 //! still read them, so the same fields in there have to change as well.
 
 use super::field::{Field, Fields};
+use crate::t;
 
 const FOOTER: usize = 32;
 const ID3V1: usize = 128;
@@ -48,7 +49,7 @@ impl Tail {
 
     pub fn parse(end: &[u8]) -> Result<Self, String> {
         let (id3v1, rest) = split_id3v1(end);
-        let ape = parse_ape(rest).ok_or("damaged APE tag")?;
+        let ape = parse_ape(rest).ok_or(t!("damaged APE tag"))?;
         let ape_size = ape.as_ref().map_or(0, |a| {
             number(&a.footer, 12) + if a.header { FOOTER } else { 0 }
         });

@@ -1,3 +1,4 @@
+use crate::t;
 use crate::Track;
 use lofty::tag::ItemKey;
 use std::collections::{BTreeMap, HashMap};
@@ -122,8 +123,11 @@ impl<'de> serde::Deserialize<'de> for Field {
         let unknown = || {
             let known: Vec<String> = Self::ALL.iter().map(|f| f.id()).collect();
             let known = known.join(", ");
-            serde::de::Error::custom(format!(
-                "there is no field `{id}`, only {known} and `{PREFIX}NAME`"
+            serde::de::Error::custom(t!(
+                "there is no field `{}`, only {} and `{}NAME`",
+                id,
+                known,
+                PREFIX
             ))
         };
         Self::by_id(&id).ok_or_else(unknown)

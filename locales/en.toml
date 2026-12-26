@@ -1,0 +1,17 @@
+# English is in the source itself. Here are only the texts with another form for a
+# single thing: "one|several". The first value decides.
+language = "English"
+
+[texts]
+"{} files" = "{} file|{} files"
+"{} files: {}" = "{} file: {}|{} files: {}"
+"Change {} files" = "Change {} file|Change {} files"
+"{} tracks" = "{} track|{} tracks"
+"{} new files cannot be sorted yet" = "{} new file cannot be sorted yet|{} new files cannot be sorted yet"
+"Preview for {} files, nothing changed yet" = "Preview for {} file, nothing changed yet|Preview for {} files, nothing changed yet"
+"Try {} files again" = "Try {} file again|Try {} files again"
+"Change the other {} files" = "Change the other {} file|Change the other {} files"
+"{} days ago" = "{} day ago|{} days ago"
+"{} channels" = "{} channel|{} channels"
+"{} entries" = "{} entry|{} entries"
+"{} genres" = "{} genre|{} genres"

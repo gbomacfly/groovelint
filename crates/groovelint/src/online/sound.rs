@@ -3,6 +3,7 @@
 use super::client::server;
 use super::*;
 use groovelint_core::sound;
+use groovelint_core::t;
 use serde_json::Value;
 use std::path::Path;
 
@@ -162,13 +163,13 @@ impl Service {
         let v = self.client.post(&url, &form).map_err(Trouble::Service)?;
         if v["status"] != "ok" {
             let why = match text(&v["error"], "message") {
-                e if e.is_empty() => "no reason given".to_owned(),
+                e if e.is_empty() => t!("no reason given").to_owned(),
                 e => e,
             };
             // 3: invalid fingerprint, 8: invalid duration
             return Err(match v["error"]["code"].as_u64() {
-                Some(3 | 8) => Trouble::File(format!("AcoustID: {why}")),
-                _ => Trouble::Service(format!("AcoustID: {why}")),
+                Some(3 | 8) => Trouble::File(t!("AcoustID: {}", why)),
+                _ => Trouble::Service(t!("AcoustID: {}", why)),
             });
         }
         let all = recordings(&v);

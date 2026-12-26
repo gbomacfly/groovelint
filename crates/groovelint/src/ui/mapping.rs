@@ -2,6 +2,7 @@
 
 use super::*;
 use groovelint_core::genre;
+use groovelint_core::t;
 
 /// What somebody has typed.
 #[derive(Default)]
@@ -33,27 +34,27 @@ pub fn page(app: &App, view: &View, draft: &Draft, error: Option<&str>) -> Html 
         lines.collect()
     });
     super::page(
-        "Genre mapping",
+        t!("Genre mapping"),
         html! {
             (header(app, view, "/genres"))
             main {
-                h1 { "Genre mapping" }
+                h1 { (t!("Genre mapping")) }
                 p .muted {
-                    "Which genre becomes which. Files with an old genre are reported as " code { "genre-merged" }
-                    ", also new ones. Saving changes no files; a preview shows what would happen. Upper and lower case matter. "
-                    a href="/genres" { "Back to the genres" }
+                    (t!("Which genre becomes which. Files with an old genre are reported as")) " " code { "genre-merged" }
+                    (t!(", also new ones. Saving changes no files; a preview shows what would happen. Upper and lower case matter.")) " "
+                    a href="/genres" { (t!("Back to the genres")) }
                 }
-                @if let Some(e) = error { p .notice role="alert" { strong { "Not saved. " } (visible(e)) } }
+                @if let Some(e) = error { p .notice role="alert" { strong { (t!("Not saved.")) " " } (visible(e)) } }
                 @if waiting > 0 {
                     form .notice .row method="post" action="/genres/again" {
-                        span { "Tracks with a genre that this mapping replaces: " (waiting) }
-                        button { "Preview" }
+                        span { (t!("Tracks with a genre that this mapping replaces: {}", waiting)) }
+                        button { (t!("Preview")) }
                     }
                 }
                 @if similar > 0 && draft.added.is_empty() {
                     div .notice .row {
-                        span { (similar) " genres look like other spellings of the same one." }
-                        a .button href="/genres/mapping?suggest=1" { "Fill them in below" }
+                        span { (t!("{} genres look like other spellings of the same one.", similar)) }
+                        a .button href="/genres/mapping?suggest=1" { (t!("Fill them in below")) }
                     }
                 }
                 datalist #known {
@@ -61,50 +62,50 @@ pub fn page(app: &App, view: &View, draft: &Draft, error: Option<&str>) -> Html 
                 }
                 form method="post" action="/genres/mapping" {
                     // Enter must not press the first button, which would remove an entry
-                    button .first-button name="action" value="save" tabindex="-1" aria-hidden="true" { "Save" }
+                    button .first-button name="action" value="save" tabindex="-1" aria-hidden="true" { (t!("Save")) }
                     @if !map.is_empty() {
-                        h2 { (map.len()) " entries" }
+                        h2 { (t!("{} entries", map.len())) }
                         ul .mapping {
                             @for (old, new) in map {
                                 @let new = draft.edited.get(old).unwrap_or(new);
                                 li {
                                     input type="hidden" name="old" value=(old);
-                                    span .old { (tag(Some(old))) @if count(old) > 0 { " " span .muted title="Tracks with this genre" { "(" (count(old)) ")" } } }
+                                    span .old { (tag(Some(old))) @if count(old) > 0 { " " span .muted title=(t!("Tracks with this genre")) { "(" (count(old)) ")" } } }
                                     span aria-hidden="true" { "→" }
-                                    input type="text" name="new" value=(new) list="known" autocomplete="off" aria-label={ "New genre for " (old) };
-                                    button name="remove" value=(old) title="Remove" aria-label={ "Remove " (old) } { "×" }
+                                    input type="text" name="new" value=(new) list="known" autocomplete="off" aria-label={ (t!("New genre for {}", old)) };
+                                    button name="remove" value=(old) title=(t!("Remove")) aria-label={ (t!("Remove {}", old)) } { "×" }
                                     @if !allowed.is_empty() && !allowed.contains(new) {
-                                        span .muted .hint { "Not in your list of allowed genres" }
+                                        span .muted .hint { (t!("Not in your list of allowed genres")) }
                                     }
                                 }
                             }
                         }
                     }
-                    h2 { "Add" }
+                    h2 { (t!("Add")) }
                     ul .mapping {
                         @let empty = (String::new(), String::new());
                         @for (old, new) in draft.added.iter().chain(std::iter::repeat_n(&empty, EMPTY)) {
                             li {
-                                input type="text" name="add_old" value=(old) list="known" autocomplete="off" placeholder="Old genre" aria-label="Old genre";
+                                input type="text" name="add_old" value=(old) list="known" autocomplete="off" placeholder=(t!("Old genre")) aria-label=(t!("Old genre"));
                                 span aria-hidden="true" { "→" }
-                                input type="text" name="add_new" value=(new) list="known" autocomplete="off" placeholder="New genre" aria-label="New genre";
+                                input type="text" name="add_new" value=(new) list="known" autocomplete="off" placeholder=(t!("New genre")) aria-label=(t!("New genre"));
                             }
                         }
                     }
                     div .actions {
-                        button .primary name="action" value="save" { "Save" }
-                        button name="action" value="preview" { "Save and preview" }
+                        button .primary name="action" value="save" { (t!("Save")) }
+                        button name="action" value="preview" { (t!("Save and preview")) }
                     }
                 }
                 details open[draft.text.is_some()] {
-                    summary { "Edit as text" }
+                    summary { (t!("Edit as text")) }
                     form method="post" action="/genres/mapping" {
-                        label { "One per line: old genre → new genre. Also possible: = or a tab. This replaces the whole mapping."
+                        label { (t!("One per line: old genre → new genre. Also possible: = or a tab. This replaces the whole mapping."))
                             textarea name="text" rows="14" spellcheck="false" { (text) }
                         }
                         div .actions {
-                            button name="action" value="save" { "Save" }
-                            button name="action" value="preview" { "Save and preview" }
+                            button name="action" value="save" { (t!("Save")) }
+                            button name="action" value="preview" { (t!("Save and preview")) }
                         }
                     }
                 }

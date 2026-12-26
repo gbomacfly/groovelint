@@ -15,7 +15,7 @@ HEALTHCHECK --interval=60s --timeout=5s --start-period=10s CMD ["/groovelint", "
 ENTRYPOINT ["/groovelint"]
 CMD ["serve", "/music"]
 
-FROM rclone/rclone:1.75.0 AS rclone
+FROM rclone/rclone:1.76.1 AS rclone
 
 FROM small AS with-rclone
 COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone

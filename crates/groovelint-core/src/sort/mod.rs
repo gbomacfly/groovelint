@@ -9,6 +9,7 @@ use crate::album::{self, disc_folder, key, Album, Kind};
 use crate::db::File;
 use crate::journal::{Plan, Values};
 use crate::{is_audio, Track};
+use crate::{n, t};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
@@ -43,18 +44,22 @@ impl Default for Sort {
 
 /// Name, title, and what it is good for.
 pub const PRESETS: [(&str, &str, &str); 4] = [
-    ("genre", "Genre first", "For DJs: genre, artist, album"),
+    (
+        "genre",
+        n!("Genre first"),
+        n!("For DJs: genre, artist, album"),
+    ),
     (
         "artist",
-        "Artist first",
-        "For Jellyfin, Navidrome, Kodi and most others",
+        n!("Artist first"),
+        n!("For Jellyfin, Navidrome, Kodi and most others"),
     ),
     (
         "plex",
         "Plex",
-        "All discs in one folder, 301 is track 1 of disc 3",
+        n!("All discs in one folder, 301 is track 1 of disc 3"),
     ),
-    ("lidarr", "Lidarr", "Like Lidarr with its usual names"),
+    ("lidarr", "Lidarr", n!("Like Lidarr with its usual names")),
 ];
 
 impl Sort {
@@ -100,13 +105,13 @@ impl Sort {
 
     fn templates(&self) -> Result<Templates, String> {
         let one = |name: &str, text: &str| {
-            Template::parse(text).map_err(|e| format!("Template for {name}: {e}"))
+            Template::parse(text).map_err(|e| t!("Template for {}: {}", name, e))
         };
         Ok(Templates {
             album: one("albums", &self.album)?,
-            multidisc: one("several discs", &self.multidisc)?,
+            multidisc: one(t!("several discs"), &self.multidisc)?,
             compilation: one("compilations", &self.compilation)?,
-            single: one("single tracks", &self.single)?,
+            single: one(t!("single tracks"), &self.single)?,
         })
     }
 
@@ -338,11 +343,11 @@ fn places<'a>(files: &'a [File], sort: &Sort) -> Result<Places<'a>, String> {
         let title = a.title.as_deref().map(key);
         for file in &a.files {
             let place = match &file.track {
-                Err(e) => Err(format!("cannot be read: {e}")),
+                Err(e) => Err(t!("cannot be read: {}", e)),
                 Ok(t) if single => Common::single(t).fill(&templates.single, file, t),
                 Ok(t) if t.album.as_deref().map(key) != title => Err(match &t.album {
-                    None => "no album".to_owned(),
-                    Some(_) => "another album than the rest of the folder".to_owned(),
+                    None => t!("no album").to_owned(),
+                    Some(_) => t!("another album than the rest of the folder").to_owned(),
                 }),
                 Ok(t) => {
                     let template = match a.kind {
@@ -475,7 +480,7 @@ impl Places<'_> {
             if let (Some(i), Some(a)) = (i, album) {
                 self.files[i].1 = match disturbed.contains(&a) {
                     false => place,
-                    true => Err("the rest of its album is not in the right place".to_owned()),
+                    true => Err(t!("the rest of its album is not in the right place").to_owned()),
                 };
             }
         }
@@ -513,7 +518,7 @@ impl Places<'_> {
         for i in 0..self.files.len() {
             let folder = self.albums[i].and_then(|a| losers.get(&a));
             if let (Some(folder), true) = (folder, self.moves(i)) {
-                let text = format!("another copy of this album belongs in {}", folder.display());
+                let text = t!("another copy of this album belongs in {}", folder.display());
                 self.stay(i, text);
             }
         }
@@ -526,8 +531,12 @@ impl Places<'_> {
             if let (Err(why), Some(a)) = (place, album) {
                 let name = file.path.file_name().unwrap_or_default().to_string_lossy();
                 stuck.entry(*a).or_insert_with(|| match why.as_str() {
-                    "" => "another part of this album is somewhere else".to_owned(),
-                    why => format!("the album stays together, and {name} cannot move: {why}"),
+                    "" => t!("another part of this album is somewhere else").to_owned(),
+                    why => t!(
+                        "the album stays together, and {} cannot move: {}",
+                        name,
+                        why
+                    ),
                 });
             }
         }
@@ -554,7 +563,7 @@ impl Places<'_> {
             for i in 0..self.files.len() {
                 let Ok(p) = &self.files[i].1 else { continue };
                 if self.moves(i) && *taken.entry(lower(p)).or_insert(i) != i {
-                    lost.push((i, format!("there would be two files named {}", p.display())));
+                    lost.push((i, t!("there would be two files named {}", p.display())));
                 }
             }
             if lost.is_empty() {
@@ -584,7 +593,7 @@ impl Places<'_> {
             }
             if let Some(end) = at.filter(|i| state[*i] == 1) {
                 let from = way.iter().position(|i| *i == end).unwrap_or(0);
-                let why = "files would have to swap their names";
+                let why = t!("files would have to swap their names");
                 out.extend(way[from..].iter().map(|i| (*i, why.to_owned())));
             }
             for i in way {

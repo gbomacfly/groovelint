@@ -8,6 +8,7 @@ use groovelint_core::db::File;
 use groovelint_core::edit::{id3v1::Sync, Field};
 use groovelint_core::fixes;
 use groovelint_core::steps::{plan, Case, Group, Step};
+use groovelint_core::t;
 
 /// Files of one preview.
 const MAX_FILES: usize = 20_000;
@@ -23,9 +24,9 @@ pub(super) fn step(form: &[(String, String)]) -> Answer<Step> {
     let one = |name: &str| match raw(name).as_str() {
         "other" => {
             let own = Field::typed(&raw(&format!("{name}.other")));
-            own.ok_or("Enter the name of the field in plain letters.")
+            own.ok_or(t!("Enter the name of the field in plain letters."))
         }
-        id => Field::by_name(id).ok_or("Choose a field."),
+        id => Field::by_name(id).ok_or(t!("Choose a field.")),
     };
     // empty: the main fields
     let some = |name: &str| match raw(name).as_str() {
@@ -88,13 +89,13 @@ pub(super) fn step(form: &[(String, String)]) -> Answer<Step> {
                 "to_v2" => Sync::ToV2,
                 "both" => Sync::Both,
                 "remove" => Sync::Remove,
-                _ => return Err("Choose a direction.".to_owned()),
+                _ => return Err(t!("Choose a direction.").to_owned()),
             },
         },
         "id3v2" => Step::Id3v2 {
             version: raw("version").parse().unwrap_or(0),
         },
-        _ => return Err("Choose what to do.".to_owned()),
+        _ => return Err(t!("Choose what to do.").to_owned()),
     };
     step.check()?;
     Ok(step)
@@ -106,7 +107,7 @@ pub(super) async fn page(State(app): State<Arc<App>>) -> Reply {
 }
 
 fn refuse(text: &str) -> Response {
-    let page = html(ui::message("This does not work", text));
+    let page = html(ui::message(t!("This does not work"), text));
     (StatusCode::BAD_REQUEST, page).into_response()
 }
 
@@ -130,7 +131,7 @@ fn edit_group(groups: &mut Vec<Group>, form: &[(String, String)]) -> Answer<()> 
     let what = field(form, "what").unwrap_or_default();
     if what == "create" {
         if name.is_empty() || groups.iter().any(|g| g.name == name) {
-            return Err("The group needs a name that is not used yet.".to_owned());
+            return Err(t!("The group needs a name that is not used yet.").to_owned());
         }
         groups.push(Group {
             name,
@@ -139,7 +140,7 @@ fn edit_group(groups: &mut Vec<Group>, form: &[(String, String)]) -> Answer<()> 
         return Ok(());
     }
     let at = groups.iter().position(|g| g.name == name);
-    let at = at.ok_or("This group does not exist (any more).")?;
+    let at = at.ok_or(t!("This group does not exist (any more)."))?;
     let steps = &mut groups[at].steps;
     let index = field(form, "index").and_then(|i| i.parse::<usize>().ok());
     let index = index.filter(|i| *i < steps.len());
@@ -181,14 +182,16 @@ fn preview(
     steps: &[Step],
 ) -> Result<Answer<i64>> {
     if files.is_empty() {
-        return Ok(Err(
-            "There are no files here that groovelint may change.".to_owned()
-        ));
+        return Ok(Err(t!(
+            "There are no files here that groovelint may change."
+        )
+        .to_owned()));
     }
     if files.len() > MAX_FILES {
         let n = files.len();
-        return Ok(Err(format!(
-            "{n} files are too many at once, choose a folder."
+        return Ok(Err(t!(
+            "{} files are too many at once, choose a folder.",
+            n
         )));
     }
     let list: Vec<(&Path, &File)> = files.iter().map(|(l, f)| (l.path.as_path(), f)).collect();
@@ -197,10 +200,10 @@ fn preview(
         Err(e) => return Ok(Err(e)),
     };
     // that WAV files are not supported is no news in a whole folder
-    left_out.retain(|m| !m.ends_with("cannot be changed yet"));
+    left_out.retain(|m| !m.ends_with(t!("this file type cannot be changed yet")));
     let mut title = title.to_owned();
     if !folder.is_empty() {
-        title += &format!(" in {folder}");
+        title += &format!(" {}", t!("in {}", folder));
     }
     store_plans(app, title, &plans, &left_out)
 }
@@ -216,7 +219,7 @@ pub(super) async fn run(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let view = app.fresh_view()?;
         let group = view.config.action_group.iter().find(|g| g.name == name);
         match group {
-            None => Ok(Err("This group does not exist (any more).".to_owned())),
+            None => Ok(Err(t!("This group does not exist (any more).").to_owned())),
             Some(g) => {
                 let folder = folder_field(&form);
                 let files = files_in(&app, &folder)?;
@@ -242,7 +245,7 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         let library = field(&form, "lib").and_then(|l| l.parse::<i64>().ok());
         let rule = field(&form, "rule").unwrap_or("whitespace");
         let Some(title) = fix_title(rule) else {
-            return Ok(Err("There is no fix for this rule.".to_owned()));
+            return Ok(Err(t!("There is no fix for this rule.").to_owned()));
         };
         let view = app.fresh_view()?;
         let config = &view.config;
@@ -279,23 +282,23 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             left_out.extend(found.1);
         }
         if !allowed {
-            let text = "There are no files here that groovelint may change.";
+            let text = t!("There are no files here that groovelint may change.");
             return Ok(Err(text.to_owned()));
         }
         let mut title = title.to_owned();
         if !folder.is_empty() {
-            title += &format!(" in {folder}");
+            title += &format!(" {}", t!("in {}", folder));
         }
         if let Some(run) = sheets.store(&app, &title, false)? {
             return Ok(Ok(run));
         }
         if plans.is_empty() && left_out.is_empty() {
-            let text = "Nothing can be fixed for sure here. Open an album to edit its files.";
+            let text = t!("Nothing can be fixed for sure here. Open an album to edit its files.");
             return Ok(Err(text.to_owned()));
         }
         // that WAV files are not supported is no news in a whole folder
         if !plans.is_empty() {
-            left_out.retain(|m| !m.ends_with("cannot be changed yet"));
+            left_out.retain(|m| !m.ends_with(t!("this file type cannot be changed yet")));
         }
         store_plans(&app, title, &plans, &left_out)
     });
@@ -307,14 +310,14 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
 
 fn fix_title(rule: &str) -> Option<&'static str> {
     Some(match rule {
-        "tag-missing" => "Fill in missing tags",
-        "tag-inconsistent" => "Same album title and album artist",
-        "tag-case" => "Titles in Normal Case",
-        "whitespace" | "html-entity" => "Clean up spaces and HTML codes",
-        "genre-merged" => "Genres merged before",
-        "disc-missing" => "Fill in disc numbers",
-        "track-duplicate" => "Track numbers from the file names",
-        "cue-wrong" => "Right file names in cue sheets",
+        "tag-missing" => t!("Fill in missing tags"),
+        "tag-inconsistent" => t!("Same album title and album artist"),
+        "tag-case" => t!("Titles in Normal Case"),
+        "whitespace" | "html-entity" => t!("Clean up spaces and HTML codes"),
+        "genre-merged" => t!("Genres merged before"),
+        "disc-missing" => t!("Fill in disc numbers"),
+        "track-duplicate" => t!("Track numbers from the file names"),
+        "cue-wrong" => t!("Right file names in cue sheets"),
         _ => return None,
     })
 }

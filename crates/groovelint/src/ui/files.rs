@@ -5,30 +5,32 @@ use super::*;
 use crate::server::files::{Entry, Listing, Panel, Place, Shown, ROWS};
 use groovelint_core::db::Column;
 use groovelint_core::edit::Field;
+use groovelint_core::i18n::tr;
+use groovelint_core::{n, t};
 
 const VIEWS: [(&str, &str); 6] = [
-    ("", "Folders"),
-    ("genre", "Genre"),
-    ("artist", "Artist"),
-    ("album_artist", "Album artist"),
-    ("album", "Album"),
-    ("year", "Year"),
+    ("", n!("Folders")),
+    ("genre", n!("Genre")),
+    ("artist", n!("Artist")),
+    ("album_artist", n!("Album artist")),
+    ("album", n!("Album")),
+    ("year", n!("Year")),
 ];
 
 /// Class, title and column to sort by.
 const COLUMNS: [(&str, &str, Column); 12] = [
-    ("file", "File", Column::File),
-    ("title", "Title", Column::Title),
-    ("artist", "Artist", Column::Artist),
-    ("album", "Album", Column::Album),
-    ("aartist", "Album artist", Column::AlbumArtist),
-    ("disc", "Disc", Column::Disc),
-    ("track", "Track", Column::Track),
-    ("genre", "Genre", Column::Genre),
-    ("date", "Date", Column::Date),
-    ("length", "Length", Column::Length),
-    ("cover", "Cover size", Column::Cover),
-    ("added", "Added", Column::Added),
+    ("file", n!("File"), Column::File),
+    ("title", n!("Title"), Column::Title),
+    ("artist", n!("Artist"), Column::Artist),
+    ("album", n!("Album"), Column::Album),
+    ("aartist", n!("Album artist"), Column::AlbumArtist),
+    ("disc", n!("Disc"), Column::Disc),
+    ("track", n!("Track"), Column::Track),
+    ("genre", n!("Genre"), Column::Genre),
+    ("date", n!("Date"), Column::Date),
+    ("length", n!("Length"), Column::Length),
+    ("cover", n!("Cover size"), Column::Cover),
+    ("added", n!("Added"), Column::Added),
 ];
 
 fn name(value: &impl serde::Serialize) -> String {
@@ -106,60 +108,60 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
         ..p.clone()
     };
     page(
-        "Files",
+        t!("Files"),
         html! {
             (header(app, view, "/files"))
             main #browser .browser {
-                section .side aria-label="Groups" {
-                    nav .views aria-label="Group by" {
+                section .side aria-label=(t!("Groups")) {
+                    nav .views aria-label=(t!("Group by")) {
                         @for (id, title) in VIEWS {
                             a .on[p.view == id] data-go href=(url(&Place {
                                 view: id.to_owned(), sort: p.sort, desc: p.desc.clone(), ..Place::default()
-                            })) { (title) }
+                            })) { (tr(title)) }
                         }
                     }
                     form .find method="get" action="/files" data-go {
                         (hidden(&start, &["find"]))
-                        input type="search" name="find" value=(p.find) placeholder="Filter this list" aria-label="Filter this list";
+                        input type="search" name="find" value=(p.find) placeholder=(t!("Filter this list")) aria-label=(t!("Filter this list"));
                     }
                     ul #groups .groups { (entries(app, l, &start)) }
                 }
-                section .middle aria-label="Files" {
+                section .middle aria-label=(t!("Files")) {
                     form .bar method="get" action="/files" data-go {
                         (hidden(&start, &["q", "sub"]))
-                        input #search type="search" name="q" value=(p.q) placeholder="Search files" aria-label="Search files";
+                        input #search type="search" name="q" value=(p.q) placeholder=(t!("Search files")) aria-label=(t!("Search files"));
                         @if p.group().is_none() {
-                            label .check { input type="checkbox" name="sub" value="1" checked[p.sub.is_some()]; span { "Subfolders" } }
+                            label .check { input type="checkbox" name="sub" value="1" checked[p.sub.is_some()]; span { (t!("Subfolders")) } }
                         }
-                        span .muted #count { (l.total) " files" }
-                        @if let Some(to) = about(view, p) { a href=(to) { "About it" } }
-                        @if let (true, Some(to)) = (view.config.has(Feature::Export) && l.total > 0, export(p)) { a href=(to) { "Export" } }
+                        span .muted #count { (t!("{} files", l.total)) }
+                        @if let Some(to) = about(view, p) { a href=(to) { (t!("About it")) } }
+                        @if let (true, Some(to)) = (view.config.has(Feature::Export) && l.total > 0, export(p)) { a href=(to) { (t!("Export")) } }
                         details .columns-menu {
-                            summary { "Columns" }
+                            summary { (t!("Columns")) }
                             div {
-                                label .check { input type="checkbox" data-column="picture" checked; span { "Picture" } }
+                                label .check { input type="checkbox" data-column="picture" checked; span { (t!("Picture")) } }
                                 @for (class, title, _) in COLUMNS.iter().skip(1) {
-                                    label .check { input type="checkbox" data-column=(class) checked; span { (title) } }
+                                    label .check { input type="checkbox" data-column=(class) checked; span { (tr(title)) } }
                                 }
                             }
                         }
                         details .columns-menu {
-                            summary { "Keys" }
+                            summary { (t!("Keys")) }
                             div .keys { (keys()) }
                         }
                     }
-                    div #list .list tabindex="0" role="grid" aria-multiselectable="true" aria-label="Files" {
+                    div #list .list tabindex="0" role="grid" aria-multiselectable="true" aria-label=(t!("Files")) {
                         (table(&view.config, l, &start))
                     }
                     @if l.total > ROWS {
-                        nav .pages aria-label="Pages" {
-                            @if p.page > 0 { a data-go href=(url(&Place { page: p.page - 1, ..start.clone() })) { "Previous" } }
-                            span { "Page " (p.page + 1) " of " (l.total.div_ceil(ROWS)) }
-                            @if (p.page + 1) * ROWS < l.total { a data-go href=(url(&Place { page: p.page + 1, ..start.clone() })) { "Next" } }
+                        nav .pages aria-label=(t!("Pages")) {
+                            @if p.page > 0 { a data-go href=(url(&Place { page: p.page - 1, ..start.clone() })) { (t!("Previous")) } }
+                            span { (t!("Page {} of {}", p.page + 1, l.total.div_ceil(ROWS))) }
+                            @if (p.page + 1) * ROWS < l.total { a data-go href=(url(&Place { page: p.page + 1, ..start.clone() })) { (t!("Next")) } }
                         }
                     }
                 }
-                section #panel .panel aria-label="Tags" { (panel(&l.panel)) }
+                section #panel .panel aria-label=(t!("Tags")) { (panel(&l.panel)) }
                 div #toast .toast role="status" hidden {}
             }
             script src={ "/static/files.js?" (VERSION) } defer {}
@@ -201,20 +203,20 @@ fn export(p: &Place) -> Option<String> {
 
 fn keys() -> Html {
     let keys = [
-        ("↑ ↓", "move; with Shift extend"),
-        ("Home End", "first, last"),
-        ("Ctrl/⌘ A", "select all"),
-        ("Ctrl/⌘ click", "add or remove one"),
-        ("Shift click", "select up to here"),
-        ("Space", "add or remove the current"),
-        ("Enter", "edit the tags"),
-        ("Esc", "back to the list"),
-        ("Ctrl/⌘ S", "save"),
-        ("Ctrl/⌘ Enter", "save and next file"),
-        ("← →", "groups, files"),
-        ("P", "listen, pause"),
-        (". ,", "10 seconds ahead, back; Shift . is 30"),
-        ("/", "search"),
+        ("↑ ↓", t!("move; with Shift extend")),
+        ("Home End", t!("first, last")),
+        ("Ctrl/⌘ A", t!("select all")),
+        ("Ctrl/⌘ click", t!("add or remove one")),
+        (t!("Shift click"), t!("select up to here")),
+        (t!("Space"), t!("add or remove the current")),
+        (t!("Enter"), t!("edit the tags")),
+        (t!("Esc"), t!("back to the list")),
+        ("Ctrl/⌘ S", t!("save")),
+        ("Ctrl/⌘ Enter", t!("save and next file")),
+        ("← →", t!("groups, files")),
+        ("P", t!("listen, pause")),
+        (". ,", t!("10 seconds ahead, back; Shift . is 30")),
+        ("/", t!("search")),
     ];
     html! { dl { @for (k, text) in keys { dt { (k) } dd { (text) } } } }
 }
@@ -233,10 +235,10 @@ fn entries(app: &App, l: &Listing, start: &Place) -> Html {
     html! {
         @if !grouped && p.lib.is_some() {
             @if p.folder.is_empty() {
-                @if app.libraries.len() > 1 { li { a data-go href=(to("", None)) { "↑ All music folders" } } }
+                @if app.libraries.len() > 1 { li { a data-go href=(to("", None)) { (t!("↑ All music folders")) } } }
             } @else {
                 @let parent = p.folder.rsplit_once('/').map_or("", |(a, _)| a);
-                li { a .up data-go href=(to(parent, p.lib)) { "↑ " (visible(parent.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or("Top"))) } }
+                li { a .up data-go href=(to(parent, p.lib)) { "↑ " (visible(parent.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(t!("Top")))) } }
                 li { a .on aria-current="true" data-go href=(to(&p.folder, p.lib)) { (visible(p.folder.rsplit('/').next().unwrap_or(""))) } }
             }
         }
@@ -249,12 +251,12 @@ fn entries(app: &App, l: &Listing, start: &Place) -> Html {
             li {
                 a .on[on] aria-current=[on.then_some("true")] data-go href=(address) {
                     @if let Some(q) = thumb(e, grouped, &p.view) { (picture(&q)) }
-                    span .name { @if e.name.is_empty() { em { "None" } } @else { (visible(&e.name)) } }
+                    span .name { @if e.name.is_empty() { em { (t!("None")) } } @else { (visible(&e.name)) } }
                     span .muted { (e.count) }
                 }
             }
         }
-        @if l.more_entries > 0 { li .muted { "… and " (l.more_entries) " more, use the filter" } }
+        @if l.more_entries > 0 { li .muted { (t!("… and {} more, use the filter", l.more_entries)) } }
     }
 }
 
@@ -278,25 +280,25 @@ fn table(c: &Config, l: &Listing, start: &Place) -> Html {
     let p = &l.place;
     if l.files.is_empty() {
         let text = match (p.group(), &p.value) {
-            (Some(_), None) if p.q.is_empty() => "Choose something on the left.",
+            (Some(_), None) if p.q.is_empty() => t!("Choose something on the left."),
             (None, _) if !l.entries.is_empty() && p.q.is_empty() => {
-                "No files directly in this folder. Open one on the left or tick “Subfolders”."
+                t!("No files directly in this folder. Open one on the left or tick “Subfolders”.")
             }
-            _ => "No files found.",
+            _ => t!("No files found."),
         };
         return html! { p .empty { (text) } };
     }
     html! {
         table #files {
             thead { tr {
-                th .c-check { span .sr { "Selected" } }
-                th .c-picture { span .sr { "Picture" } }
+                th .c-check { span .sr { (t!("Selected")) } }
+                th .c-picture { span .sr { (t!("Picture")) } }
                 @for (class, title, column) in COLUMNS {
                     @let on = p.sort == column;
                     @let desc = (on && p.desc.is_none()).then(|| "1".to_owned());
                     th class={ "c-" (class) } aria-sort=[on.then_some(if p.desc.is_some() { "descending" } else { "ascending" })] {
                         a data-go href=(url(&Place { sort: column, desc, ..start.clone() })) {
-                            (title) @if on { @if p.desc.is_some() { " ↓" } @else { " ↑" } }
+                            (tr(title)) @if on { @if p.desc.is_some() { " ↓" } @else { " ↑" } }
                         }
                     }
                 }
@@ -311,7 +313,7 @@ fn table(c: &Config, l: &Listing, start: &Place) -> Html {
                         Some(_) => path.to_string(),
                     };
                     tr data-file=(id) aria-selected=(if p.file == id { "true" } else { "false" }) {
-                        td .c-check { input type="checkbox" tabindex="-1" checked[p.file == id] aria-label="Select"; }
+                        td .c-check { input type="checkbox" tabindex="-1" checked[p.file == id] aria-label=(t!("Select")); }
                         td .c-picture { (picture(&query(&[("lib", &lib.to_string()), ("path", &path)]))) (play_button(c, *lib, f)) }
                         td .c-file title=(visible(&path)) {
                             a tabindex="-1" href=(url(&Place { file: id.clone(), ..p.clone() })) { (visible(&short)) }
@@ -327,10 +329,10 @@ fn table(c: &Config, l: &Listing, start: &Place) -> Html {
                                 td .c-genre { (tag(t.genre.as_deref())) }
                                 td .c-date { (tag(t.date.as_deref())) }
                                 td .c-length { (duration(t.duration_ms)) }
-                                td .c-cover { @if t.embedded_pictures == 0 { span .muted { "–" } } @else if t.embedded_pixels == 0 { "yes" } @else { (t.embedded_pixels) } }
+                                td .c-cover { @if t.embedded_pictures == 0 { span .muted { "–" } } @else if t.embedded_pixels == 0 { (t!("yes")) } @else { (t.embedded_pixels) } }
                                 td .c-added { (day(f.added)) }
                             }
-                            Err(e) => { td .c-title colspan="11" { "Unreadable: " (visible(e)) } }
+                            Err(e) => { td .c-title colspan="11" { (t!("Unreadable: {}", visible(e))) } }
                         }
                     }
                 }
@@ -366,10 +368,10 @@ fn input(f: Field, shown: &Shown, id: &str) -> Html {
         Shown::Same(t) => (t.as_str(), false),
         Shown::Different => ("", true),
     };
-    let hint = different.then_some("different values");
+    let hint = different.then_some(t!("different values"));
     html! {
         div .field .narrow[narrow(f)] data-field=(name) {
-            label for=(id) { (f.name()) }
+            label for=(id) { (tr(f.name())) }
             input type="hidden" name={ "o." (name) } value=(text);
             @if f == Field::Comment || text.contains('\n') {
                 textarea id=(id) name={ "f." (name) } rows="2" placeholder=[hint] { (text) }
@@ -377,7 +379,7 @@ fn input(f: Field, shown: &Shown, id: &str) -> Html {
                 input type="text" id=(id) name={ "f." (name) } value=(text) spellcheck="false" placeholder=[hint];
             }
             @if different {
-                label .check .clear { input type="checkbox" name={ "x." (name) } value="1"; span { "empty all" } }
+                label .check .clear { input type="checkbox" name={ "x." (name) } value="1"; span { (t!("empty all")) } }
             }
         }
     }
@@ -385,7 +387,7 @@ fn input(f: Field, shown: &Shown, id: &str) -> Html {
 
 pub fn panel(p: &Panel) -> Html {
     if p.files.is_empty() {
-        return html! { p .empty { "Select files to see and edit their tags." } };
+        return html! { p .empty { (t!("Select files to see and edit their tags.")) } };
     }
     let one = p.files.len() == 1;
     html! {
@@ -396,67 +398,67 @@ pub fn panel(p: &Panel) -> Html {
                 div .artwork {
                     @if let Some((picture, own)) = &p.picture {
                         @let address = format!("/image?{}", query(&[("lib", lib), ("path", picture)]));
-                        a href=(address) target="_blank" title="Show in full size" {
-                            img src=(address) alt=(if *own { "Embedded cover" } else { "Cover of the folder" });
+                        a href=(address) target="_blank" title=(t!("Show in full size")) {
+                            img src=(address) alt=(if *own { t!("Embedded cover") } else { t!("Cover of the folder") });
                         }
-                        @if !own { span .muted { "From the folder, not embedded" } }
+                        @if !own { span .muted { (t!("From the folder, not embedded")) } }
                     } @else {
-                        span .muted { "No cover" }
+                        span .muted { (t!("No cover")) }
                     }
                     @if let Some((lib, f, c)) = &p.listen { (play_button(c, *lib, f)) }
                     @if let (true, Ok(lib)) = (p.sound, lib.parse()) {
-                        a href=(sound::url(lib, path.rsplit_once('/').map_or("", |(f, _)| f))) { "Recognize by sound" }
+                        a href=(sound::url(lib, path.rsplit_once('/').map_or("", |(f, _)| f))) { (t!("Recognize by sound")) }
                     }
                     @if let (true, Ok(lib)) = (p.covers, lib.parse()) {
-                        a href=(covers::track_url(lib, path)) { "Change cover" }
+                        a href=(covers::track_url(lib, path)) { (t!("Change cover")) }
                     }
                 }
             }
             @if let Some((lib, f, c)) = &p.listen { (songs(c, *lib, f, &p.songs)) }
-            h2 { @if one { (visible(&p.files[0].1)) } @else { (p.files.len()) " files" } }
+            h2 { @if one { (visible(&p.files[0].1)) } @else { (t!("{} files", p.files.len())) } }
             @if let Some(d) = &p.details { p .muted { (d.sound) } }
             @if let Some(e) = &p.problem { p .notice { (visible(e)) } }
             @if p.locked {
-                p .notice { "groovelint may not change files here yet. Allow it in the " a href="/settings" { "settings" } "." }
+                p .notice { (t!("groovelint may not change files here yet. Allow it in the")) " " a href="/settings" { (t!("settings")) } "." }
             }
             div .fields {
                 @for (f, shown) in &p.values { (input(*f, shown, &format!("f-{}", f.id()))) }
             }
-            @if p.values.iter().any(|(f, _)| *f == Field::Genre) { p .hint { "Several artists, genres and the like: separate them with a semicolon." } }
-            @if !p.values.iter().any(|(f, _)| *f == Field::Composer) { p .hint { "With this many files, only the main fields are shown." } }
+            @if p.values.iter().any(|(f, _)| *f == Field::Genre) { p .hint { (t!("Several artists, genres and the like: separate them with a semicolon.")) } }
+            @if !p.values.iter().any(|(f, _)| *f == Field::Composer) { p .hint { (t!("With this many files, only the main fields are shown.")) } }
             @if p.own {
                 details .own open[!p.others.is_empty() && p.others.len() <= 6] {
-                    summary { "More fields" @if !p.others.is_empty() { ": " (p.others.len()) } }
+                    summary { (t!("More fields")) @if !p.others.is_empty() { ": " (p.others.len()) } }
                     div .fields {
                         @for (i, (f, shown)) in p.others.iter().enumerate() { (input(*f, shown, &format!("f-other-{i}"))) }
                         div .field .new {
-                            label for="new-name" { "Add a field" }
-                            input #new-name type="text" name="new.name" list="more-names" placeholder="Name" maxlength="60" spellcheck="false" autocapitalize="off";
-                            input type="text" name="new.value" placeholder="Value" aria-label="Value of the new field" spellcheck="false";
+                            label for="new-name" { (t!("Add a field")) }
+                            input #new-name type="text" name="new.name" list="more-names" placeholder=(t!("Name")) maxlength="60" spellcheck="false" autocapitalize="off";
+                            input type="text" name="new.value" placeholder=(t!("Value")) aria-label=(t!("Value of the new field")) spellcheck="false";
                             datalist #more-names { @for n in Field::suggestions() { option value=(n) {} } }
                         }
                     }
                 }
             }
             div .save {
-                button .primary name="action" value="save" disabled[p.locked] { "Save" }
-                button name="action" value="preview" disabled[p.locked] { "Preview" }
+                button .primary name="action" value="save" disabled[p.locked] { (t!("Save")) }
+                button name="action" value="preview" disabled[p.locked] { (t!("Preview")) }
             }
             @if let Some(lists) = &p.playlists {
                 details {
-                    summary { "Add to a playlist" }
+                    summary { (t!("Add to a playlist")) }
                     @if !lists.is_empty() {
-                        select name="pl.list" aria-label="Playlist" { @for (id, name) in lists { option value=(id) { (visible(name)) } } }
+                        select name="pl.list" aria-label=(t!("Playlist")) { @for (id, name) in lists { option value=(id) { (visible(name)) } } }
                     }
-                    input type="text" name="pl.name" aria-label="Name of a new playlist" placeholder=(if lists.is_empty() { "Name of a new playlist" } else { "or a new one: its name" }) spellcheck="false";
-                    button name="action" value="playlist" disabled[p.locked] { "Add" }
+                    input type="text" name="pl.name" aria-label=(t!("Name of a new playlist")) placeholder=(if lists.is_empty() { t!("Name of a new playlist") } else { t!("or a new one: its name") }) spellcheck="false";
+                    button name="action" value="playlist" disabled[p.locked] { (t!("Add")) }
                 }
             }
             @if !p.groups.is_empty() {
                 details {
-                    summary { "Action group" }
-                    select name="group" aria-label="Action group" { @for g in &p.groups { option value=(g) { (visible(g)) } } }
-                    button name="action" value="group" disabled[p.locked] { "Preview" }
+                    summary { (t!("Action group")) }
+                    select name="group" aria-label=(t!("Action group")) { @for g in &p.groups { option value=(g) { (visible(g)) } } }
+                    button name="action" value="group" disabled[p.locked] { (t!("Preview")) }
                 }
             }
             @for (kind, title, inputs) in tools::all(!one).into_iter().filter(|(k, ..)| (*k != "id3v1" || p.mp3) && (*k != "id3v2" || p.id3v2) && (*k != "names" || p.file_names)) {
@@ -464,12 +466,12 @@ pub fn panel(p: &Panel) -> Html {
                     summary { (title) }
                     (inputs)
                     @let fill = one && kind == "names";
-                    button name="action" value=(kind) data-fill[fill] disabled[p.locked] { @if fill { "Fill in" } @else { "Preview" } }
+                    button name="action" value=(kind) data-fill[fill] disabled[p.locked] { @if fill { (t!("Fill in")) } @else { (t!("Preview")) } }
                 }
             }
             @if let Some(d) = p.details.as_ref().filter(|d| !d.others.is_empty()) {
                 details {
-                    summary { "Other data: " (d.others.len()) }
+                    summary { (t!("Other data: {}", d.others.len())) }
                     dl .others { @for (k, v) in &d.others { dt { (visible(k)) } dd { (visible(&v.chars().take(300).collect::<String>())) } } }
                 }
             }

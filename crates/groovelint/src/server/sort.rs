@@ -4,6 +4,7 @@ use super::*;
 use groovelint_core::db::File;
 use groovelint_core::journal::{Run, Status};
 use groovelint_core::sort::{self as core, Sort, Which};
+use groovelint_core::t;
 use groovelint_core::{is_audio, Stamp};
 use std::collections::HashSet;
 
@@ -45,7 +46,7 @@ fn typed(form: &[(String, String)]) -> (Sort, Option<String>) {
         after_changes: field(form, "after_changes").is_some(),
     };
     let checked = match percent {
-        None => Err("Please enter a whole number of percent up to 100.".to_owned()),
+        None => Err(t!("Please enter a whole number of percent up to 100.").to_owned()),
         Some(_) => sort.check(),
     };
     (sort, checked.err())
@@ -106,8 +107,8 @@ pub(super) async fn album(State(app): State<Arc<App>>, body: Bytes) -> Reply {
 
 fn title(folder: &str) -> String {
     match folder {
-        "" => "Sort files".to_owned(),
-        f => format!("Sort files in {f}"),
+        "" => t!("Sort files").to_owned(),
+        f => t!("Sort files in {}", f),
     }
 }
 
@@ -122,7 +123,12 @@ pub(super) async fn after_run(State(app): State<Arc<App>>, body: Bytes) -> Reply
         let changed = with_new_tags(&app, run.unwrap_or(0))?;
         // files of different music folders can have the same path: a preview follows
         let all = changed.into_values().flatten().collect();
-        plan(&app, "Sort files with new tags", None, Which::Changed(&all))
+        plan(
+            &app,
+            t!("Sort files with new tags"),
+            None,
+            Which::Changed(&all),
+        )
     })
     .await
 }
@@ -191,7 +197,7 @@ pub(super) fn after(app: &App, run: i64) -> Result<()> {
         let sorted = core::plan(&lib.path, &files, &config.sort, Which::Changed(&changed));
         plans.extend(sorted.map_err(anyhow::Error::msg)?.plans);
     }
-    start(app, "Sort files with new tags", &plans)
+    start(app, t!("Sort files with new tags"), &plans)
 }
 
 fn start(app: &App, title: &str, plans: &[Plan]) -> Result<()> {
@@ -273,7 +279,7 @@ pub(super) fn arrivals(app: &App, settle: Duration, scanned: bool) -> Result<Nex
         lock(&app.db).forget_arrivals(lib.id, &done)?;
         plans.extend(sorted.plans);
     }
-    start(app, "Sort new files", &plans)?;
+    start(app, t!("Sort new files"), &plans)?;
     Ok(next)
 }
 
@@ -310,8 +316,8 @@ fn plan(app: &App, title: &str, only: Option<i64>, which: Which<'_>) -> Result<R
         left_out.push((lib, sorted.left_out));
     }
     if !allowed {
-        let text = "groovelint may not change files yet. Allow it in the settings.";
-        let page = html(ui::message("Not possible yet", text));
+        let text = t!("groovelint may not change files yet. Allow it in the settings.");
+        let page = html(ui::message(t!("Not possible yet"), text));
         return Ok((StatusCode::BAD_REQUEST, page).into_response());
     }
     if plans.is_empty() {

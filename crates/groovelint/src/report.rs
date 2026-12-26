@@ -7,6 +7,7 @@ use groovelint_core::check::{check, Covers, Finding};
 use groovelint_core::config::{Config, Feature};
 use groovelint_core::db::{Db, File, Library};
 use groovelint_core::sort;
+use groovelint_core::text;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -66,8 +67,12 @@ impl Misplaced {
         Some(Finding {
             rule: "path-wrong",
             message: match wrong.len() {
-                1 => format!("Belongs in {}", example.display()),
-                n => format!("{n} files belong elsewhere, such as {}", example.display()),
+                1 => text!("Belongs in {}", example.display().to_string()),
+                n => text!(
+                    "{} files belong elsewhere, such as {}",
+                    n,
+                    example.display().to_string()
+                ),
             },
             files: wrong.into_iter().map(|(f, _)| f).collect(),
         })

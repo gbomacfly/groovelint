@@ -3,7 +3,9 @@
 use super::*;
 use crate::online::{self, countries, Candidate, Found, Progress, Text};
 use crate::server::library::{Countries, LibraryQuery, Stock, Subject, CARDS};
+use groovelint_core::i18n::tr;
 use groovelint_core::overview::{Item, Kind as Of, Owned};
+use groovelint_core::t;
 
 pub const ARTIST: Of = Of::Artist;
 /// Tracks listed on a page.
@@ -32,10 +34,7 @@ fn large(library: i64, path: &std::path::Path) -> Html {
 }
 
 fn tracks(n: usize) -> String {
-    match n {
-        1 => "1 track".to_owned(),
-        n => format!("{n} tracks"),
-    }
+    t!("{} track|{} tracks", n)
 }
 
 pub fn index(app: &App, view: &View, q: &LibraryQuery, all: &[Item]) -> Html {
@@ -53,25 +52,25 @@ pub fn index(app: &App, view: &View, q: &LibraryQuery, all: &[Item]) -> Html {
         )
     };
     page(
-        "Library",
+        t!("Library"),
         html! {
             (header(app, view, "/library"))
             main .wide {
-                h1 { "Library" }
+                h1 { (t!("Library")) }
                 (tabs(Some(q.view), &q.q, &q.country))
                 @if !q.country.is_empty() {
                     p .row .from {
-                        span { "From " strong { (countries::name(&q.country)) } " " (countries::flag(&q.country)) ", as far as looked up" }
-                        a href={ "/library?" (query(&[("view", name_of(q.view)), ("q", &q.q)])) } { "Show all countries" }
+                        span { (t!("From")) " " strong { (tr(countries::name(&q.country))) } " " (t!("{}, as far as looked up", countries::flag(&q.country))) }
+                        a href={ "/library?" (query(&[("view", name_of(q.view)), ("q", &q.q)])) } { (t!("Show all countries")) }
                     }
                 }
                 form .search {
                     input type="hidden" name="view" value=(name_of(q.view));
                     @if !q.country.is_empty() { input type="hidden" name="country" value=(q.country); }
-                    input type="search" name="q" value=(q.q) placeholder="Search" aria-label="Search";
-                    button { "Search" }
+                    input type="search" name="q" value=(q.q) placeholder=(t!("Search")) aria-label=(t!("Search"));
+                    button { (t!("Search")) }
                 }
-                @if all.is_empty() { p { "Nothing found." } }
+                @if all.is_empty() { p { (t!("Nothing found.")) } }
                 @else { p .muted { (all.len()) } }
                 ul .cards-of {
                     @for i in all.iter().skip(current * CARDS).take(CARDS) {
@@ -84,10 +83,10 @@ pub fn index(app: &App, view: &View, q: &LibraryQuery, all: &[Item]) -> Html {
                     }
                 }
                 @if pages > 1 {
-                    nav .pages aria-label="Pages" {
-                        @if current > 0 { a href=(link(q.view, current - 1)) { "Previous" } }
-                        span { "Page " (current + 1) " of " (pages) }
-                        @if current + 1 < pages { a href=(link(q.view, current + 1)) { "Next" } }
+                    nav .pages aria-label=(t!("Pages")) {
+                        @if current > 0 { a href=(link(q.view, current - 1)) { (t!("Previous")) } }
+                        span { (t!("Page {} of {}", current + 1, pages)) }
+                        @if current + 1 < pages { a href=(link(q.view, current + 1)) { (t!("Next")) } }
                     }
                 }
             }
@@ -129,7 +128,7 @@ fn track_list(app: &App, files: &[&(i64, File)], with_artist: bool) -> Html {
                 }
             }
         }
-        @if files.len() > TRACKS { p .muted { "… and " (files.len() - TRACKS) " more" } }
+        @if files.len() > TRACKS { p .muted { (t!("… and {} more", files.len() - TRACKS)) } }
     }
 }
 
@@ -154,7 +153,7 @@ fn values(files: &[(i64, File)], kind: Of, without: &str) -> Html {
     all.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     html! {
         @if !all.is_empty() {
-            h2 { @if kind == Of::Genre { "Genres" } @else { "Artists" } }
+            h2 { @if kind == Of::Genre { (t!("Genres")) } @else { (t!("Artists")) } }
             nav .chips {
                 @for (v, n) in all.iter().take(40) { a href=(url(kind, v, "")) { (visible(v)) " " span { (n) } } }
             }
@@ -192,34 +191,34 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
             (header(app, view, "/library"))
             main .wide {
                 p { a href={ "/library?view=" (name_of(s.kind)) } {
-                    @match s.kind { Of::Artist => "All artists", Of::Album => "All albums", Of::Genre => "All genres" }
+                    @match s.kind { Of::Artist => (t!("All artists")), Of::Album => (t!("All albums")), Of::Genre => (t!("All genres")) }
                 } }
                 div .subject {
                     @if let (Of::Album, Some((lib, f))) = (s.kind, cover) { div .portrait { (large(*lib, &f.path)) } }
                     div {
                         h1 { (visible(&s.name)) }
-                        @if !s.artist.is_empty() { p { "by " a href=(url(Of::Artist, &s.artist, "")) { (visible(&s.artist)) } } }
+                        @if !s.artist.is_empty() { p { (t!("by")) " " a href=(url(Of::Artist, &s.artist, "")) { (visible(&s.artist)) } } }
                         p .muted {
-                            "In your library: " (tracks(files.len()))
-                            @if s.kind != Of::Album && !stock.albums.is_empty() { ", " (stock.albums.len()) @if stock.albums.len() == 1 { " album" } @else { " albums" } }
+                            (t!("In your library: {}", tracks(files.len())))
+                            @if s.kind != Of::Album && !stock.albums.is_empty() { ", " (t!("{} album|{} albums", stock.albums.len())) }
                             @if let (Some(a), Some(b)) = (years.first(), years.last()) { ", " (a) @if a != b { "–" (b) } }
                             @if length > 0 { ", " (long(length)) }
                         }
                         @let smart = smart_list(app, s);
                         div .actions {
-                            @if let Some(to) = browse(app, s) { a .button href=(to) { "Show in the file browser" } }
-                            @if let Some(to) = smart { a .button href=(to) { "Smart playlist" } }
+                            @if let Some(to) = browse(app, s) { a .button href=(to) { (t!("Show in the file browser")) } }
+                            @if let Some(to) = smart { a .button href=(to) { (t!("Smart playlist")) } }
                         }
                     }
                 }
                 section #online data-src={ "/library/online?" (part) } aria-live="polite" {
                     @if view.config.online.enabled {
-                        p .muted { "Looking it up …" }
-                        noscript { p { a href={ "/library/online?" (part) } { "Show what the internet knows" } } }
+                        p .muted { (t!("Looking it up …")) }
+                        noscript { p { a href={ "/library/online?" (part) } { (t!("Show what the internet knows")) } } }
                     } @else { (switched_off(s)) }
                 }
                 @if s.kind == Of::Album {
-                    h2 { "Your tracks" }
+                    h2 { (t!("Your tracks")) }
                     (track_list(app, &files.iter().collect::<Vec<_>>(), s.artist.is_empty()))
                     @for (lib, f) in files.iter().filter(|(_, f)| f.sheet.is_some()).take(20) {
                         @if let Some(l) = app.libraries.iter().find(|l| l.id == *lib) {
@@ -227,17 +226,17 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
                         }
                     }
                 } @else if !stock.albums.is_empty() {
-                    h2 { "Your albums" }
+                    h2 { (t!("Your albums")) }
                     (own_albums(s, &stock.albums))
                 }
                 @if s.kind != Of::Album && !stock.single.is_empty() {
-                    h2 { "Tracks without an album" }
+                    h2 { (t!("Tracks without an album")) }
                     (track_list(app, &stock.single.iter().map(|i| &files[*i]).collect::<Vec<_>>(), s.kind == Of::Genre))
                 }
                 @if s.kind == Of::Genre { (values(files, Of::Artist, "")) }
                 @if s.kind != Of::Genre { (values(files, Of::Genre, "")) }
                 @if !stock.problems.is_empty() {
-                    h2 { "Problems" }
+                    h2 { (t!("Problems")) }
                     ul .files {
                         @for (lib, folder, n) in stock.problems.iter().take(50) {
                             li { a href=(folder_url(*lib, folder)) { (folder_name(folder)) } ": " (n) }
@@ -270,8 +269,8 @@ fn own_albums(s: &Subject, albums: &[Owned]) -> Html {
 pub(super) fn long(ms: i64) -> String {
     let minutes = ms / 60_000;
     match minutes {
-        0..=119 => format!("{} min", minutes.max(1)),
-        _ => format!("{} h {} min", minutes / 60, minutes % 60),
+        0..=119 => t!("{} min", minutes.max(1)),
+        _ => t!("{} h {} min", minutes / 60, minutes % 60),
     }
 }
 
@@ -290,10 +289,9 @@ pub fn switched_off(s: &Subject) -> Html {
         form .notice .row method="post" action="/library/online" {
             (hidden(s))
             span {
-                "groovelint can show what MusicBrainz and Wikipedia know. For this, names of artists, albums and genres "
-                "are sent there, but only of the pages you open."
+                (t!("groovelint can show what MusicBrainz and Wikipedia know. For this, names of artists, albums and genres are sent there, but only of the pages you open."))
             }
-            button name="action" value="on" { "Switch on" }
+            button name="action" value="on" { (t!("Switch on")) }
         }
     }
 }
@@ -302,10 +300,10 @@ pub fn switched_off(s: &Subject) -> Html {
 pub fn age(s: &Subject, state: &online::State) -> Html {
     html! {
         div .age .muted {
-            span { "Information from " (files::day(state.made))
-                @if let Some(e) = &state.error { ". It could not be renewed: " (visible(e)) }
+            span { (t!("Information from {}", files::day(state.made)))
+                @if let Some(e) = &state.error { (t!(". It could not be renewed: {}", visible(e))) }
             }
-            (again(s, "Refresh"))
+            (again(s, t!("Refresh")))
         }
     }
 }
@@ -317,7 +315,7 @@ fn again(s: &Subject, text: &str) -> Html {
 }
 
 pub fn failed(s: &Subject, error: &str) -> Html {
-    html! { div .notice .row { span { "Nothing could be looked up: " (visible(error)) } (again(s, "Try again")) } }
+    html! { div .notice .row { span { (t!("Nothing could be looked up: {}", visible(error))) } (again(s, t!("Try again"))) } }
 }
 
 /// Everything that could be meant, and a field for the right one.
@@ -334,7 +332,7 @@ fn choice(s: &Subject, all: &[Candidate]) -> Html {
             ul {
                 @for c in all {
                     li {
-                        button name="id" value=(c.id) { "This one" }
+                        button name="id" value=(c.id) { (t!("This one")) }
                         span {
                             a href={ "https://musicbrainz.org/" (entity) "/" (c.id) } target="_blank" rel="noreferrer" { (visible(&c.name)) }
                             @if !c.about.is_empty() { " " span .muted { (visible(&c.about)) } }
@@ -346,14 +344,14 @@ fn choice(s: &Subject, all: &[Candidate]) -> Html {
         form .candidates method="post" action="/library/online" {
             (hidden(s))
             input type="hidden" name="action" value="choose";
-            label { "Or paste its address from " a href="https://musicbrainz.org/search" target="_blank" rel="noreferrer" { "MusicBrainz" }
-                input type="text" name="id" placeholder={ "https://musicbrainz.org/" (entity) "/…" } autocomplete="off";
+            label { (t!("Or paste its address from")) " " a href="https://musicbrainz.org/search" target="_blank" rel="noreferrer" { "MusicBrainz" }
+                input type="text" name="id" placeholder={ { "https://musicbrainz.org/" (entity) "/…" } } autocomplete="off";
             }
             div .actions {
-                button { "Use this" }
-                button name="automatic" value="1" { "Decide automatically" }
+                button { (t!("Use this")) }
+                button name="automatic" value="1" { (t!("Decide automatically")) }
             }
-            p .muted { "An empty field means: it is not on MusicBrainz." }
+            p .muted { (t!("An empty field means: it is not on MusicBrainz.")) }
         }
     }
 }
@@ -361,8 +359,8 @@ fn choice(s: &Subject, all: &[Candidate]) -> Html {
 fn not_found(s: &Subject) -> Html {
     html! {
         details .online {
-            summary { "Nothing found on the internet. Do you know better?" }
-            @if s.kind == Of::Genre { (again(s, "Look again")) } @else { (choice(s, &[])) }
+            summary { (t!("Nothing found on the internet. Do you know better?")) }
+            @if s.kind == Of::Genre { (again(s, t!("Look again"))) } @else { (choice(s, &[])) }
         }
     }
 }
@@ -370,25 +368,25 @@ fn not_found(s: &Subject) -> Html {
 fn choose(s: &Subject, all: &[Candidate]) -> Html {
     html! {
         section .online {
-            h2 { "Which one is it?" }
-            p .muted { "groovelint remembers your choice." }
+            h2 { (t!("Which one is it?")) }
+            p .muted { (t!("groovelint remembers your choice.")) }
             (choice(s, all))
         }
     }
 }
 
 fn trouble(t: Option<&String>) -> Html {
-    html! { @if let Some(t) = t { p .muted { "No text from Wikipedia: " (visible(t)) } } }
+    html! { @if let Some(t) = t { p .muted { (t!("No text from Wikipedia: {}", visible(t))) } } }
 }
 
 fn wikipedia(t: &Text) -> Html {
     html! {
         p lang=(t.language) { (visible(&t.text)) }
         p .muted {
-            "Text: "
+            (t!("Text:")) " "
             @if t.page.starts_with("https://") || t.page.starts_with("http://") {
-                a href=(t.page) target="_blank" rel="noreferrer" { "Wikipedia (" (t.language) "), “" (visible(&t.title)) "”" }
-            } @else { "Wikipedia (" (t.language) "), “" (visible(&t.title)) "”" }
+                a href=(t.page) target="_blank" rel="noreferrer" { (t!("Wikipedia ({}), “{}”", t.language, visible(&t.title))) }
+            } @else { (t!("Wikipedia ({}), “{}”", t.language, visible(&t.title))) }
             ", " a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noreferrer" { "CC BY-SA 4.0" }
         }
     }
@@ -406,8 +404,8 @@ fn facts(all: &[(&str, Html)]) -> Html {
 
 /// The flag leads to everything from there; its name stands for fonts without flags.
 fn country(code: &str) -> Html {
-    let (name, flag) = (countries::name(code), countries::flag(code));
-    let about = format!("Everything from {name} in your library");
+    let (name, flag) = (tr(countries::name(code)), countries::flag(code));
+    let about = t!("Everything from {} in your library", name);
     html! {
         @if !code.is_empty() {
             a .flag href=(country_url(Of::Artist, code)) title=(about) aria-label=(about) {
@@ -428,39 +426,37 @@ fn country_url(kind: Of, code: &str) -> String {
 pub fn countries(app: &App, view: &View, c: &Countries, p: &Progress) -> Html {
     let online = view.config.online.enabled;
     page(
-        "Countries",
+        t!("Countries"),
         html! {
             (header(app, view, "/library/countries"))
             main .wide {
-                h1 { "Library" }
+                h1 { (t!("Library")) }
                 (tabs(None, "", ""))
                 p .muted {
-                    "Where artists come from is not in your files, MusicBrainz knows it. Looked up so far: "
-                    (c.artists - c.open) " of " (c.artists) " artists"
-                    @if c.unknown > 0 { ", " (c.unknown) " of them without a clear answer" }
+                    (t!("Where artists come from is not in your files, MusicBrainz knows it. Looked up so far: {} of {} artists", c.artists - c.open, c.artists))
+                    @if c.unknown > 0 { (t!(", {} of them without a clear answer", c.unknown)) }
                     "."
                 }
                 @if p.running {
                     div #lookup .notice .row {
-                        span { "Looking up artists: " (p.done) " of " (p.total) ". You can leave this page." }
-                        form method="post" action="/library/countries" { button name="action" value="stop" { "Stop" } }
+                        span { (t!("Looking up artists: {} of {}. You can leave this page.", p.done, p.total)) }
+                        form method="post" action="/library/countries" { button name="action" value="stop" { (t!("Stop")) } }
                     }
                 } @else if !online {
-                    p .notice { "This needs information from the internet. Switch it on in the " a href="/settings" { "settings" } "." }
+                    p .notice { (t!("This needs information from the internet. Switch it on in the")) " " a href="/settings" { (t!("settings")) } "." }
                 } @else if c.open > 0 {
-                    @if let Some(e) = &p.error { p .notice { "Stopped: " (visible(e)) } }
+                    @if let Some(e) = &p.error { p .notice { (t!("Stopped: {}", visible(e))) } }
                     form .notice .row method="post" action="/library/countries" {
                         span {
-                            "The names of the other " (c.open) " artists are sent to MusicBrainz, about one per second. That takes at least "
-                            (long(c.open as i64 * 1100)) "."
+                            (t!("The names of the other {} artists are sent to MusicBrainz, about one per second. That takes at least {}.", c.open, long(c.open as i64 * 1100)))
                         }
-                        button name="action" value="start" { "Look them up" }
+                        button name="action" value="start" { (t!("Look them up")) }
                     }
                 }
                 ul .countries {
                     @for (code, n) in &c.all {
                         li { a href=(country_url(Of::Artist, code)) {
-                            span .big { (countries::flag(code)) } span .name { (countries::name(code)) } span .muted { (n) }
+                            span .big { (countries::flag(code)) } span .name { (tr(countries::name(code))) } span .muted { (n) }
                         } }
                     }
                 }
@@ -475,12 +471,12 @@ fn tabs(on: Option<Of>, q: &str, country: &str) -> Html {
         format!("/library?{q}")
     };
     html! {
-        nav .chips aria-label="Show" {
-            @for (kind, title) in [(Of::Artist, "Artists"), (Of::Album, "Albums"), (Of::Genre, "Genres")] {
+        nav .chips aria-label=(t!("Show")) {
+            @for (kind, title) in [(Of::Artist, t!("Artists")), (Of::Album, t!("Albums")), (Of::Genre, t!("Genres"))] {
                 // a genre has no country
                 @if kind != Of::Genre || country.is_empty() { a .on[on == Some(kind)] href=(link(kind)) { (title) } }
             }
-            a .on[on.is_none()] href="/library/countries" { "Countries" }
+            a .on[on.is_none()] href="/library/countries" { (t!("Countries")) }
         }
     }
 }
@@ -489,10 +485,10 @@ fn tabs(on: Option<Of>, q: &str, country: &str) -> Html {
 fn links(all: &[(String, String)], entity: &str, id: &str) -> Html {
     let (home, others): (Vec<_>, Vec<_>) = all.iter().partition(|(n, _)| n == "Homepage");
     let link = |name: &str, to: &str| {
-        html! { a href=(to) target="_blank" rel="noreferrer" { (name) } }
+        html! { a href=(to) target="_blank" rel="noreferrer" { (tr(name)) } }
     };
     html! {
-        nav .chips aria-label="Links" {
+        nav .chips aria-label=(t!("Links")) {
             @for (name, to) in home { (link(name, to)) }
             (link("MusicBrainz", &format!("https://musicbrainz.org/{entity}/{id}")))
             @for (name, to) in others { (link(name, to)) }
@@ -504,8 +500,8 @@ fn links(all: &[(String, String)], entity: &str, id: &str) -> Html {
 fn wrong(s: &Subject) -> Html {
     html! {
         details {
-            summary .muted { "Not the right one, or out of date?" }
-            (again(s, "Look again"))
+            summary .muted { (t!("Not the right one, or out of date?")) }
+            (again(s, t!("Look again")))
             @if s.kind != Of::Genre { (choice(s, &[])) }
         }
     }
@@ -523,8 +519,8 @@ pub fn artist(s: &Subject, found: &Found<online::Artist>, owned: &[Owned]) -> Ht
         (begin, area) => format!("{begin}, {area}"),
     };
     let (born, died) = match a.kind.as_str() {
-        "Person" => ("Born", "Died"),
-        _ => ("Founded", "Until"),
+        "Person" => (t!("Born"), t!("Died")),
+        _ => (t!("Founded"), t!("Until")),
     };
     let names = |list: &[(String, String)]| {
         let one = |(n, y): &(String, String)| {
@@ -537,7 +533,7 @@ pub fn artist(s: &Subject, found: &Found<online::Artist>, owned: &[Owned]) -> Ht
         list.iter().take(12).map(one).collect::<Vec<_>>().join(", ")
     };
     let ended = if a.ended && a.end.is_empty() {
-        "yes".to_owned()
+        t!("yes").to_owned()
     } else {
         a.end.clone()
     };
@@ -545,7 +541,7 @@ pub fn artist(s: &Subject, found: &Found<online::Artist>, owned: &[Owned]) -> Ht
         section .online {
             div .subject {
                 @if let Some(t) = a.text.as_ref().filter(|t| !t.picture.is_empty()) {
-                    a .portrait href=(t.page) target="_blank" rel="noreferrer" title="Source and licence of the picture" {
+                    a .portrait href=(t.page) target="_blank" rel="noreferrer" title=(t!("Source and licence of the picture")) {
                         img .cover src={ "/library/picture?" (query(&[("name", &s.name)])) } alt=(a.name);
                     }
                 }
@@ -556,10 +552,10 @@ pub fn artist(s: &Subject, found: &Found<online::Artist>, owned: &[Owned]) -> Ht
                     (facts(&[
                         (born, plain(&a.begin)),
                         (died, plain(&ended)),
-                        ("From", html! { (visible(&from)) @if !from.is_empty() { " " } (country(&a.country)) }),
-                        ("Members", plain(&names(&a.members))),
-                        ("Related", plain(&names(&a.related))),
-                        ("Genres", plain(&a.genres.join(", "))),
+                        (t!("From"), html! { (visible(&from)) @if !from.is_empty() { " " } (country(&a.country)) }),
+                        (t!("Members"), plain(&names(&a.members))),
+                        (t!("Related"), plain(&names(&a.related))),
+                        (t!("Genres"), plain(&a.genres.join(", "))),
                     ]))
                     (links(&a.links, "artist", &a.id))
                 }
@@ -580,21 +576,21 @@ fn discography(s: &Subject, groups: &[online::Group], owned: &[Owned]) -> Html {
             .position(|k| *k == g.kind)
             .unwrap_or(3);
         let kind = match (order, g.extra.is_empty()) {
-            (_, false) => (4, "Live, compilations, remixes"),
-            (0, _) => (0, "Albums"),
+            (_, false) => (4, t!("Live, compilations, remixes")),
+            (0, _) => (0, t!("Albums")),
             (1, _) => (1, "EPs"),
-            (2, _) => (2, "Singles"),
-            _ => (3, "Other"),
+            (2, _) => (2, t!("Singles")),
+            _ => (3, t!("Other")),
         };
         kinds.entry(kind).or_default().push(g);
     }
     html! {
         @if !kinds.is_empty() {
-            h2 { "Discography" }
+            h2 { (t!("Discography")) }
             @for ((order, title), list) in &kinds {
                 @let there = list.iter().filter(|g| own.contains_key(&key(&g.title))).count();
                 details .discography open[*order == 0] {
-                    summary { (title) " " span .muted { (there) " of " (list.len()) " in your library" } }
+                    summary { (title) " " span .muted { (t!("{} of {} in your library", there, list.len())) } }
                     ul {
                         @for g in list {
                             @let mine = own.get(&key(&g.title));
@@ -642,19 +638,19 @@ pub fn album(s: &Subject, found: &Found<online::Album>, titles: &[String]) -> Ht
             @if let Some(t) = &a.text { (wikipedia(t)) }
             (trouble(a.trouble.as_ref()))
             (facts(&[
-                ("Artist", plain(&a.artist)),
-                ("Released", plain(&a.date)),
-                ("Type", plain(&kind)),
-                ("Label", plain(&labels.join(", "))),
-                ("Country", html! { @if !a.country.is_empty() { (countries::name(&a.country)) " " (countries::flag(&a.country)) } }),
-                ("Format", plain(&a.format)),
-                ("Editions", plain(&if a.releases > 1 { a.releases.to_string() } else { String::new() })),
-                ("Genres", plain(&a.genres.join(", "))),
+                (t!("Artist"), plain(&a.artist)),
+                (t!("Released"), plain(&a.date)),
+                (t!("Type"), plain(&kind)),
+                (t!("Label"), plain(&labels.join(", "))),
+                (t!("Country"), html! { @if !a.country.is_empty() { (tr(countries::name(&a.country))) " " (countries::flag(&a.country)) } }),
+                (t!("Format"), plain(&a.format)),
+                (t!("Editions"), plain(&if a.releases > 1 { a.releases.to_string() } else { String::new() })),
+                (t!("Genres"), plain(&a.genres.join(", "))),
             ]))
             (links(&a.links, "release-group", &a.id))
             @if !a.tracks.is_empty() {
                 details .discography open[there < a.tracks.len()] {
-                    summary { "Track list " span .muted { (there) " of " (a.tracks.len()) " in your library" } }
+                    summary { (t!("Track list")) " " span .muted { (t!("{} of {} in your library", there, a.tracks.len())) } }
                     ol .tracks {
                         @for t in &a.tracks {
                             li .missing[!own.contains(&key(&t.title))] {

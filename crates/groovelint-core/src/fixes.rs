@@ -8,6 +8,7 @@ use crate::db::File;
 use crate::edit::{self, Field, Fields};
 use crate::journal::{Plan, Values};
 use crate::steps::{self, Case, Planned, Step};
+use crate::t;
 use crate::{cue, filename, genre, Track};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -118,7 +119,7 @@ pub fn cue_sheets(library: &Path, files: &[&File]) -> Vec<(PathBuf, Vec<u8>, Vec
 
 fn change(library: &Path, file: &File, mut after: Fields) -> Result<Option<Plan>, String> {
     if !edit::supported(&file.path) {
-        return Err("this file type cannot be changed yet".to_owned());
+        return Err(t!("this file type cannot be changed yet").to_owned());
     }
     let before = edit::read(&library.join(&file.path), after.keys().copied())?;
     after.retain(|f, v| before.get(f).is_none_or(|old| old != v));
