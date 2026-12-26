@@ -53,7 +53,13 @@ fn add(map: &mut BTreeMap<String, String>, old: String, new: &str) -> Result<(),
     }
 }
 
-fn from_text(text: &str, view: &View) -> Result<BTreeMap<String, String>, String> {
+/// As in the text field.
+pub(super) fn to_text(map: &BTreeMap<String, String>) -> String {
+    let lines = map.iter().map(|(old, new)| format!("{old} → {new}\n"));
+    lines.collect()
+}
+
+pub(super) fn from_text(text: &str, view: &View) -> Result<BTreeMap<String, String>, String> {
     let mut map = BTreeMap::new();
     let lines = text.lines().filter(|l| !l.trim().is_empty());
     for line in lines.filter(|l| !l.starts_with('#')) {

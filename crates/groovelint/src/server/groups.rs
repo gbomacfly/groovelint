@@ -116,7 +116,15 @@ pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let form = fields(&body);
     let error = blocking(move || {
         let mut problem = None;
-        app.change_config(|c| problem = edit_group(&mut c.action_group, &form).err())?;
+        app.change_config(|c| {
+            problem = edit_group(&mut c.action_group, &form).err();
+            // an inbox does without a group that has been deleted
+            for i in &mut c.inbox {
+                if !c.action_group.iter().any(|g| g.name == i.group) {
+                    i.group.clear();
+                }
+            }
+        })?;
         Ok(problem)
     });
     Ok(match error.await {

@@ -88,6 +88,10 @@ pub enum Step {
     Id3v2 {
         version: u8,
     },
+    /// Old name = new name; the empty name stands for files without a genre.
+    Genres {
+        map: BTreeMap<String, String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,6 +185,7 @@ impl Step {
             Self::Names { pattern, .. } => t!("Tags from {}", pattern),
             Self::Id3v1 { sync } => sync.describe().to_owned(),
             Self::Id3v2 { version } => t!("Convert to ID3v2.{}", version),
+            Self::Genres { map } => t!("Merge {} genres", map.len()),
         }
     }
 
@@ -267,6 +272,7 @@ impl Ready<'_> {
                 Step::Copy { from, to, .. } => vec![*from, *to],
                 Step::Number { total: true, .. } => vec![Field::TrackNumber, Field::TrackTotal],
                 Step::Number { .. } => vec![Field::TrackNumber],
+                Step::Genres { .. } => vec![Field::Genre],
                 _ => Vec::new(),
             },
         }
@@ -348,6 +354,12 @@ impl Ready<'_> {
                     if *total {
                         let last = (start + count).saturating_sub(1);
                         values.insert(Field::TrackTotal, vec![last.to_string()]);
+                    }
+                }
+                Step::Genres { map } => {
+                    let genres = values.entry(Field::Genre).or_default();
+                    if let Some(new) = crate::genre::merge(genres, map, true) {
+                        *genres = new;
                     }
                 }
                 _ => {}

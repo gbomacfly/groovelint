@@ -291,7 +291,7 @@ impl Field {
         .filter(|v| !v.is_empty())
     }
 
-    pub(super) fn set(self, track: &mut Track, values: &[String]) {
+    pub(crate) fn set(self, track: &mut Track, values: &[String]) {
         if let Some(slot) = self.slot(track) {
             let first = values.first().cloned();
             *slot = match self {

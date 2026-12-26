@@ -7,6 +7,7 @@ pub mod covers;
 pub mod export;
 pub mod files;
 pub mod groups;
+pub mod inbox;
 pub mod library;
 pub mod mapping;
 pub mod matching;
@@ -215,6 +216,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                     (Feature::Covers, "/covers", t!("Covers")),
                     (Feature::Sort, "/sort", t!("Sort")),
                     (Feature::Actions, "/groups", t!("Actions")),
+                    (Feature::Inbox, "/inbox", t!("Inbox")),
                 ]))
                 a href="/changes" aria-current=[here("/changes")] { (t!("Changes")) }
                 a href="/activity" aria-current=[here("/activity")] {

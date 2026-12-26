@@ -4278,3 +4278,240 @@ fn activity() {
     }
     assert!(s.get("/status").body.contains("\"jobs\":0"));
 }
+
+fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !done() {
+        assert!(start.elapsed() < Duration::from_secs(40), "{what}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn inbox() {
+    let mp3 = include_bytes!("../../testlib/fixtures/silence.mp3");
+    let s = Server::start(200);
+    s.allow_changes();
+    let music = s.music();
+    let new = music.join("New");
+    fs::create_dir_all(new.join("Set")).unwrap();
+    fs::write(new.join("Set/Avoure - Aura.mp3"), mp3).unwrap();
+    fs::write(new.join("Set/cover.jpg"), "x").unwrap();
+    fs::write(new.join("noise.mp3"), mp3).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+
+    let rules = |more: &[(&str, &str)]| {
+        let mut all = vec![
+            ("folder", "New"),
+            ("quiet", "0"),
+            ("names", "on"),
+            ("genre", "Techhouse"),
+            ("map", "Techhouse → Tech House"),
+            ("sort", "genre"),
+            ("unclear", "Unclear"),
+        ];
+        all.retain(|(n, _)| !more.iter().any(|(m, _)| m == n));
+        all.extend(more);
+        encode(&all)
+    };
+    // nothing happens before the rules are saved
+    let a = s.post("/inbox/edit", &rules(&[("action", "preview")]));
+    assert_eq!(a.status, 200, "{}", a.body);
+    assert!(a.body.contains("Tech House/Avoure"), "{}", a.body);
+    assert!(a.body.contains("unclear: ") && a.body.contains("noise.mp3"));
+    assert!(new.join("Set/Avoure - Aura.mp3").exists());
+    assert!(!s.get("/inbox").body.contains("Techhouse"));
+    for (name, bad) in [
+        ("folder", ""),
+        ("folder", "../x"),
+        ("unclear", "New"),
+        ("map", "no arrow"),
+        ("pattern", "nothing"),
+        ("map", "a → b\nb → a"),
+    ] {
+        let a = s.post("/inbox/edit", &rules(&[("action", "save"), (name, bad)]));
+        assert_eq!(a.status, 400, "{name} {bad}");
+        assert!(a.body.contains("Not saved."));
+    }
+
+    let a = s.post("/inbox/edit", &rules(&[("action", "save")]));
+    assert_eq!(a.status, 303, "{}", a.body);
+    let find = |name: &str| -> Option<PathBuf> {
+        let all = walkdir::WalkDir::new(&music).into_iter().flatten();
+        let mut all = all.filter(|e| e.file_name().to_string_lossy().contains(name));
+        all.next()
+            .map(|e| e.path().strip_prefix(&music).unwrap().to_owned())
+    };
+    let sorted = |name: &str| find(name).is_some_and(|p| p.starts_with("Tech House"));
+    wait_for("sorted", || sorted("Aura"));
+    let unclear = music.join("Unclear/noise.mp3");
+    wait_for("set aside", || unclear.exists());
+    s.wait_until_idle();
+    assert!(!new.join("Set/cover.jpg").exists(), "the cover comes along");
+    let track = groovelint_core::read_track(&music.join(find("Aura").unwrap())).unwrap();
+    assert_eq!(track.genre.as_deref(), Some("Tech House"));
+    let page = s.get("/inbox").body;
+    assert!(
+        page.contains("Unclear: 1") && page.contains("no "),
+        "{page}"
+    );
+
+    // what comes later is noticed without a scan by hand, but not while it is copied
+    fs::create_dir_all(new.join("Later")).unwrap();
+    fs::write(new.join("Later/x.part"), "").unwrap();
+    fs::write(new.join("Later/Goom Gum - Friend.mp3"), mp3).unwrap();
+    wait_for("noticed", || {
+        s.get("/inbox").body.contains("1 file waits until")
+    });
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(new.join("Later/Goom Gum - Friend.mp3").exists());
+    fs::remove_file(new.join("Later/x.part")).unwrap();
+    wait_for("sorted later", || sorted("Friend"));
+    s.wait_until_idle();
+
+    // unclear ones follow as soon as their tags allow it
+    let form = encode(&[
+        ("file", "1:Unclear/noise.mp3"),
+        ("action", "save"),
+        ("o.artist", ""),
+        ("f.artist", "Noise"),
+        ("o.title", ""),
+        ("f.title", "Loud"),
+    ]);
+    let a = s.request(
+        "POST",
+        "/files/change",
+        "Accept: application/json\r\n",
+        &form,
+    );
+    assert_eq!(a.status, 200, "{}", a.body);
+    wait_for("clear now", || sorted("Loud"));
+    s.wait_until_idle();
+    assert!(s.get("/inbox").body.contains("Empty."));
+
+    // an undo is not undone again
+    let changes = s.get("/changes").body;
+    let run = changes
+        .split("href=\"/changes/")
+        .skip(1)
+        .map(|r| (r.split('"').next().unwrap(), r))
+        .filter(|(_, r)| r.split("</a>").next().unwrap().contains("Inbox New: sort"))
+        .map(|(id, _)| id.to_owned())
+        .last()
+        .unwrap();
+    s.post(&format!("/changes/{run}"), "action=undo");
+    wait_for("back", || new.join("Set/Avoure - Aura.mp3").exists());
+    s.wait_until_idle();
+    std::thread::sleep(Duration::from_secs(4));
+    s.wait_until_idle();
+    assert!(new.join("Set/Avoure - Aura.mp3").exists());
+    let page = s.get("/inbox").body;
+    assert!(page.contains("Put back: "), "{page}");
+    let act = |what: &str| s.post("/inbox", &encode(&[("folder", "New"), ("action", what)]));
+    assert_eq!(act("pause").status, 303);
+    assert_eq!(act("again").status, 303);
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(new.join("Set/Avoure - Aura.mp3").exists());
+    assert!(s.get("/inbox").body.contains("(paused)"));
+    assert_eq!(act("resume").status, 303);
+    wait_for("once more", || sorted("Aura"));
+    s.wait_until_idle();
+
+    // own changes start no scans, or this would never end
+    let scans = || s.get("/activity").body.matches(">Scan</a>").count();
+    std::thread::sleep(Duration::from_secs(3));
+    let before = scans();
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(scans(), before);
+
+    assert_eq!(act("remove").status, 303);
+    assert_eq!(act("remove").status, 404);
+}
+
+#[test]
+fn changes_are_noticed() {
+    let mp3 = include_bytes!("../../testlib/fixtures/silence.mp3");
+    let s = Server::start(200);
+    let start = s.report()["summary"]["files"].as_u64();
+    let files = || s.report()["summary"]["files"].as_u64() == start.map(|n| n + 1);
+    assert!(!files());
+    let folder = s.music().join("Somewhere/deep");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("new.mp3"), mp3).unwrap();
+    wait_for("a new file", files);
+    fs::remove_file(folder.join("new.mp3")).unwrap();
+    wait_for("a file that is gone", || !files());
+    // switched off, nothing is watched
+    fs::write(
+        s.dir.path().join("groovelint.toml"),
+        "features_off = [\"inbox\"]\n",
+    )
+    .unwrap();
+    assert_eq!(s.get("/inbox").status, 404);
+    std::thread::sleep(Duration::from_secs(1));
+    s.post("/scan", "");
+    s.wait_until_idle();
+    std::thread::sleep(Duration::from_secs(1));
+    fs::write(folder.join("new.mp3"), mp3).unwrap();
+    std::thread::sleep(Duration::from_secs(4));
+    assert!(!files());
+}
+
+#[test]
+fn inbox_asks_musicbrainz() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let new = dir.path().join("music/New/Album");
+    fs::create_dir_all(&new).unwrap();
+    fs::create_dir_all(dir.path().join("music/Old")).unwrap();
+    fs::write(dir.path().join("music/Old/x.mp3"), SILENCE).unwrap();
+    let mut tracks = Vec::new();
+    for i in 0..4 {
+        let file = new.join(format!("{:02}.mp3", i + 1));
+        fs::write(&file, SILENCE).unwrap();
+        let tags = [
+            (Field::Artist, "ann".to_owned()),
+            (Field::Album, "first one".to_owned()),
+            (Field::Title, format!("song {i}")),
+            (Field::TrackNumber, format!("{}", i + 1)),
+        ];
+        let tags = tags.into_iter().map(|(f, v)| (f, vec![v]));
+        edit::write(&file, 1, &tags.collect()).unwrap();
+        let t = groovelint_core::read_track(&file).unwrap();
+        tracks.push(
+            json!({"id": uuid(3, i), "title": format!("Song {i}"), "length": t.duration_ms + 500,
+            "recording": {"id": uuid(4, i), "title": "x"},
+            "artist-credit": [{"name": "Ann", "artist": {"id": ANN}}]}),
+        );
+    }
+    let release = json!({"id": uuid(1, 0), "title": "First One", "status": "Official",
+        "date": "2003-04-05", "country": "DE",
+        "artist-credit": [{"name": "Ann", "artist": {"id": ANN}}],
+        "release-group": {"id": uuid(2, 0), "first-release-date": "2003"},
+        "media": [{"format": "CD", "track-count": 4, "tracks": tracks}]});
+    let net = Internet::start(move |path, _| {
+        let v = match path {
+            p if p.contains("/ws/2/release/") => release.clone(),
+            p if p.contains("/ws/2/release") => json!({"releases": [release.clone()]}),
+            _ => return None,
+        };
+        Some(v.to_string().into_bytes())
+    });
+    let music = dir.path().join("music").canonicalize().unwrap();
+    let text = format!(
+        "writable = [{:?}]\n[online]\nenabled = true\nmusicbrainz = {:?}\n\
+         [[inbox]]\nfolder = \"New\"\nquiet_minutes = 0\nmusicbrainz = true\nsort = \"artist\"\n",
+        music.to_str().unwrap(),
+        net.address
+    );
+    fs::write(dir.path().join("groovelint.toml"), text).unwrap();
+    let s = Server::start_with(dir, &net.address);
+    let to = s.music().join("Ann/First One (2003)/01 - Song 0.mp3");
+    wait_for("tagged and sorted", || to.exists());
+    s.wait_until_idle();
+    let t = groovelint_core::read_track(&to).unwrap();
+    assert_eq!(t.mb_release_id.as_deref(), Some(&*uuid(1, 0)));
+    assert_eq!(t.date.as_deref(), Some("2003-04-05"));
+    assert!(s.get("/inbox").body.contains("Empty."));
+}

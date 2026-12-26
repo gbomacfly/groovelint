@@ -585,6 +585,68 @@ fn compare_one(app: &App, s: &Subject, listen: bool) -> std::result::Result<(), 
     remember(app, s, &result_of(&releases, &ranked)).map_err(error)
 }
 
+/// The tags of a release that was found before, if it still fits.
+fn plans_of(
+    app: &App,
+    config: &Config,
+    s: &Subject,
+    result: &MatchResult,
+    incomplete: bool,
+) -> Result<Option<Vec<Plan>>> {
+    let Some(all) = load(app, s.lib, &s.folder)? else {
+        return Ok(None);
+    };
+    let Some(album) = find(&all.files, &s.folder, &s.album) else {
+        return Ok(None);
+    };
+    let release = app.online.release(&config.online, &result.release);
+    let Ok(Some(release)) = release else {
+        return Ok(None);
+    };
+    let (heard, _) = sound::known(app, &album);
+    let found: Match = matching::compare(&album, &release, &heard);
+    // the tags may have changed since
+    if !found.good || (!incomplete && found.pairs.len() < release.tracks()) {
+        return Ok(None);
+    }
+    let root = &all.library.path;
+    let release = release.named(config.matching.names, &config.online.language);
+    let (plans, _) = matching::plan(
+        root,
+        &album,
+        &release,
+        &found,
+        &config.matching,
+        !result.editions,
+    );
+    Ok(Some(plans))
+}
+
+/// Asks MusicBrainz about an album in an inbox. Changes only if there is no doubt.
+pub(super) fn sure_tags(
+    app: &App,
+    config: &Config,
+    (lib, folder, album): (i64, &str, &str),
+) -> std::result::Result<Vec<Plan>, String> {
+    let error = |e: anyhow::Error| format!("{e:#}");
+    let s = Subject {
+        lib,
+        folder: folder.to_owned(),
+        album: album.to_owned(),
+        ..Subject::default()
+    };
+    compare_one(app, &s, true)?;
+    let results = lock(&app.db).match_results().map_err(|e| e.to_string())?;
+    let key = (lib, s.folder.clone(), s.album.clone());
+    match results.get(&key).filter(|r| r.sure) {
+        Some(r) => {
+            let plans = plans_of(app, config, &s, r, false).map_err(error)?;
+            Ok(plans.unwrap_or_default())
+        }
+        None => Ok(Vec::new()),
+    }
+}
+
 /// One preview for all albums without doubt.
 fn plan_sure(app: &App, folder: &str, incomplete: bool) -> Result<Response> {
     let config = app.fresh_view()?.config.clone();
@@ -605,27 +667,16 @@ fn plan_sure(app: &App, folder: &str, incomplete: bool) -> Result<Response> {
         if planned == MAX_ALBUMS {
             break;
         }
-        let Some(all) = load(app, row.library, &row.folder)? else {
+        let s = Subject {
+            lib: row.library,
+            folder: row.folder.clone(),
+            album: row.album.clone(),
+            ..Subject::default()
+        };
+        let Some(plans) = plans_of(app, &config, &s, &row.result, incomplete)? else {
             continue;
         };
-        let Some(album) = find(&all.files, &row.folder, &row.album) else {
-            continue;
-        };
-        let release = app.online.release(&config.online, &row.result.release);
-        let Ok(Some(release)) = release else {
-            continue;
-        };
-        let (heard, _) = sound::known(app, &album);
-        let found: Match = matching::compare(&album, &release, &heard);
-        // the tags may have changed since
-        if !found.good || (!incomplete && found.pairs.len() < release.tracks()) {
-            continue;
-        }
         planned += 1;
-        let root = &all.library.path;
-        let edition = !row.result.editions;
-        let release = release.named(config.matching.names, &config.online.language);
-        let (plans, _) = matching::plan(root, &album, &release, &found, &config.matching, edition);
         let mut db = lock(&app.db);
         let id = match run {
             Some(id) => id,

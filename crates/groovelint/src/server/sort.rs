@@ -193,7 +193,7 @@ pub(super) fn after(app: &App, run: i64) -> Result<()> {
         };
         let files = lock(&app.db).files(id)?;
         let kept = exceptions(&config, &files);
-        changed.retain(|p| !kept.contains(p));
+        changed.retain(|p| !kept.contains(p) && !inbox::is_in(&config, p));
         let sorted = core::plan(&lib.path, &files, &config.sort, Which::Changed(&changed));
         plans.extend(sorted.map_err(anyhow::Error::msg)?.plans);
     }
@@ -224,7 +224,8 @@ pub(super) fn arrivals(app: &App, settle: Duration, scanned: bool) -> Result<Nex
     lock(&app.db).clean_arrivals(false)?;
     let mut plans = Vec::new();
     for lib in app.libraries.iter().filter(|l| wants_new(config, l)) {
-        let new = lock(&app.db).arrivals(lib.id)?;
+        let mut new = lock(&app.db).arrivals(lib.id)?;
+        new.retain(|p| !inbox::is_in(config, p));
         if new.is_empty() {
             continue;
         }
@@ -287,7 +288,8 @@ pub(super) fn arrivals(app: &App, settle: Duration, scanned: bool) -> Result<Nex
 fn waiting(app: &App, config: &Config) -> Result<Vec<(i64, PathBuf, String)>> {
     let mut out = Vec::new();
     for lib in app.libraries.iter().filter(|l| wants_new(config, l)) {
-        let new: HashSet<PathBuf> = lock(&app.db).arrivals(lib.id)?.into_iter().collect();
+        let new = lock(&app.db).arrivals(lib.id)?.into_iter();
+        let new: HashSet<PathBuf> = new.filter(|p| !inbox::is_in(config, p)).collect();
         if new.is_empty() {
             continue;
         }

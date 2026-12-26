@@ -42,6 +42,37 @@ const SCHEMA_VERSION: i64 = 11;
 const ADDED: &str = "
 ALTER TABLE file ADD COLUMN added INTEGER NOT NULL DEFAULT 0;
 UPDATE file SET added = mtime_ns / 1000000000;";
+/// How far a file in an inbox is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Stage {
+    /// Its tags have been changed by the rules.
+    Tagged = 1,
+    /// MusicBrainz has been asked.
+    Matched = 2,
+    /// It has no clear place.
+    Unclear = 3,
+    /// It has been sorted. If it is in the inbox again, somebody has put it back.
+    Done = 4,
+}
+
+impl Stage {
+    fn from_number(n: i64) -> Self {
+        match n {
+            1 => Self::Tagged,
+            2 => Self::Matched,
+            3 => Self::Unclear,
+            _ => Self::Done,
+        }
+    }
+}
+
+/// How far files in an inbox are, by their uid. See [`Stage`].
+const INBOX: &str = "CREATE TABLE IF NOT EXISTS inbox (
+    uid INTEGER PRIMARY KEY,
+    stage INTEGER NOT NULL,
+    note TEXT NOT NULL DEFAULT ''
+);";
+
 /// New files that still have to go to their places, by their uid.
 const ARRIVAL: &str = "CREATE TABLE IF NOT EXISTS arrival (uid INTEGER PRIMARY KEY);";
 /// Cue sheets, and the file that each is about. Also filled again by every scan.
@@ -520,6 +551,7 @@ impl Db {
         }
         // unknown tables do not disturb older versions, so this needs no new number
         tx.execute_batch(ARRIVAL)?;
+        tx.execute_batch(INBOX)?;
         tx.execute_batch(CUE)?;
         tx.execute_batch(MATCHING)?;
         tx.commit()?;
@@ -603,6 +635,45 @@ impl Db {
     pub fn clean_arrivals(&self, all: bool) -> Result<()> {
         let sql = "DELETE FROM arrival WHERE ?1 OR uid NOT IN (SELECT uid FROM file)";
         self.conn.execute(sql, [all])?;
+        Ok(())
+    }
+
+    /// How far files in an inbox are, by their uid, with the reason if they are unclear.
+    pub fn inbox(&self) -> Result<HashMap<i64, (Stage, String)>> {
+        let mut q = self.conn.prepare("SELECT uid, stage, note FROM inbox")?;
+        let rows = q.query_map([], |r| {
+            Ok((r.get(0)?, (Stage::from_number(r.get(1)?), r.get(2)?)))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn set_inbox(&mut self, files: &[(i64, &str)], stage: Stage) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        {
+            let mut q = tx.prepare(
+                "INSERT INTO inbox (uid, stage, note) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (uid) DO UPDATE SET stage = ?2, note = ?3",
+            )?;
+            for (uid, note) in files {
+                q.execute(params![uid, stage as i64, note])?;
+            }
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// They begin anew.
+    pub fn forget_inbox(&mut self, uids: &[i64]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for uid in uids {
+            tx.execute("DELETE FROM inbox WHERE uid = ?1", [uid])?;
+        }
+        Ok(tx.commit()?)
+    }
+
+    /// Forgets those whose files are gone.
+    pub fn clean_inbox(&self) -> Result<()> {
+        let sql = "DELETE FROM inbox WHERE uid NOT IN (SELECT uid FROM file)";
+        self.conn.execute(sql, [])?;
         Ok(())
     }
 

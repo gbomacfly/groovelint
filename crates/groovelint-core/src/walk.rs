@@ -30,6 +30,11 @@ pub fn is_cover(path: &Path) -> bool {
             .is_some_and(|s| COVER_NAMES.iter().any(|n| s.eq_ignore_ascii_case(n)))
 }
 
+/// Other files that a scan looks at.
+pub fn is_related(path: &Path) -> bool {
+    is_cover(path) || has_extension(path, &["cue"]) || Format::of(path).is_some()
+}
+
 /// What identifies an unchanged file.
 ///
 /// ctime is part of it because taggers can rewrite tags inside the padding (same

@@ -273,7 +273,8 @@
       },
       {
         "title": "Watch folders",
-        "body": "With its own pattern, genre map and preset per folder; unclear files stay or go to a separate folder."
+        "body": "With its own pattern, genre map and preset per folder; unclear files stay or go to a separate folder.",
+        "done": true
       },
       {
         "title": "Notifications",

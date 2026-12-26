@@ -18,6 +18,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [Playlists](#playlists)
 - [Export](#export)
 - [Aktionsgruppen](#aktionsgruppen)
+- [Eingang](#eingang)
 - [ID3v1 und ID3v2](#id3v1-und-id3v2)
 - [Vorschau und Undo](#vorschau-und-undo)
 - [Aktivität](#aktivität)
@@ -369,7 +370,8 @@ unter *Änderungen* und lässt sich zurücknehmen.
   erlauben.
 - Nimmst du es zurück oder verschiebst du eine Datei selbst, bleibt sie dort.
 
-Neue Dateien findet der Scan, alle 6 Stunden (`GROOVELINT_SCAN_HOURS`) oder mit *Jetzt scannen*.
+Neue Dateien fallen nach Sekunden auf. Auf Netzlaufwerken findet sie der Scan, alle 6 Stunden
+(`GROOVELINT_SCAN_HOURS`) oder mit *Jetzt scannen*. Für Tags und Ort zusammen gibt es den [Eingang](#eingang).
 
 **Dateien verschieben, wenn sich ihre Tags ändern** nimmt auch den Rest des Albums mit, z. B. in den Ordner des neuen
 Genres. Ohne diese Einstellung hat die Seite der Änderung einen Knopf, der zeigt, wo die Dateien jetzt
@@ -500,6 +502,39 @@ nacheinander, ergeben aber eine Vorschau und ein Undo.
 
 Angelegt werden sie unter *Aktionen*. Ausführen kannst du sie dort für einen Ordner oder die ganze
 Bibliothek, oder im Dateibrowser für gewählte Dateien.
+
+## Eingang
+
+Ein Eingang ist ein Ordner in deinem Musikordner, in den du neue Musik legst, von Hand oder per Download.
+groovelint ergänzt die Tags und sortiert sie ein. Angelegt wird er im Menü unter *Eingang*; es kann mehrere geben,
+z. B. `Eingang/Techno` und `Eingang/Alben`, jeder mit eigenen Regeln. Liegt einer in einem anderen, zählt der innere.
+
+**Was passiert**, in dieser Reihenfolge:
+
+1. groovelint wartet, bis sich im Ordner eines Albums ein paar Minuten nichts geändert hat. Solange dort Dateien
+   wie `.part` liegen, wartet es auch.
+2. Fehlende Tags kommen aus den Dateinamen, mit eigenem Muster oder automatisch. Danach laufen die Schritte einer
+   Aktionsgruppe, wenn du eine gewählt hast.
+3. Dateien ohne Genre bekommen das des Eingangs, und alte Genres werden zu den neuen: zuerst nach der Liste des
+   Eingangs, dann nach der Zuordnung unter *Genres*.
+4. Auf Wunsch wird MusicBrainz nach ganzen Alben gefragt. Übernommen wird nur, was zweifelsfrei ist, mit deiner
+   Auswahl unter *Matching*. Das muss in den Einstellungen eingeschaltet sein. Antwortet MusicBrainz nicht, warten
+   die Dateien.
+5. Die Dateien kommen an ihren Platz, nach den Vorlagen unter *Sortieren* oder nach denen eines Presets. Cover,
+   Songtexte und Cue-Sheets kommen mit.
+
+**Probier es zuerst aus:** *Vorschau* zeigt für alle Dateien, die gerade im Ordner liegen, was sie bekämen und
+wohin sie kämen, ohne etwas zu speichern.
+
+**Unklaren Dateien** fehlt ein Tag, den die Vorlage braucht, oder ihr Platz ist belegt. Sie bleiben liegen oder
+kommen in einen eigenen Ordner. Die Seite nennt sie mit Grund. Sobald du die Tags korrigiert hast, werden sie
+einsortiert, auch aus dem anderen Ordner.
+
+**Undo:** Jeder Lauf steht unter *Änderungen*. Was du zurücknimmst, liegt wieder im Eingang und bleibt dort, bis du
+*Noch einmal* wählst.
+
+groovelint muss Dateien ändern dürfen, siehe [Erste Schritte](#erste-schritte). Ein Eingang liegt im selben
+Musikordner wie der Rest; auf ein anderes Laufwerk können Dateien nicht umziehen.
 
 ## ID3v1 und ID3v2
 
@@ -649,7 +684,10 @@ ist.
 **Mein Kommentar ist leer, obwohl ein anderes Programm einen zeigt.** Kommentare mit einem Namen, z. B.
 `iTunNORM` von iTunes, gehören anderen Programmen und stehen unter *Andere Daten*.
 
-**Eine neue Datei taucht nicht auf.** Drück *Jetzt scannen*. Die automatische Überwachung ist geplant.
+**Eine neue Datei taucht nicht auf.** groovelint bemerkt sie nach Sekunden, aber nicht auf Netzlaufwerken: Dort
+findet sie der Scan, oder du drückst *Jetzt scannen*. In einem [Eingang](#eingang) wird auch dort alle fünf Minuten
+nachgesehen. Erlaubt dein System zu wenige überwachte Ordner, steht das unter *Eingang*; auf dem Host hilft
+`sudo sysctl fs.inotify.max_user_watches=524288`.
 
 **Die Seite sagt „Setze zuerst ein Passwort“.** Du hast groovelint unter einem Namen geöffnet, den es nicht kennt,
 siehe [Hinter einem Reverse Proxy](#hinter-einem-reverse-proxy).

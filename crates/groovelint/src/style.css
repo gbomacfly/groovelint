@@ -111,6 +111,7 @@ textarea { width: 100%; }
 #jobs { margin-left: .3rem; padding: 0 .4rem; border-radius: 1rem; background: var(--accent); color: var(--on-accent); font-size: .75rem; font-weight: 650; }
 a#scan { text-decoration: none; }
 a#scan:hover { text-decoration: underline; }
+.rules-of { margin: 0 0 .75rem; padding-left: 1.1rem; list-style: disc; }
 .jobs { margin-bottom: 1rem; }
 ol.jobs { padding: 0; list-style: none; }
 .jobs li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .6rem .9rem; margin-bottom: .4rem;
@@ -141,7 +142,7 @@ img.small { width: 72px; height: 72px; object-fit: contain; border-radius: 4px; 
 .sources label:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .sources img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; margin-bottom: .5rem; border-radius: 4px; background: var(--bg); }
 .sources small { display: block; color: var(--muted); overflow-wrap: anywhere; }
-fieldset select { margin-left: .5rem; }
+fieldset select { margin-left: .5rem; max-width: calc(100% - .5rem); }
 .tracks { max-height: 24rem; overflow-y: auto; margin-top: .6rem; }
 .tracks label { overflow-wrap: anywhere; }
 td.change del { color: var(--muted); }

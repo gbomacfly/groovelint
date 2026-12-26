@@ -3,6 +3,18 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-26
+
+### Added
+- *Inbox*: new music that you put into a folder gets its tags and goes to its place without a hand. Every inbox
+  has its own pattern for file names, genre, genre mapping, action group and template for places, and can take
+  over tags of MusicBrainz where there is no doubt. Unclear files stay or go to a folder of their own, and are
+  sorted as soon as their tags allow it. A preview shows what the rules would do, and every run can be undone.
+  (#27)
+- New, changed and deleted files are noticed within seconds instead of only by the scan every 6 hours. On network
+  drives, which do not report changes, inboxes are looked at every 5 minutes (`GROOVELINT_INBOX_SECONDS`). Both
+  can be switched off under *Settings → Features → Inbox*. (#27)
+
 ## [0.5.6] - 2026-12-26
 
 ### Added

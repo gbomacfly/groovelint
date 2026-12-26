@@ -218,6 +218,7 @@ fn feature_of(path: &str) -> Option<Feature> {
         "export" => Some(Feature::Export),
         "fix" => Some(Feature::Fixes),
         "groups" => Some(Feature::Actions),
+        "inbox" => Some(Feature::Inbox),
         "backup" => Some(Feature::Backup),
         _ => None,
     }

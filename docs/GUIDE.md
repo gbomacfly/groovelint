@@ -18,6 +18,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Playlists](#playlists)
 - [Export](#export)
 - [Action groups](#action-groups)
+- [Inbox](#inbox)
 - [ID3v1 and ID3v2](#id3v1-and-id3v2)
 - [Preview and undo](#preview-and-undo)
 - [Activity](#activity)
@@ -361,7 +362,8 @@ Both are off at first and use the same templates. Save them with *Only save*. Wh
   allow it.
 - If you undo it or move a file yourself, it stays there.
 
-New files are found by the scan, every 6 hours (`GROOVELINT_SCAN_HOURS`) or with *Scan now*.
+New files are noticed within seconds. On network drives they are found by the scan, every 6 hours
+(`GROOVELINT_SCAN_HOURS`) or with *Scan now*. For tags as well as places, there is the [inbox](#inbox).
 
 **Move files when their tags change** also moves the rest of the album, for example to the folder of its
 new genre. Without it, the page of the change has a button that shows where the files belong now.
@@ -485,6 +487,39 @@ give one preview and one undo.
 
 Create groups under *Actions*. Run them there for a folder or the whole library, or in the file
 browser for chosen files.
+
+## Inbox
+
+An inbox is a folder in your music folder into which you put new music, by hand or from a download. groovelint
+fills in the tags and sorts it. *Inbox* in the menu creates one; there can be several, such as `Inbox/Techno` and
+`Inbox/Albums`, each with its own rules. If one is inside another, the inner one counts.
+
+**What happens**, in this order:
+
+1. groovelint waits until nothing has changed in the folder of an album for a few minutes. As long as there are
+   files such as `.part`, it waits as well.
+2. Missing tags come from the file names, with a pattern of your own or automatically. Then the steps of an action
+   group run, if you have chosen one.
+3. Files without a genre get the one of the inbox, and old genres become the new ones: first by the list of the
+   inbox, then by the mapping under *Genres*.
+4. If you like, MusicBrainz is asked about whole albums. Tags are only taken over without any doubt, with your
+   choices under *Matching*. That has to be switched on in the settings. If MusicBrainz does not answer, the files
+   wait.
+5. The files go to their places, by the templates under *Sort* or by those of a preset. Covers, lyrics and cue
+   sheets come along.
+
+**Try it first:** *Preview* shows for all files that are in the folder now what they would get and where they would
+go, without saving anything.
+
+**Unclear files** lack a tag that the template needs, or their place is taken. They stay, or go to a folder of
+their own. The page lists them with the reason. As soon as you have fixed the tags, they are sorted, even from the
+other folder.
+
+**Undo:** Every run is under *Changes*. What you undo lies in the inbox again and stays there until you choose
+*Once more*.
+
+groovelint needs permission to change files, see [First steps](#first-steps). An inbox has to be in the same music
+folder as the rest; files cannot move to another drive.
 
 ## ID3v1 and ID3v2
 
@@ -622,7 +657,9 @@ torrent; an MP3 with ID3v2.2, which has to be converted first; a damaged tag or 
 **My comment is empty, although another program shows one.** Comments with a name, such as `iTunNORM`
 from iTunes, belong to other programs and are listed under *Other data*.
 
-**A new file does not show up.** Press *Scan now*. Automatic watching is planned.
+**A new file does not show up.** groovelint notices it within seconds, but not on network drives: there it is
+found by the scan, or press *Scan now*. An [inbox](#inbox) is looked at every five minutes even there. *Inbox* says
+if your system allows too few watched folders; on the host, `sudo sysctl fs.inotify.max_user_watches=524288` helps.
 
 **The page says “Set a password first”.** You have opened groovelint under a name it does not know, see
 [Behind a reverse proxy](#behind-a-reverse-proxy).

@@ -22,7 +22,7 @@ code with it.
 
 > [!NOTE]
 > **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
-> change has a preview and can be undone. Next: watching folders and working with Lidarr, Jellyfin and
+> change has a preview and can be undone. Next: notifications and working with Lidarr, Jellyfin and
 > others (v0.6). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
 
 <details>
@@ -116,7 +116,7 @@ Off by default. To switch it on, remove `:ro` from the music folder in `docker-c
 make sure the user may write there, and tick the folder under *Settings → Changing files*.
 Leave it off for folders whose tags another program manages, such as Lidarr.
 
-- Nothing changes without a preview. *Changes* lists everything and can undo it.
+- Nothing changes without a preview, unless you set up an *Inbox* or automatic sorting. *Changes* lists everything and can undo it.
 - The new file is built next to the original, compared with it, and only then takes its
   place in one step. If anything but the wanted field would change, the original stays.
 - In MP3 files, everything else stays the same byte for byte, including the data of
@@ -146,6 +146,9 @@ upper and lower case, clean up, copy and build fields, number tracks. A player l
 **Sort** moves files into folders built from their tags, with templates for albums, several discs,
 compilations and single tracks. Covers, lyrics and booklets come along, playlists and cue sheets get
 the new paths. See the [guide](docs/GUIDE.md#sorting-files).
+
+**Inbox** is for new music: what lands in a folder gets its tags from the file name, your genres and, if you
+like, MusicBrainz, and goes to its place. Unclear files wait for you. See the [guide](docs/GUIDE.md#inbox).
 
 **Playlists** shows, changes and repairs M3U, M3U8, PLS and XSPF files, and has smart playlists that
 fill themselves by rules. **Export** makes lists as CSV, web page or JSON, and keeps copies for DJ software,
@@ -269,6 +272,17 @@ steps = [
   { do = "copy", from = "artist", to = "album_artist", only_empty = true },
 ]
 
+[[inbox]]                         # easier in the web UI
+folder = "Inbox/Techno"
+quiet_minutes = 5
+names = true                      # fill in tags from the file names
+pattern = ""                      # empty: automatic
+genre = "Techno"                  # for files without one
+group = "Tidy up new music"
+musicbrainz = false
+sort = "own"                      # or "genre", "artist", "plex", "lidarr", "stay"
+unclear = "Inbox/_unclear"        # empty: they stay
+
 [[ignore]]                        # everything below this folder
 folder = "Techno/My Mixes"
 
@@ -287,6 +301,7 @@ For `docker-compose.yaml`. On the command line, most of them are also options, s
 | `GROOVELINT_PASSWORD`, `GROOVELINT_PASSWORD_FILE` | password for the login; then it cannot be changed in the web UI | – |
 | `GROOVELINT_SCAN_HOURS` | hours between two scans, 0: only on request | `6` |
 | `GROOVELINT_SETTLE_SECONDS` | how long a new file must be unchanged before it is sorted | `60` |
+| `GROOVELINT_INBOX_SECONDS` | how often inboxes are looked at, for network drives that do not report changes; 0: never | `300` |
 | `GROOVELINT_BACKUP` | folder for backups | `/backup` |
 | `GROOVELINT_DB` | database; everything else lies next to it | `/config/groovelint.db` |
 | `GROOVELINT_CONFIG` | configuration file | `/config/groovelint.toml` |

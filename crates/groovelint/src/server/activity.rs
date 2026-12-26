@@ -59,6 +59,7 @@ impl App {
             is(&online.covers_job, |j| j.progress.running),
             is(&online.match_job, |p| p.running),
             is(&online.sound_job, |j| j.progress.running),
+            is(&self.inbox, |i| i.asking.is_some()),
         ];
         let waiting = lock(&self.queue).len();
         running.into_iter().filter(|r| *r).count() + waiting
@@ -166,6 +167,17 @@ fn running(app: &App) -> Vec<Job> {
             });
         }
     }
+    let asking = lock(&app.inbox).asking;
+    if let Some((done, total)) = asking {
+        out.push(Job {
+            title: t!("Ask MusicBrainz about new albums").to_owned(),
+            text: t!("{} of {}", done, total),
+            link: "/inbox".to_owned(),
+            done,
+            total,
+            stop: None,
+        });
+    }
     let online = &app.online;
     let covers = lock(&online.covers_job).progress.clone();
     let sound = lock(&online.sound_job).progress.clone();
@@ -232,6 +244,14 @@ fn coming(app: &App) -> Vec<Next> {
                 },
             });
         }
+    }
+    let next = lock(&app.inbox).next;
+    if let Some(next) = next {
+        let wait = next.saturating_duration_since(Instant::now());
+        out.push(Next {
+            title: t!("Inbox"),
+            text: t!("in {} min", wait.as_secs().div_ceil(60)),
+        });
     }
     let config = &app.view().config;
     if config.has(Feature::Backup) {

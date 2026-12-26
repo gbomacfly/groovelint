@@ -87,6 +87,14 @@ enum Command {
             value_name = "SECONDS"
         )]
         settle_seconds: u32,
+        /// Look at the inboxes this often, for network drives that do not report changes; 0: never
+        #[arg(
+            long,
+            env = "GROOVELINT_INBOX_SECONDS",
+            default_value_t = 300,
+            value_name = "SECONDS"
+        )]
+        inbox_seconds: u32,
         /// Names such as music.example.org under which it may be opened without a password;
         /// addresses, names without a dot and names such as nas.local always work
         #[arg(
@@ -228,6 +236,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             listen,
             scan_hours,
             settle_seconds,
+            inbox_seconds,
             hosts,
         } => {
             let libraries = select(&db, &dirs)?;
@@ -240,6 +249,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 listen,
                 scan_hours,
                 settle: Duration::from_secs(settle_seconds.into()),
+                inbox_poll: Duration::from_secs(inbox_seconds.into()),
                 hosts: hosts.iter().map(|h| h.trim().to_owned()).collect(),
             })?;
             return Ok(ExitCode::SUCCESS);

@@ -21,6 +21,7 @@ groovelint-core.workspace = true
 # with its own time zone data: the image has none
 jiff = { version = "1.1", features = ["tzdb-bundle-always"] }
 maud = "0.28"
+notify = "9"
 rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true

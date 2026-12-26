@@ -22,7 +22,7 @@ keinen Code davon.
 
 > [!NOTE]
 > **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
-> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: Ordner überwachen und das
+> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: Benachrichtigungen und das
 > Zusammenspiel mit Lidarr, Jellyfin und anderen (v0.6). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 <details>
@@ -116,7 +116,7 @@ Standardmäßig aus. Zum Einschalten in `docker-compose.yaml` das `:ro` beim Mus
 sicherstellen, dass der Benutzer dort schreiben darf, und den Ordner unter *Einstellungen → Dateien ändern* anhaken. Für Ordner, deren Tags ein anderes Programm wie Lidarr verwaltet,
 bleibt es besser aus.
 
-- Nichts ändert sich ohne Vorschau. *Änderungen* listet alles auf und macht es rückgängig.
+- Nichts ändert sich ohne Vorschau, außer du richtest einen *Eingang* oder automatisches Sortieren ein. *Änderungen* listet alles auf und macht es rückgängig.
 - Die neue Datei entsteht neben dem Original, wird damit verglichen und ersetzt es erst
   dann in einem Schritt. Würde sich mehr als das gewünschte Feld ändern, bleibt das Original.
 - In MP3-Dateien bleibt alles andere Byte für Byte gleich, auch die Daten von Traktor und
@@ -149,6 +149,10 @@ Mit dem Player kannst du sie anhören.
 **Sortieren** verschiebt Dateien in Ordner, die aus ihren Tags entstehen, mit Vorlagen für Alben, mehrere
 Discs, Compilations und Einzeltracks. Cover, Songtexte und Booklets kommen mit, Playlists und
 Cue-Sheets bekommen die neuen Pfade. Mehr in der [Anleitung](docs/GUIDE.de.md#dateien-sortieren).
+
+**Eingang** ist für neue Musik: Was in einem Ordner landet, bekommt Tags aus dem Dateinamen, deine Genres und auf
+Wunsch die Daten von MusicBrainz und kommt an seinen Platz. Unklares wartet auf dich. Siehe
+[Anleitung](docs/GUIDE.de.md#eingang).
 
 **Playlists** zeigt, ändert und repariert M3U-, M3U8-, PLS- und XSPF-Dateien und hat Smart
 Playlists, die sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
@@ -273,6 +277,17 @@ steps = [
   { do = "copy", from = "artist", to = "album_artist", only_empty = true },
 ]
 
+[[inbox]]                         # bequemer in der Web-UI
+folder = "Inbox/Techno"
+quiet_minutes = 5
+names = true                      # Tags aus den Dateinamen ergänzen
+pattern = ""                      # leer: automatisch
+genre = "Techno"                  # für Dateien ohne Genre
+group = "Neue Musik aufräumen"
+musicbrainz = false
+sort = "own"                      # oder "genre", "artist", "plex", "lidarr", "stay"
+unclear = "Inbox/_unclear"        # leer: sie bleiben liegen
+
 [[ignore]]                        # alles unterhalb dieses Ordners
 folder = "Techno/Meine Mixe"
 
@@ -292,6 +307,7 @@ Für `docker-compose.yaml`. Auf der Kommandozeile gibt es die meisten auch als O
 | `GROOVELINT_PASSWORD`, `GROOVELINT_PASSWORD_FILE` | Passwort fürs Login; in der Web-UI ist es dann nicht änderbar | – |
 | `GROOVELINT_SCAN_HOURS` | Stunden zwischen zwei Scans, 0: nur auf Wunsch | `6` |
 | `GROOVELINT_SETTLE_SECONDS` | wie lange eine neue Datei unverändert sein muss, bevor sie sortiert wird | `60` |
+| `GROOVELINT_INBOX_SECONDS` | wie oft in den Eingängen nachgesehen wird, für Netzlaufwerke, die Änderungen nicht melden; 0: nie | `300` |
 | `GROOVELINT_BACKUP` | Ordner für Backups | `/backup` |
 | `GROOVELINT_DB` | Datenbank; alles andere liegt daneben | `/config/groovelint.db` |
 | `GROOVELINT_CONFIG` | Konfigurationsdatei | `/config/groovelint.toml` |

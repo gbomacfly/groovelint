@@ -8,6 +8,7 @@ pub mod covers;
 pub mod export;
 pub mod files;
 pub mod groups;
+pub mod inbox;
 pub mod library;
 mod listen;
 mod mapping;
@@ -65,6 +66,8 @@ pub struct Options {
     pub scan_hours: u32,
     /// How long a new file must be unchanged before it is sorted.
     pub settle: Duration,
+    /// How often inboxes are looked at, for drives that do not report changes.
+    pub inbox_poll: Duration,
     /// Names under which it may be opened without a password.
     pub hosts: Vec<String>,
 }
@@ -103,6 +106,10 @@ pub struct App {
     /// What waits, in this order.
     queue: Mutex<Vec<Task>>,
     ended: Mutex<VecDeque<activity::Ended>>,
+    pub inbox: Mutex<inbox::Now>,
+    wake: Sender<inbox::Wake>,
+    /// When the last task ran: what has changed then is the work of groovelint.
+    own: Mutex<Option<(SystemTime, SystemTime)>>,
     /// Between two scans; zero for none by themselves.
     pause: Duration,
     /// Of the last one who changed something; the threads speak it, too.
@@ -282,6 +289,7 @@ pub fn serve(o: Options) -> Result<()> {
     let pause = Duration::from_secs(u64::from(o.scan_hours) * 3600);
     let (tasks, queue) = mpsc::channel();
     let (backup_now, backup_queue) = mpsc::channel();
+    let (wake, wakes) = mpsc::channel();
     let app = Arc::new(App {
         login,
         backups: Mutex::new(backups::Backups {
@@ -299,6 +307,9 @@ pub fn serve(o: Options) -> Result<()> {
         pending: Mutex::default(),
         queue: Mutex::default(),
         ended: Mutex::default(),
+        inbox: Mutex::default(),
+        wake,
+        own: Mutex::default(),
         pause,
         language: Mutex::default(),
         thumbs: Mutex::default(),
@@ -322,6 +333,12 @@ pub fn serve(o: Options) -> Result<()> {
     std::thread::Builder::new()
         .name("fresh".into())
         .spawn(move || library::keep_fresh(&fresh))?;
+
+    let watcher = app.clone();
+    let poll = o.inbox_poll;
+    std::thread::Builder::new()
+        .name("inbox".into())
+        .spawn(move || inbox::work(&watcher, &wakes, settle, poll))?;
 
     let backup_db = Db::open(&o.db_file)?;
     let keeper = app.clone();
@@ -437,12 +454,15 @@ async fn stop_signal() {
     }
 }
 
+const YEAR: Duration = Duration::from_secs(365 * 86_400);
+
 fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, settle: Duration) {
     let mut task = Task::Scan;
     let mut last_scan = Instant::now();
     loop {
         let old = app.scan_state();
         let began = Instant::now();
+        *lock(&app.own) = Some((SystemTime::now(), SystemTime::now() + YEAR));
         // what a scan finds is stored in English and translated when it is shown
         i18n::set(match task {
             Task::Scan => None,
@@ -508,6 +528,10 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, se
             },
             ..ScanState::default()
         };
+        if let Some(own) = &mut *lock(&app.own) {
+            own.1 = SystemTime::now();
+        }
+        let _ = app.wake.send(inbox::Wake::Look);
         let mut fresh = scanned;
         task = loop {
             let next = sort::arrivals(app, settle, fresh).unwrap_or_else(|e| {
@@ -668,6 +692,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/filenames", get(filenames).post(plan_filenames))
         .route("/groups", get(groups::page).post(groups::save))
         .route("/groups/run", post(groups::run))
+        .route("/inbox", get(inbox::page).post(inbox::act))
+        .route("/inbox/edit", get(inbox::edit).post(inbox::save))
         .route("/fix", post(groups::fix))
         .route("/sort", get(sort::page).post(sort::save))
         .route("/sort/album", post(sort::album))

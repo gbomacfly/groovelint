@@ -734,14 +734,36 @@ pub fn plan(
         .map(|(a, b)| (a.as_path(), b.as_path()))
         .collect();
     moves.extend(companions(library, files, &map));
+    out.plans = place_plans(library, &moves);
+    Ok(out)
+}
+
+/// Plans to move files to places that are known already, with everything that belongs to
+/// them. What would land on something else stays.
+pub fn relocate(library: &Path, files: &[File], mut moves: Vec<(PathBuf, PathBuf)>) -> Vec<Plan> {
+    let mut taken: HashSet<String> = files.iter().map(|f| lower(&f.path)).collect();
+    moves.retain(|(from, to)| {
+        let free = library.join(to).symlink_metadata().is_err();
+        from != to && to.to_str().is_some() && free && taken.insert(lower(to))
+    });
+    let map: HashMap<&Path, &Path> = moves
+        .iter()
+        .map(|(a, b)| (a.as_path(), b.as_path()))
+        .collect();
+    let more = companions(library, files, &map);
+    moves.extend(more);
+    place_plans(library, &moves)
+}
+
+fn place_plans(library: &Path, moves: &[(PathBuf, PathBuf)]) -> Vec<Plan> {
     let text = |p: &Path| p.to_string_lossy().into_owned();
-    out.plans.extend(moves.iter().map(|(from, to)| Plan {
+    let plan = |(from, to): &(PathBuf, PathBuf)| Plan {
         library: library.to_path_buf(),
         path: from.clone(),
         before: Values::Place { place: text(from) },
         after: Values::Place { place: text(to) },
-    }));
-    Ok(out)
+    };
+    moves.iter().map(plan).collect()
 }
 
 /// Covers, lyrics, booklets: everything next to the music that has to come along.

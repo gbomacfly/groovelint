@@ -13,6 +13,7 @@ pub mod filename;
 pub mod fixes;
 pub mod genre;
 pub mod i18n;
+pub mod inbox;
 pub mod journal;
 pub mod matching;
 pub mod overview;
@@ -26,4 +27,6 @@ mod track;
 mod walk;
 
 pub use track::{cover_size, embedded_cover, read_track, Track};
-pub use walk::{is_audio, is_cover, walk, Entry, Stamp, Walk, WalkError, AUDIO_EXTENSIONS};
+pub use walk::{
+    is_audio, is_cover, is_related, walk, Entry, Stamp, Walk, WalkError, AUDIO_EXTENSIONS,
+};

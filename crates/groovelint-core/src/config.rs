@@ -4,6 +4,7 @@ use crate::album::{key, Album};
 use crate::check::{REQUIRED, RULES};
 use crate::edit::id3v1::Sync;
 use crate::export::Profile;
+use crate::inbox::Inbox;
 use crate::matching::Take;
 use crate::playlist::auto::Automatic;
 use crate::playlist::{file_name, Format};
@@ -47,6 +48,7 @@ pub struct Config {
     pub playlists: Playlists,
     pub export: Vec<Profile>,
     pub action_group: Vec<Group>,
+    pub inbox: Vec<Inbox>,
     pub ignore: Vec<Ignore>,
 }
 
@@ -70,6 +72,7 @@ impl Default for Config {
             playlists: Playlists::default(),
             export: Vec::new(),
             action_group: Vec::new(),
+            inbox: Vec::new(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -92,11 +95,12 @@ pub enum Feature {
     Export,
     Fixes,
     Actions,
+    Inbox,
     Backup,
 }
 
 impl Feature {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Library,
         Self::Files,
         Self::Listen,
@@ -109,6 +113,7 @@ impl Feature {
         Self::Export,
         Self::Fixes,
         Self::Actions,
+        Self::Inbox,
         Self::Backup,
     ];
 
@@ -127,6 +132,7 @@ impl Feature {
             Self::Export => "export",
             Self::Fixes => "fixes",
             Self::Actions => "actions",
+            Self::Inbox => "inbox",
             Self::Backup => "backup",
         }
     }
@@ -145,6 +151,7 @@ impl Feature {
             Self::Export => t!("Export"),
             Self::Fixes => t!("One-click fixes"),
             Self::Actions => t!("Actions"),
+            Self::Inbox => t!("Inbox"),
             Self::Backup => t!("Backup"),
         }
     }
@@ -165,6 +172,9 @@ impl Feature {
             }
             Self::Fixes => t!("Buttons next to problems that need no decision"),
             Self::Actions => t!("Several steps under one name, for many files"),
+            Self::Inbox => {
+                t!("Notice new files at once; tag and sort what lands in chosen folders")
+            }
             Self::Backup => t!("Copies of the database by schedule"),
         }
     }
@@ -249,7 +259,7 @@ pub struct Playlists {
 impl Default for Playlists {
     fn default() -> Self {
         Self {
-            folder: t!("Playlists").to_owned(),
+            folder: "Playlists".to_owned(),
             format: Format::M3u8,
             automatic: Vec::new(),
         }
@@ -503,6 +513,21 @@ impl Config {
             for step in &g.steps {
                 step.check()
                     .map_err(|e| t!("action group {}: {}", format!("{:?}", g.name), e))?;
+            }
+        }
+        for (n, i) in self.inbox.iter().enumerate() {
+            i.check()
+                .map_err(|e| t!("inbox {}: {}", format!("{:?}", i.folder), e))?;
+            let same = |o: &Inbox| Path::new(&o.folder) == Path::new(&i.folder);
+            if self.inbox[..n].iter().any(same) {
+                return Err(t!("there are two inboxes {}", format!("{:?}", i.folder)));
+            }
+            if !i.group.is_empty() && !self.action_group.iter().any(|g| g.name == i.group) {
+                return Err(t!(
+                    "inbox {}: there is no action group {}",
+                    format!("{:?}", i.folder),
+                    format!("{:?}", i.group)
+                ));
             }
         }
         for i in &self.ignore {
