@@ -6778,3 +6778,76 @@ fn hidden_characters_can_be_fixed() {
         b"there already"
     );
 }
+
+#[test]
+fn every_problem_has_a_way_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    let put = |path: &str, data: &[u8]| {
+        let path = music.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    };
+    let sound = include_bytes!("../../testlib/fixtures/silence.mp3");
+    put("Bad/broken.mp3", b"this is no music");
+    put("Bad/cover.jpg", b"x");
+    put("Good/a.mp3", sound);
+    put("Good/b.mp3", sound);
+    put("list.m3u8", b"Bad/broken.mp3\nGood/a.mp3\n");
+    let s = Server::start_in(dir);
+    let genre = |path: &str, genre: &str| {
+        let fields = [
+            (Field::Genre, vec![genre.to_owned()]),
+            (Field::Album, vec!["Some Album".to_owned()]),
+            (Field::Artist, vec!["Ann".to_owned()]),
+        ];
+        let fields = fields.into();
+        edit::write(&s.music().join(path), 1, &fields).unwrap();
+    };
+    genre("Good/a.mp3", "hip-hop");
+    genre("Good/b.mp3", "Something Else");
+    let writable = s.music().canonicalize().unwrap();
+    let text = format!("genres = ['Hip Hop']\nwritable = [{writable:?}]\n");
+    fs::write(s.dir.path().join("groovelint.toml"), text).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let before = contents(&s.music());
+
+    // the right spelling is known, the other genre is up to people
+    let page = s.get("/folder?lib=1&folder=Good").body;
+    assert!(!page.contains("Merge genres"), "{page}");
+    assert!(page.contains("Search a cover"), "{page}");
+    let a = s.post("/fix", "lib=1&folder=Good&rule=genre-unknown");
+    let run = head_of(&a, "location").expect(&a.body);
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    let read = |p: &str| edit::read(&s.music().join(p), [Field::Genre].into_iter()).unwrap();
+    assert_eq!(read("Good/a.mp3")[&Field::Genre], ["Hip Hop"]);
+    assert_eq!(read("Good/b.mp3")[&Field::Genre], ["Something Else"]);
+    let page = s.get("/folder?lib=1&folder=Good").body;
+    assert!(page.contains("Merge genres"), "{page}");
+    s.post(&run, "action=undo");
+    s.wait_until_idle();
+
+    // nothing goes to the trash in bulk
+    let page = s.get("/?rule=unreadable").body;
+    assert!(!page.contains("action=\"/fix\""), "{page}");
+    assert_eq!(s.post("/fix", "rule=unreadable").status, 400);
+    let page = s.get("/folder?lib=1&folder=Bad").body;
+    assert!(page.contains("To the trash"), "{page}");
+    let a = s.post("/fix", "lib=1&folder=Bad&rule=unreadable");
+    let run = head_of(&a, "location").expect(&a.body);
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    assert!(
+        !s.music().join("Bad").exists(),
+        "with the cover, and without an empty folder"
+    );
+    assert!(s.get("/duplicates/trash").body.contains("broken.mp3"));
+    s.post(&run, "action=undo");
+    s.wait_until_idle();
+    assert!(contents(&s.music()) == before, "everything is as it was");
+
+    let page = s.get("/?rule=cover-missing").body;
+    assert!(page.contains("href=\"/covers\""), "{page}");
+}

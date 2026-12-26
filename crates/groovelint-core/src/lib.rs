@@ -20,6 +20,7 @@ pub mod genre;
 pub mod i18n;
 pub mod inbox;
 pub mod journal;
+mod lenient;
 pub mod listen;
 pub mod matching;
 pub mod notify;

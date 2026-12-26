@@ -12,7 +12,7 @@ mod comments;
 mod field;
 mod head;
 pub mod id3v1;
-mod id3v2;
+pub(crate) mod id3v2;
 mod picture;
 mod place;
 mod sound;
@@ -59,9 +59,7 @@ fn context<T, E: std::fmt::Display>(what: &str, r: std::result::Result<T, E>) ->
 /// The present values of these fields.
 pub fn read(path: &Path, fields: impl Iterator<Item = Field> + Clone) -> Result<Fields> {
     let read = || -> Result<Fields> {
-        let file = context(t!("reading tags"), Probe::open(path))?;
-        let file = context(t!("reading tags"), file.guess_file_type())?;
-        let file = context(t!("reading tags"), file.read())?;
+        let file = context(t!("reading tags"), crate::lenient::read(path))?;
         let mp4 = file.file_type() == FileType::Mp4;
         let tag = main_tag(&file);
         let mut own = fields
@@ -228,9 +226,7 @@ pub struct Details {
 
 pub fn details(path: &Path) -> Result<Details> {
     let read = || -> Result<Details> {
-        let file = context(t!("reading tags"), Probe::open(path))?;
-        let file = context(t!("reading tags"), file.guess_file_type())?;
-        let file = context(t!("reading tags"), file.read())?;
+        let file = context(t!("reading tags"), crate::lenient::read(path))?;
         let p = file.properties();
         let kind = path.extension().unwrap_or_default().to_string_lossy();
         let mut sound = vec![kind.to_uppercase()];
@@ -556,9 +552,7 @@ pub fn write_head(path: &Path, change: i64, head: &Head) -> Result<()> {
 
 /// Everything the tag parser finds, to compare two versions of a tag.
 fn all_values(path: &Path) -> Result<Vec<String>> {
-    let file = context(t!("reading tags"), Probe::open(path))?;
-    let file = context(t!("reading tags"), file.guess_file_type())?;
-    let file = context(t!("reading tags"), file.read())?;
+    let file = context(t!("reading tags"), crate::lenient::read(path))?;
     let tag = main_tag(&file);
     let items = tag.into_iter().flat_map(|t| t.items());
     // dates have other frames in v2.4 and are compared as part of the track

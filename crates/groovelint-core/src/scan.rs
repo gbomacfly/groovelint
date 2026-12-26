@@ -59,10 +59,14 @@ pub fn scan(
         )));
     }
 
+    // a newer version may be able to read what an older one could not
+    let unreadable = db.unreadable(library.id)?;
+    let better =
+        |e: &Entry| unreadable.contains(&e.path) && read_track(&root.join(&e.path)).is_ok();
     let changed: Vec<&Entry> = found
         .audio
-        .iter()
-        .filter(|e| known.get(&e.path) != Some(&e.stamp))
+        .par_iter()
+        .filter(|e| known.get(&e.path) != Some(&e.stamp) || better(e))
         .collect();
     let present: HashSet<&PathBuf> = found.audio.iter().map(|e| &e.path).collect();
     let now = SystemTime::now().duration_since(UNIX_EPOCH);

@@ -341,8 +341,15 @@ pub fn index(app: &App, view: &View, filter: &Filter) -> Html {
                         aria-label=(t!("Search"));
                     button { (t!("Search")) }
                 }
-                @if view.config.has(Feature::Fixes) && fixes::RULES.contains(&filter.rule.as_str()) && !hits.is_empty() {
+                @if view.config.has(Feature::Fixes) && fixes::everywhere(&filter.rule) && !hits.is_empty() {
                     div .notice .row { span { (t!("groovelint can fix this everywhere at once, as far as the answer is certain. You see a preview first.")) } (fix_button(None, "", &filter.rule)) }
+                }
+                @if filter.rule == "path-wrong" && !hits.is_empty() {
+                    div .notice .row { span { (t!("groovelint can sort all of these files at once. You see a preview first.")) }
+                        form method="post" action="/sort/album" { input type="hidden" name="folder" value=""; button { (t!("Sort")) } } }
+                }
+                @if filter.rule.starts_with("cover-") && view.config.has(Feature::Covers) && !hits.is_empty() {
+                    div .notice .row { span { (t!("Covers can be searched for all albums at once.")) } a .button href="/covers" { (t!("Search covers")) } }
                 }
                 @if hits.is_empty() && totals.findings > 0 { p { (t!("Nothing matches this filter.")) } }
                 ul .albums {
@@ -483,6 +490,8 @@ pub fn folder(
                                     li {
                                         span { (finding(f)) }
                                         @if c.has(Feature::Fixes) && fixes::possible(album, f, c) { (fix_button(Some(lib.id), folder, f.rule)) }
+                                        @if f.rule.starts_with("cover-") && c.has(Feature::Covers) && album.kind != Kind::Loose { a .button href=(covers::edit_url(lib.id, folder)) { (t!("Search a cover")) } }
+                                        @if f.rule == "genre-unknown" && c.has(Feature::Genres) && !fixes::possible(album, f, c) { a .button href="/genres" { (t!("Merge genres")) } }
                                         // the music folder itself would be everything
                                         @if can_ignore && f.rule == "path-wrong" { (sort_button(lib.id, folder)) }
                                         @if can_ignore {
@@ -1055,7 +1064,7 @@ fn fix_button(library: Option<i64>, folder: &str, rule: &str) -> Html {
                 @if let Some(l) = library { input type="hidden" name="lib" value=(l); }
                 input type="hidden" name="folder" value=(folder);
                 input type="hidden" name="rule" value=(rule);
-                button { (t!("Fix")) }
+                button { @if fixes::trashes(rule) { (t!("To the trash")) } @else { (t!("Fix")) } }
             }
         }
     }

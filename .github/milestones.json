@@ -345,6 +345,16 @@
         "title": "Fix for hidden characters in file and folder names",
         "body": "They are found, but there is no button to rename them.",
         "done": true
+      },
+      {
+        "title": "A way out of every problem",
+        "body": "Broken files, unknown genres, covers and wrong places have no button beside them.",
+        "done": true
+      },
+      {
+        "title": "One broken tag entry makes the whole file unreadable",
+        "body": "An empty IPLS frame is enough, although every player plays the file.",
+        "done": true
       }
     ]
   }

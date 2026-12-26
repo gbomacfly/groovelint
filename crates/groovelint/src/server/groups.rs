@@ -9,6 +9,7 @@ use groovelint_core::edit::{id3v1::Sync, Field};
 use groovelint_core::fixes;
 use groovelint_core::steps::{plan, Case, Group, Step};
 use groovelint_core::t;
+use std::collections::HashSet;
 
 /// Files of one preview.
 const MAX_FILES: usize = 20_000;
@@ -265,6 +266,33 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 continue;
             }
             allowed = true;
+            if fixes::trashes(rule) {
+                if library.is_none() || !config.has(Feature::Duplicates) {
+                    let text =
+                        t!("Open an album: nothing goes to the trash without looking at it.");
+                    return Ok(Err(text.to_owned()));
+                }
+                let bad: HashSet<PathBuf> = view
+                    .report
+                    .albums
+                    .iter()
+                    .filter(|a| a.library_id == lib.id && Path::new(&a.folder) == Path::new(folder))
+                    .flat_map(|a| a.findings.iter().filter(|f| f.rule == rule))
+                    .flat_map(|f| f.files.iter().map(PathBuf::from))
+                    .collect();
+                let files = lock(&app.db).files_below(lib.id, Path::new(folder))?;
+                let files: Vec<&File> = files.iter().filter(|f| bad.contains(&f.path)).collect();
+                let name = crate::backup::now().strftime("%Y-%m-%d-%H%M%S").to_string();
+                let fine = |p: &Path| {
+                    groovelint_core::quality::check(p, (0, 0), false)
+                        .0
+                        .sounds_fine()
+                };
+                let found = fixes::to_trash(&lib.path, &files, &name, fine);
+                plans.extend(found.0);
+                left_out.extend(found.1);
+                continue;
+            }
             if rule == "filename-hidden" {
                 let files = lock(&app.db).files(lib.id)?;
                 let kept = sort::exceptions(rule, config, lib, &files);
@@ -335,6 +363,8 @@ fn fix_title(rule: &str) -> Option<&'static str> {
         "disc-missing" => t!("Fill in disc numbers"),
         "track-duplicate" => t!("Track numbers from the file names"),
         "filename-hidden" => t!("Rename without hidden characters"),
+        "genre-unknown" => t!("Genres spelled as in your list"),
+        "unreadable" | "damaged" => t!("Broken files to the trash"),
         "cue-wrong" => t!("Right file names in cue sheets"),
         _ => return None,
     })

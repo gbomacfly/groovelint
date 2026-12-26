@@ -189,6 +189,14 @@ pub fn findings(file: &File, checked: Option<&Checked>, config: &Quality) -> Vec
 }
 
 impl Checked {
+    /// Whether it can be played from the beginning to the end.
+    pub fn sounds_fine(&self) -> bool {
+        let short = self
+            .declared_ms
+            .is_some_and(|d| d - self.decoded_ms > MISSING_MS);
+        self.problem.is_none() && self.decoded_ms > 0 && self.errors <= 1 && !short
+    }
+
     /// A bad file may have been replaced by a good one, so it has to have the same size as
     /// well. For all others, that only means other tags.
     pub fn fits(&self, file: &File) -> bool {

@@ -82,6 +82,14 @@ The button *Fix* appears where the album itself or the file names say what is ri
 | Titles in CAPITALS or lower case | Every Word In Capitals; the rule is off until you switch it on in the settings |
 | Spaces, HTML codes, genres merged before | cleans up |
 | Hidden characters in file or folder names | renames: `:` becomes `-`, forbidden and invisible ones go. A folder moves with everything in it, and playlists follow |
+| Genre not in your list | takes the spelling of the list, if only that differs; otherwise a button leads to *Genres* |
+
+These have a button of their own:
+
+- **Unreadable or damaged files:** *To the trash*, with cover and lyrics if nothing else is left in the folder. Before that,
+  groovelint listens to files with an unreadable tag. If the sound is fine, they stay. The trash is under *Duplicates*.
+- **Missing or small cover:** *Search a cover*.
+- **Wrong place:** *Sort*, if you have switched on that rule.
 
 Numbers from file names are only used if all names of the disc have different ones and agree with the
 other tags. What remains needs your eyes: edit it in the file browser.

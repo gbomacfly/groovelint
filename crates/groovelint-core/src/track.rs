@@ -1,6 +1,6 @@
 use crate::edit::Field;
 use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
-use lofty::probe::Probe;
+
 use lofty::tag::{ItemKey, Tag, TagType};
 use serde::Serialize;
 use std::path::Path;
@@ -40,8 +40,7 @@ pub fn read_track(path: &Path) -> Result<Track, String> {
 }
 
 fn read(path: &Path) -> Result<Track, Box<dyn std::error::Error + Send + Sync>> {
-    // guess_file_type: trust the content, not the extension
-    let file = Probe::open(path)?.guess_file_type()?.read()?;
+    let file = crate::lenient::read(path)?;
     let mut track = Track {
         duration_ms: file.properties().duration().as_millis() as i64,
         ..Track::default()
@@ -131,12 +130,7 @@ pub fn cover_size(path: &Path) -> i64 {
 /// The first embedded picture.
 pub fn embedded_cover(path: &Path) -> Option<Vec<u8>> {
     let read = || {
-        let file = Probe::open(path)
-            .ok()?
-            .guess_file_type()
-            .ok()?
-            .read()
-            .ok()?;
+        let file = crate::lenient::read(path).ok()?;
         let tag = main_tag(&file)?;
         let own = tag.pictures().first().map(|p| p.data().to_vec());
         own.or_else(|| images_of_ape(tag, path).into_iter().next())

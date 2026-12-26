@@ -828,6 +828,14 @@ impl Db {
         self.stamps_of("file", library)
     }
 
+    /// Files whose tags could not be read the last time.
+    pub fn unreadable(&self, library: i64) -> Result<HashSet<PathBuf>> {
+        let sql = "SELECT path FROM file WHERE library_id = ?1 AND error IS NOT NULL";
+        let mut q = self.conn.prepare(sql)?;
+        let rows = q.query_map([library], |r| path(r, 0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     fn stamps_of(&self, table: &str, library: i64) -> Result<HashMap<PathBuf, Stamp>> {
         let mut q = self.conn.prepare(&format!(
             "SELECT path, size, mtime_ns, ctime_ns FROM {table} WHERE library_id = ?1"
@@ -1278,6 +1286,23 @@ mod tests {
             drop(db);
             assert_eq!(shape(&Db::open(&path).unwrap()), wanted);
         }
+    }
+
+    /// The file has not changed, but groovelint can do more.
+    #[test]
+    fn unreadable_files_get_another_chance() {
+        let dir = tempfile::tempdir().unwrap();
+        let sound = include_bytes!("../../testlib/fixtures/silence.flac");
+        std::fs::write(dir.path().join("a.flac"), sound).unwrap();
+        std::fs::write(dir.path().join("b.flac"), "broken").unwrap();
+        let mut db = Db::in_memory().unwrap();
+        let library = db.add_library(dir.path()).unwrap();
+        scan::scan(&mut db, &library, false, |_, _| {}).unwrap();
+        db.conn.execute("UPDATE file SET error = 'x'", []).unwrap();
+        let again = scan::scan(&mut db, &library, false, |_, _| {}).unwrap();
+        assert_eq!(again.read, 1, "only the one that can be read now");
+        let bad = db.unreadable(library.id).unwrap();
+        assert_eq!(bad, [PathBuf::from("b.flac")].into());
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use crate::album::{self, disc_folder, key, Album, Kind};
 use crate::check::{applies, number, required, Finding};
-use crate::config::Config;
+use crate::config::{Config, Feature};
 use crate::db::File;
 use crate::edit::{self, Field, Fields};
 use crate::journal::{Plan, Values};
@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Rules with a fix.
-pub const RULES: [&str; 10] = [
+pub const RULES: [&str; 13] = [
     "filename-hidden",
     "tag-missing",
     "tag-inconsistent",
@@ -26,7 +26,20 @@ pub const RULES: [&str; 10] = [
     "disc-missing",
     "track-duplicate",
     "cue-wrong",
+    "genre-unknown",
+    "unreadable",
+    "damaged",
 ];
+
+/// Whether that is safe without looking at each album. Nothing goes to the trash in bulk.
+pub fn everywhere(rule: &str) -> bool {
+    RULES.contains(&rule) && !trashes(rule)
+}
+
+/// Rules for which only the trash helps.
+pub fn trashes(rule: &str) -> bool {
+    matches!(rule, "unreadable" | "damaged")
+}
 
 /// Wanted values for the files of an album.
 type Wanted<'a> = BTreeMap<&'a Path, (&'a File, Fields)>;
@@ -41,11 +54,56 @@ fn want<'a>(out: &mut Wanted<'a>, file: &'a File, field: Field, value: &str) {
 pub fn possible(album: &Album<'_>, finding: &Finding, config: &Config) -> bool {
     match finding.rule {
         "whitespace" | "html-entity" | "genre-merged" | "tag-case" | "cue-wrong" => true,
+        "unreadable" | "damaged" => config.has(Feature::Duplicates),
+        "genre-unknown" => {
+            let genres = album.tracks().filter_map(|(_, t)| t.genre.as_deref());
+            !spellings(genres, config).is_empty()
+        }
         "filename-hidden" => album.files.iter().any(|f| clean_path(&f.path).is_some()),
         rule => wanted(album, rule, config, false)
             .keys()
             .any(|p| edit::supported(p)),
     }
+}
+
+/// Genres that are only spelled differently than in the list, with the right spelling.
+fn spellings<'a>(
+    genres: impl Iterator<Item = &'a str>,
+    config: &Config,
+) -> BTreeMap<String, String> {
+    let all = genres.flat_map(|g| genre::split(Some(g)));
+    let known = |g: &str| config.genres.iter().any(|k| k == g) || config.genre_map.contains_key(g);
+    let new = all.filter(|g| !g.trim().is_empty() && !known(g));
+    let right = |g: &str| config.genres.iter().find(|k| key(k) == key(g)).cloned();
+    new.filter_map(|g| Some((g.to_owned(), right(g)?)))
+        .collect()
+}
+
+/// Files that go to the trash. What only has a bad tag stays: `fine` listens to it.
+pub fn to_trash(
+    library: &Path,
+    files: &[&File],
+    name: &str,
+    fine: impl Fn(&Path) -> bool,
+) -> Planned {
+    let mut left_out = Vec::new();
+    let mut goes = Vec::new();
+    for f in files {
+        if f.track.is_err() && fine(&library.join(&f.path)) {
+            let name = visible(&f.path.to_string_lossy());
+            let why = t!("the sound is fine, only the tags cannot be read");
+            left_out.push(format!("{name}: {why}"));
+        } else {
+            goes.push(crate::duplicates::Goes {
+                library,
+                path: &f.path,
+                stays: None,
+            });
+        }
+    }
+    let (plans, more) = crate::duplicates::plan(&goes, name);
+    left_out.extend(more);
+    (plans, left_out)
 }
 
 /// A name as people see it: what stands for a forbidden character becomes something that
@@ -195,9 +253,16 @@ pub fn plan(
                 out.0.extend(plans);
                 out.1.extend(left_out);
             }
-        } else if rule == "genre-merged" {
+        } else if matches!(rule, "genre-merged" | "genre-unknown") {
             let files: Vec<File> = affected.into_iter().cloned().collect();
-            let plans = genre::plan(library, &files, Path::new(""), &config.genre_map, true);
+            let genres = files
+                .iter()
+                .filter_map(|f| f.track.as_ref().ok()?.genre.as_deref());
+            let map = match rule {
+                "genre-merged" => config.genre_map.clone(),
+                _ => spellings(genres, config),
+            };
+            let plans = genre::plan(library, &files, Path::new(""), &map, true);
             out.0.extend(plans);
         } else {
             for (file, fields) in wanted(album, rule, config, careful).into_values() {
@@ -639,5 +704,23 @@ mod tests {
         let path = Path::new("x\u{f022}y/CD 1/a\u{f025}.mp3");
         assert_eq!(clean_path(path).unwrap(), Path::new("x-y/CD 1/a.mp3"));
         assert!(clean_path(Path::new("x\u{f022}y/Bj\u{fffd}rk")).is_none());
+    }
+
+    #[test]
+    fn what_can_be_played_does_not_go_to_the_trash() {
+        let file = |path: &str| File {
+            path: path.into(),
+            track: Err("bad tag".to_owned()),
+            size: Default::default(),
+            added: Default::default(),
+            uid: Default::default(),
+            sheet: None,
+        };
+        let (a, b) = (file("x/plays.mp3"), file("x/broken.mp3"));
+        let fine = |p: &Path| p.ends_with("plays.mp3");
+        let (plans, left) = to_trash(Path::new("/nowhere"), &[&a, &b], "n", fine);
+        let paths: Vec<_> = plans.iter().map(|p| p.path.as_path()).collect();
+        assert_eq!(paths, [Path::new("x/broken.mp3")]);
+        assert!(left.len() == 1 && left[0].starts_with("x/plays.mp3: the sound is fine"));
     }
 }

@@ -84,6 +84,15 @@ Der Knopf *Beheben* erscheint, wo das Album selbst oder die Dateinamen sagen, wa
 | Titel in GROSSBUCHSTABEN oder klein geschrieben | Jedes Wort Groß; die Regel ist aus, bis du sie in den Einstellungen einschaltest |
 | Leerzeichen, HTML-Reste, früher zusammengeführte Genres | räumt auf |
 | Versteckte Zeichen in Datei- oder Ordnernamen | benennt um: aus `:` wird `-`, verbotene und unsichtbare verschwinden. Ein Ordner zieht mit allem um, was darin ist, und Playlisten folgen |
+| Genre nicht in deiner Liste | nimmt die Schreibweise der Liste, wenn nur die abweicht; sonst führt ein Knopf zu *Genres* |
+
+Einen eigenen Knopf haben:
+
+- **Unlesbare oder beschädigte Dateien:** *In den Papierkorb*, samt Cover und Songtext, wenn im Ordner sonst nichts bleibt.
+  Vorher hört groovelint Dateien mit unlesbaren Tags an. Ist der Ton in Ordnung, bleiben sie. Der Papierkorb ist unter
+  *Duplikate*.
+- **Fehlendes oder kleines Cover:** *Cover suchen*.
+- **Falscher Ort:** *Sortieren*, wenn du die Regel eingeschaltet hast.
 
 Nummern aus Dateinamen gelten nur, wenn alle Namen der Disc verschiedene haben und zu den übrigen Tags
 passen. Was übrig bleibt, musst du selbst ansehen: Bearbeite es im Dateibrowser.

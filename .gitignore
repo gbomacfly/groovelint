@@ -3,5 +3,16 @@
 /image/
 /notes.md
 /groovelint-*.tar.gz*
-# music for local tests, never publish
-/*.[mM][pP]3
+# music for local tests, never publish; the silent fixtures are tracked already
+*.[mM][pP]3
+*.[fF][lL][aA][cC]
+*.[mM]4[aAbB]
+*.[aA][aA][cC]
+*.[oO][gG][gG]
+*.[oO][pP][uU][sS]
+*.[wW][aA][vV]
+*.[aA][iI][fF]
+*.[aA][iI][fF][fF]
+*.[aA][pP][eE]
+*.[wW][vV]
+*.[dD][sS][fF]

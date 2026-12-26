@@ -257,7 +257,7 @@ fn preview(app: &App, kind: Kind, chosen: Option<&HashSet<i64>>) -> Result<Respo
         goes.extend(gone.into_iter().map(|i| Goes {
             library: root(i),
             path: path(i),
-            stays: (root(*best), path(*best)),
+            stays: Some((root(*best), path(*best))),
         }));
     }
     // a file can be in two groups

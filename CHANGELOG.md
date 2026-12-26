@@ -3,6 +3,17 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-26
+
+### Added
+- More problems have a button beside them: genres that are only spelled differently than in your list (*Fix*), broken files
+  (*To the trash*, for one album at a time), missing or small covers (*Search a cover*) and unknown genres (*Merge genres*).
+  The filtered list leads to the search for all covers and sorts all files that are in the wrong place. (#65)
+
+### Fixed
+- A single broken entry in an ID3v2 tag, such as an empty list of involved people, no longer makes the whole file
+  `unreadable`. groovelint leaves out that entry, as players do. Such files are read again with the next scan. (#66)
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

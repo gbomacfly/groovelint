@@ -439,11 +439,11 @@ pub fn groups(
     out
 }
 
-/// A file that goes, and the one that stays for it.
+/// A file that goes, and the one that stays for it, if there is one.
 pub struct Goes<'a> {
     pub library: &'a Path,
     pub path: &'a Path,
-    pub stays: (&'a Path, &'a Path),
+    pub stays: Option<(&'a Path, &'a Path)>,
 }
 
 /// Moves into the trash, with lyrics beside the tracks, and with covers and the like from
@@ -466,7 +466,12 @@ pub fn plan(files: &[Goes<'_>], name: &str) -> (Vec<Plan>, Vec<String>) {
         },
     };
     for g in files {
-        let (library, path) = g.stays;
+        let folder = g.path.parent().unwrap_or(Path::new(""));
+        let Some((library, path)) = g.stays else {
+            plans.push(step(g.library, g.path, None));
+            folders.entry((g.library, folder)).or_default().push(g.path);
+            continue;
+        };
         let problem = match going(library, path) {
             true => Some(t!("the file that should stay would go as well").to_owned()),
             false => trash::stays(&library.join(path)).err(),
@@ -484,7 +489,6 @@ pub fn plan(files: &[Goes<'_>], name: &str) -> (Vec<Plan>, Vec<String>) {
             g.path,
             Some(stays.to_string_lossy().into_owned()),
         ));
-        let folder = g.path.parent().unwrap_or(Path::new(""));
         folders.entry((g.library, folder)).or_default().push(g.path);
     }
     for ((library, folder), gone) in folders {
@@ -876,7 +880,7 @@ mod tests {
         let goes = |p: &'static str| Goes {
             library: &root,
             path: Path::new(p),
-            stays: (&root, best),
+            stays: Some((&root, best)),
         };
         let (plans, left) = plan(&[goes("Copy/a.wv"), goes("Old/a.wv")], "1");
         assert!(left.is_empty(), "{left:?}");
@@ -891,7 +895,7 @@ mod tests {
             Goes {
                 library: &root,
                 path: best,
-                stays: (&root, Path::new("Copy/a.wv")),
+                stays: Some((&root, Path::new("Copy/a.wv"))),
             },
         ];
         assert_eq!(plan(&both, "1").0.len(), 0);
@@ -920,7 +924,7 @@ mod tests {
                 &[Goes {
                     library: &root,
                     path: best,
-                    stays,
+                    stays: Some(stays),
                 }],
                 "2",
             )
@@ -957,7 +961,7 @@ mod tests {
         let goes = Goes {
             library: &root,
             path: Path::new("b.wv"),
-            stays: (&root, Path::new("a.wv")),
+            stays: Some((&root, Path::new("a.wv"))),
         };
         let run = db.add_run("x", 1, &[], &plan(&[goes], "1").0).unwrap();
         apply::apply(&mut db, run, id3v1_off(), |_| true, |_, _| {}).unwrap();
