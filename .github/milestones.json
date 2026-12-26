@@ -333,7 +333,8 @@
       },
       {
         "title": "Themes",
-        "body": "Light, dark, own colours."
+        "body": "Light, dark, own colours.",
+        "done": true
       },
       {
         "title": "OIDC and reverse proxy under a subpath",

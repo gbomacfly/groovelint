@@ -69,6 +69,8 @@ pub struct Config {
     pub analysis: Analysis,
     pub duplicates: Duplicates,
     pub quality: Quality,
+    /// Colours of the web UI.
+    pub look: crate::colors::Look,
     pub ignore: Vec<Ignore>,
 }
 
@@ -101,6 +103,7 @@ impl Default for Config {
             analysis: Analysis::default(),
             duplicates: Duplicates::default(),
             quality: Quality::default(),
+            look: crate::colors::Look::default(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -564,6 +567,7 @@ impl Config {
             return Err(t!("writable needs the full paths of music folders").to_owned());
         }
         self.online.validate()?;
+        self.look.validate()?;
         self.playlists.validate()?;
         for (i, p) in self.export.iter().enumerate() {
             p.check()?;

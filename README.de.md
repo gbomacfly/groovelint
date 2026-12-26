@@ -22,8 +22,7 @@ keinen Code davon.
 
 > [!NOTE]
 > **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
-> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: v1.0 mit
-> stabilen Regeln, Themes und OIDC. Plan: [Roadmap](docs/ROADMAP.de.md).
+> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: v1.0 mit OIDC. Plan: [Roadmap](docs/ROADMAP.de.md).
 
 <details>
 <summary>Mehr Bilder</summary>
@@ -373,6 +372,21 @@ trash_days = 0                    # der Papierkorb löscht nach so vielen Tagen 
 [quality]                         # einfacher in der Oberfläche
 automatic = false                 # neue Dateien nach jedem Scan prüfen
 min_bitrate = 160                 # MP3 darunter auflisten, andere unter zwei Dritteln davon; 0: keine
+
+[look]
+colors = "green"                  # green, blue, violet, orange, red, gray, contrast oder own
+
+[look.light]                      # nur für own; alles andere ergibt sich aus diesen vier
+background = "#f5f7f6"
+card = "#ffffff"
+text = "#1a2423"
+accent = "#0b6b5d"
+
+[look.dark]
+background = "#111817"
+card = "#1a2322"
+text = "#e4ebe9"
+accent = "#5cc9b5"
 
 [[ignore]]                        # alles unterhalb dieses Ordners
 folder = "Techno/Meine Mixe"

@@ -6117,3 +6117,88 @@ fn api_keys_have_rights() {
     assert!(s.get("/api/v1/summary").body.contains("switched off"));
     assert!(!s.get("/settings").body.contains("href=\"/api\""));
 }
+
+#[test]
+fn themes_and_own_colours() {
+    let s = Server::start(20);
+    let css = || s.get("/static/colors.css").body;
+    let page = s.get("/look").body;
+    assert!(
+        css().is_empty(),
+        "nothing changes unless somebody wants that"
+    );
+    assert!(page.contains("href=\"/static/colors.css\""));
+    let own = |colors: &str, text: &str, accent: &str| {
+        encode(&[
+            ("colors", colors),
+            ("light_background", "#fafafa"),
+            ("light_card", "#ffffff"),
+            ("light_text", text),
+            ("light_accent", accent),
+            ("dark_background", "#101010"),
+            ("dark_card", "#202020"),
+            ("dark_text", "#eeeeee"),
+            ("dark_accent", "#ffaa00"),
+        ])
+    };
+
+    // a preview changes nothing
+    let form = own("own", "#112233", "#aa0044");
+    let preview = s.get(&format!("/static/colors.css?{form}"));
+    assert!(preview.head.contains("content-type: text/css"));
+    assert!(
+        preview.body.contains("--accent:#aa0044"),
+        "{}",
+        preview.body
+    );
+    assert!(css().is_empty());
+    let evil = own("own", "red}body{display:none", "#aa0044");
+    assert!(s.get(&format!("/static/colors.css?{evil}")).body.is_empty());
+    assert!(s.get("/static/colors.css?colors=own").body.is_empty());
+
+    assert_eq!(
+        s.post("/look/colors", &own("blue", "#112233", "#aa0044"))
+            .status,
+        303
+    );
+    assert!(css().contains("--accent:#1a5fb4"));
+    // the own ones are kept for later
+    assert!(s.get("/look").body.contains("value=\"#aa0044\""));
+    assert_eq!(s.post("/look/colors", &form).status, 303);
+    assert!(css().contains("--accent:#aa0044") && css().contains("--accent:#ffaa00"));
+
+    // nobody can lock themselves out
+    let a = s.post("/look/colors", &own("own", "#eeeeee", "#aa0044"));
+    assert_eq!(a.status, 400);
+    assert!(a.body.contains("hard to read") && a.body.contains("value=\"#eeeeee\""));
+    for bad in [evil, own("pink", "#112233", "#aa0044"), String::new()] {
+        assert_eq!(s.post("/look/colors", &bad).status, 400);
+    }
+    assert!(css().contains("--accent:#aa0044"), "as before");
+    // colours that are not in use must not stop another theme
+    let other = own("green", "#eeeeee", "#eeeeee");
+    assert_eq!(s.post("/look/colors", &other).status, 303);
+    assert!(css().is_empty());
+    assert!(s.get("/look").body.contains("value=\"#aa0044\""));
+
+    // asked for with every page, sent only once
+    s.post("/look/colors", &form);
+    let a = s.get("/static/colors.css");
+    let tag = a
+        .head
+        .lines()
+        .find_map(|l| l.strip_prefix("etag: "))
+        .unwrap();
+    let again = format!("If-None-Match: {tag}\r\n");
+    let a = s.request("GET", "/static/colors.css", &again, "");
+    assert!(a.status == 304 && a.body.is_empty());
+
+    // the login page has them, too
+    s.post(
+        "/access",
+        &encode(&[("new", "long enough"), ("again", "long enough")]),
+    );
+    assert!(s.get("/login").body.contains("/static/colors.css"));
+    assert!(css().contains("--accent:#aa0044"));
+    assert_eq!(s.post("/look/colors", &form).status, 401);
+}

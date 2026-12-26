@@ -4,6 +4,7 @@ pub mod album;
 pub mod analysis;
 pub mod apply;
 pub mod check;
+pub mod colors;
 pub mod config;
 pub mod connect;
 pub mod conversion;

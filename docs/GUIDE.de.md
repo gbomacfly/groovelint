@@ -1109,8 +1109,17 @@ wird das ausgelassen.
 
 ## Sprache und Farben
 
-Beides steht im Menü unter *Einstellungen*. Jeder Browser wählt für sich; ohne Wahl richtet sich groovelint nach
-der Sprache des Browsers und den Farben des Systems.
+Hell oder dunkel und die Sprache wählt jeder Browser für sich. Beides steht im Menü unter *Einstellungen* und unter
+*Einstellungen → Aussehen*. Ohne Wahl richtet sich groovelint nach der Sprache des Browsers und den Farben des Systems.
+
+**Farbthemen** gelten für alle Browser und stehen nur unter *Einstellungen → Aussehen*: Grün, Blau, Violett, Orange, Rot,
+Grau und eines mit starkem Kontrast. Jedes hat eine helle und eine dunkle Seite. Eine Auswahl siehst du sofort, sie gilt
+aber erst, wenn du sie gespeichert hast.
+
+**Eigene Farben:** Wähle Hintergrund, Kästen, Text und Links, jeweils für hell und für dunkel. *Mit dem gewählten Thema
+beginnen* trägt dessen Farben ein. Dann änderst du nur, was dir nicht gefällt. Alle anderen Farben ergeben sich aus diesen
+vier. Farben, die sich zum Lesen zu ähnlich sind, lehnt groovelint ab. In `groovelint.toml` stehen sie unter `[look]`; sind
+sie dort nicht lesbar, gilt Grün.
 
 Es gibt Deutsch und Englisch. Weitere Sprachen und andere Wörter für einzelne Texte kommen aus Dateien, die du
 neben die Konfiguration legst: Leg z. B. `config/locales/de.toml` an und starte groovelint neu.

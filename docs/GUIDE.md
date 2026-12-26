@@ -1080,8 +1080,18 @@ take a moment. That needs twice the space of the database for a short time, othe
 
 ## Language and colours
 
-The menu under *Settings* has both. Every browser chooses for itself; without a choice, groovelint goes by the
-language of the browser and the colours of the system.
+Every browser chooses for itself between light and dark, and its language. Both are in the menu under *Settings* and
+under *Settings → Appearance*. Without a choice, groovelint goes by the language of the browser and the colours of the
+system.
+
+**Themes** count for all browsers and are only under *Settings → Appearance*: green, blue, violet, orange, red, gray, and
+one with strong contrast. Each has a light and a dark side. You see a choice at once, but it only counts once you have
+saved it.
+
+**Own colours:** choose background, boxes, text and links, each for light and for dark. *Start with the chosen theme*
+fills in its colours, so you only have to change what you do not like. All other colours follow from these four.
+groovelint refuses colours that are too similar to be read. In `groovelint.toml`, they are under `[look]`; if they cannot
+be read there, green is used.
 
 There are English and German. Other languages and other words for single texts come from files that you put next
 to the configuration, see [Translating](TRANSLATING.md). The language of the texts about artists and

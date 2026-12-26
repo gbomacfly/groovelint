@@ -6,6 +6,7 @@ pub mod activity;
 pub mod analysis;
 pub mod api;
 pub mod backups;
+mod colors;
 pub mod covers;
 pub mod duplicates;
 pub mod export;
@@ -39,7 +40,7 @@ use crate::report::{report, Misplaced, Report};
 use crate::ui;
 use anyhow::{bail, Context, Result};
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Path as UrlPath, Query, RawQuery, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -846,7 +847,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/changes/{run}", get(run).post(run_action))
         .route("/status", get(status))
         .route("/activity", get(activity::page).post(activity::drop))
-        .route("/look", post(change_look))
+        .route("/look", get(colors::page).post(change_look))
         .route("/login", get(access::login_page).post(access::login))
         .route("/logout", post(access::logout))
         .route("/access", get(access::page).post(access::set_password))
@@ -860,6 +861,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/api/report", get(api_report))
         .nest(api::ROOT, api::routes())
         .route("/health", get(|| async { "ok" }))
+        .route("/static/colors.css", get(colors::css))
+        .route("/look/colors", post(colors::save))
         .route("/static/{file}", get(static_file))
         .route("/setup", get(setup::start))
         .route("/setup/{step}", get(setup::page).post(setup::save))

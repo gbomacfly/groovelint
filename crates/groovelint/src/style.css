@@ -612,3 +612,10 @@ table.sizes { width: 100%; }
 .endpoints code { white-space: nowrap; }
 .new-key label:not(.check) input { display: block; width: 100%; margin-top: .3rem; }
 @media (max-width: 40rem) { .endpoints code { white-space: normal; overflow-wrap: anywhere; } }
+.look form { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; }
+.look label { display: flex; align-items: center; gap: .5rem; }
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: .4rem 1rem; }
+.themes svg { border: 1px solid var(--line); border-radius: 6px; margin-top: .3rem; vertical-align: middle; }
+.own { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0 2rem; }
+.own h3 { font-size: 1rem; margin: 1rem 0 0; }
+.own input { width: 3rem; height: 2rem; padding: .1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); vertical-align: middle; cursor: pointer; }

@@ -3,6 +3,13 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.8.1] - 2026-12-26
+
+### Added
+- *Settings → Appearance* has seven themes, each light and dark, one of them with strong contrast. (#35)
+- Own colours: choose four, all others follow from them. A preview shows them before saving, and colours that cannot be
+  read are refused. (#35)
+
 ## [0.8.0] - 2026-12-26
 
 ### Added

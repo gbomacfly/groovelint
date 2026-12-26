@@ -5,6 +5,7 @@ pub mod activity;
 pub mod analysis;
 pub mod api;
 pub mod backups;
+pub mod colors;
 pub mod covers;
 pub mod duplicates;
 pub mod export;
@@ -92,6 +93,7 @@ fn page(title: &str, content: Html) -> Html {
                 title { (title) " · groovelint" }
                 link rel="icon" href="/static/icon.svg" type="image/svg+xml";
                 link rel="stylesheet" href={ "/static/style.css?" (VERSION) };
+                link rel="stylesheet" href="/static/colors.css" id="colors";
                 script src={ "/static/texts.js?" (VERSION) "-" (code) } defer {}
                 script src={ "/static/app.js?" (VERSION) } defer {}
             }
@@ -170,7 +172,7 @@ fn look_form(back: &str) -> Html {
     html! {
         form method="post" action="/look" {
             input type="hidden" name="back" value=(back);
-            label { (t!("Colours"))
+            label { (t!("Light or dark"))
                 select name="theme" {
                     @for theme in Theme::ALL {
                         option value=(theme.id()) selected[theme == look.theme] {
@@ -633,7 +635,7 @@ fn file_link(c: &Config, library: i64, path: &str, text: &str) -> Html {
 fn settings_links(c: &Config, here: &str) -> Html {
     html! {
         nav .chips aria-label=(t!("Settings")) {
-            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/tdarr", "Tdarr"), ("/database", t!("Database")), ("/access", t!("Login")), ("/api", t!("API")), ("/setup", t!("Setup"))] {
+            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/tdarr", "Tdarr"), ("/database", t!("Database")), ("/access", t!("Login")), ("/api", t!("API")), ("/look", t!("Appearance")), ("/setup", t!("Setup"))] {
                 @if (url != "/backup" || c.has(Feature::Backup)) && (url != "/api" || c.has(Feature::Api)) { a .on[url == here] href=(url) { (text) } }
             }
         }

@@ -203,3 +203,34 @@ function copyable(where) {
   }
 }
 copyable(document);
+
+// shows other colours at once; the server works out those that follow from them
+const lookColors = document.getElementById("look-colors");
+if (lookColors) {
+  const sheet = document.getElementById("colors");
+  const radios = [...lookColors.elements.colors];
+  const parts = ["background", "card", "text", "accent"];
+  const take = document.getElementById("take");
+  const own = radios.find((r) => r.value === "own");
+  let from = radios.find((r) => r.checked && r !== own) || radios[0];
+  let waiting;
+  const show = () => {
+    clearTimeout(waiting);
+    // a colour field reports every step of the mouse
+    waiting = setTimeout(() => (sheet.href = "/static/colors.css?" + new URLSearchParams(new FormData(lookColors))), 60);
+  };
+  lookColors.addEventListener("input", (e) => {
+    if (e.target.type === "color") own.checked = true;
+    else if (e.target !== own) from = e.target;
+    show();
+  });
+  take.hidden = false;
+  take.addEventListener("click", () => {
+    for (const mode of ["light", "dark"]) {
+      from.dataset[mode].split(" ").forEach((c, i) => (lookColors.elements[`${mode}_${parts[i]}`].value = c));
+    }
+    own.checked = true;
+    edited = true;
+    show();
+  });
+}

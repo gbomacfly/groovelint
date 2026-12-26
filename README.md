@@ -22,8 +22,7 @@ code with it.
 
 > [!NOTE]
 > **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
-> change has a preview and can be undone. Next: v1.0 with
-> stable rules, themes and OIDC. Plan: [Roadmap (German)](docs/ROADMAP.de.md).
+> change has a preview and can be undone. Next: v1.0 with OIDC. Plan: [Roadmap (German)](docs/ROADMAP.de.md).
 
 <details>
 <summary>More pictures</summary>
@@ -366,6 +365,21 @@ trash_days = 0                    # the trash deletes for good after so many day
 [quality]                         # easier in the web UI
 automatic = false                 # check new files after every scan
 min_bitrate = 160                 # list MP3 files below that, others below two thirds of it; 0: none
+
+[look]
+colors = "green"                  # green, blue, violet, orange, red, gray, contrast or own
+
+[look.light]                      # only for own; everything else follows from these four
+background = "#f5f7f6"
+card = "#ffffff"
+text = "#1a2423"
+accent = "#0b6b5d"
+
+[look.dark]
+background = "#111817"
+card = "#1a2322"
+text = "#e4ebe9"
+accent = "#5cc9b5"
 
 [[ignore]]                        # everything below this folder
 folder = "Techno/My Mixes"
