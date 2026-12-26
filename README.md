@@ -22,8 +22,8 @@ code with it.
 
 > [!NOTE]
 > **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
-> change has a preview and can be undone. Next: keeping the database
-> small (v0.6). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
+> change has a preview and can be undone. Next: BPM, key and
+> duplicates (v0.7). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
 
 <details>
 <summary>More pictures</summary>
@@ -159,6 +159,11 @@ are. See the [guide](docs/GUIDE.md#other-programs).
 
 **Tdarr** looks for damaged files and converts WAV, AIFF and others to FLAC. groovelint keeps the originals until it
 has compared the sound sample by sample, and restores lost tags and covers. See the [guide](docs/GUIDE.md#tdarr).
+
+**Database** shows what takes up space and tidies up once a day, without giving up anything that can be undone, unless
+you want that. See the [guide](docs/GUIDE.md#database).
+
+**Help** at the top of every page opens the chapter of the guide for it, also without the internet.
 
 **Playlists** shows, changes and repairs M3U, M3U8, PLS and XSPF files, and has smart playlists that
 fill themselves by rules. **Export** makes lists as CSV, web page or JSON, and keeps copies for DJ software,
@@ -325,6 +330,12 @@ check = ""                        # ID of its library that looks for damage; emp
 check_new = true
 convert = ""                      # ID of its library that converts; empty: off
 formats = ["wav", "aiff", "aif"]  # or "ape", "wv"
+
+[tidy]                            # easier in the web UI
+automatic = true                  # once a day
+preview_days = 30                 # previews that were not applied go after so many days; 0: never
+undo_days = 0                     # after so many days, changes can no longer be undone; 0: always
+undo_megabytes = 0                # the oldest go if data for undoing is larger; 0: no limit
 
 [[ignore]]                        # everything below this folder
 folder = "Techno/My Mixes"

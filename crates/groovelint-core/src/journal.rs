@@ -272,6 +272,8 @@ pub struct Run {
     /// the change is applied.
     pub remember: Vec<String>,
     pub counts: Vec<(Status, usize)>,
+    /// Since when it can no longer be undone, because the data is gone; 0: it is there.
+    pub cleaned: i64,
 }
 
 impl Run {
@@ -306,6 +308,26 @@ fn decode(text: &str) -> rusqlite::Result<Values> {
     serde_json::from_str(text).map_err(|e| {
         rusqlite::Error::FromSqlConversionFailure(4, rusqlite::types::Type::Text, Box::new(e))
     })
+}
+
+/// When a run was applied, and when its data for undoing was given up. Older versions do
+/// not look at these columns.
+pub(crate) fn add_times(tx: &Transaction<'_>) -> Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE IF NOT EXISTS tidied (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL
+         );",
+    )?;
+    let sql = "SELECT count(*) FROM pragma_table_info('run') WHERE name = 'cleaned'";
+    if tx.query_row(sql, [], |r| r.get::<_, i64>(0))? == 0 {
+        // nobody knows when the old ones were applied, so they count as new
+        tx.execute_batch(
+            "ALTER TABLE run ADD COLUMN applied INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE run ADD COLUMN cleaned INTEGER NOT NULL DEFAULT 0;
+             UPDATE run SET applied = unixepoch() WHERE started = 1;",
+        )?;
+    }
+    Ok(())
 }
 
 /// Until v0.3.0, a change could only be about genres.
@@ -512,7 +534,7 @@ impl Db {
         let run = self
             .conn
             .query_row(
-                "SELECT created, title, started, remember FROM run WHERE id = ?1",
+                "SELECT created, title, started, remember, cleaned FROM run WHERE id = ?1",
                 [id],
                 |r| {
                     Ok(Run {
@@ -522,6 +544,7 @@ impl Db {
                         started: r.get(2)?,
                         remember: split(&r.get::<_, String>(3)?),
                         counts: Vec::new(),
+                        cleaned: r.get(4)?,
                     })
                 },
             )
@@ -641,8 +664,10 @@ impl Db {
     }
 
     pub fn start_run(&self, run: i64) -> Result<()> {
-        self.conn
-            .execute("UPDATE run SET started = 1 WHERE id = ?1", [run])?;
+        self.conn.execute(
+            "UPDATE run SET started = 1, applied = unixepoch() WHERE id = ?1",
+            [run],
+        )?;
         Ok(())
     }
 

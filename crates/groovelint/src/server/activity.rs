@@ -119,6 +119,11 @@ fn waits(app: &App, task: Task) -> anyhow::Result<Job> {
             "/playlists".to_owned(),
             None,
         ),
+        Task::Tidy => (
+            t!("Tidy up the database").to_owned(),
+            "/database".to_owned(),
+            None,
+        ),
     };
     Ok(Job {
         title,
@@ -136,6 +141,7 @@ fn running(app: &App) -> Vec<Job> {
         out.push(Job {
             title: match run {
                 Some(run) => title(app, run).unwrap_or_default(),
+                None if scan.activity == "Tidying up" => t!("Tidy up the database").to_owned(),
                 None if scan.activity == "Reading" => t!("Scan").to_owned(),
                 None => t!("Write smart playlists").to_owned(),
             },
@@ -274,13 +280,13 @@ pub(super) async fn drop(State(app): State<Arc<App>>, body: Bytes) -> Response {
     let at = queue.iter().position(|t| match t {
         Task::Scan => what == "scan",
         Task::Apply(r) | Task::Undo(r, _) => run == Some(*r),
-        Task::Lists => false,
+        Task::Lists | Task::Tidy => false,
     });
     if let Some(at) = at {
         match queue.remove(at) {
             Task::Scan => app.scan_queued.store(false, Ordering::SeqCst),
             Task::Apply(run) | Task::Undo(run, _) => app.no_longer_pending(run),
-            Task::Lists => {}
+            Task::Lists | Task::Tidy => {}
         }
     }
     Redirect::to("/activity").into_response()
@@ -294,6 +300,7 @@ pub(super) fn about(app: &App, task: Task) -> (Text, String) {
         Task::Apply(run) => (text!("{}", name(run)), format!("/changes/{run}")),
         Task::Undo(run, _) => (text!("Undo: {}", name(run)), format!("/changes/{run}")),
         Task::Lists => (text!("Write smart playlists"), "/playlists".to_owned()),
+        Task::Tidy => (text!("Tidy up the database"), "/database".to_owned()),
     }
 }
 

@@ -578,6 +578,7 @@ impl Db {
         tx.execute_batch(TDARR)?;
         tx.execute_batch(CUE)?;
         tx.execute_batch(MATCHING)?;
+        crate::journal::add_times(&tx)?;
         tx.commit()?;
         Ok(Self { conn })
     }

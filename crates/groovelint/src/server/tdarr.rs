@@ -22,6 +22,8 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const PAGE: usize = 500;
 /// Files that are sent to Tdarr at once.
 const BATCH: usize = 50;
+/// For Tdarr, so that it converts without loss.
+pub const PLUGIN: &str = include_str!("../../../../docs/tdarr/Tdarr_Plugin_groovelint_flac.js");
 const AGENT: &str = concat!("groovelint/", env!("CARGO_PKG_VERSION"));
 
 type Outcome<T = ()> = std::result::Result<T, String>;
@@ -799,22 +801,33 @@ pub struct TdarrQuery {
     folder: Option<String>,
 }
 
-pub(super) async fn page(State(app): State<Arc<App>>, Query(q): Query<TdarrQuery>) -> Reply {
+pub(super) async fn page(
+    State(app): State<Arc<App>>,
+    Query(q): Query<TdarrQuery>,
+    headers: HeaderMap,
+) -> Reply {
     blocking(move || {
         let view = app.fresh_view()?;
+        let at = programs::address(&view.config, &headers);
         let offer = q
             .folder
             .map(|f| offer(&app, &view.config, &f))
             .transpose()?;
-        show(&app, &view, offer.as_ref(), None)
+        show(&app, &view, offer.as_ref(), &at, None)
     })
     .await
 }
 
-fn show(app: &App, view: &View, offer: Option<&Offer>, error: Option<&str>) -> Result<Response> {
+fn show(
+    app: &App,
+    view: &View,
+    offer: Option<&Offer>,
+    address: &str,
+    error: Option<&str>,
+) -> Result<Response> {
     let state = lock(&app.tdarr).clone();
     let all = lock(&app.db).conversions()?;
-    let page = ui::tdarr::page(app, view, &state, &all, offer, error);
+    let page = ui::tdarr::page(app, view, &state, &all, offer, address, error);
     Ok(match error {
         None => html(page),
         Some(_) => (StatusCode::BAD_REQUEST, html(page)).into_response(),
@@ -845,10 +858,12 @@ fn typed(form: &[(String, String)], old: &Tdarr) -> Outcome<Tdarr> {
                 });
             }
         }
-        _ => {
-            new.check = get("check");
-            new.convert = get("convert");
+        "check-with" => {
+            new.check = get("library");
             new.check_new = field(form, "check_new").is_some();
+        }
+        _ => {
+            new.convert = get("library");
             let formats = form.iter().filter(|(n, _)| n == "format");
             new.formats = formats.map(|(_, v)| v.clone()).collect();
         }
@@ -857,10 +872,17 @@ fn typed(form: &[(String, String)], old: &Tdarr) -> Outcome<Tdarr> {
     Ok(new)
 }
 
-pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
+/// A file of its own, for the commands in the setup.
+pub(super) async fn plugin() -> Response {
+    let headers = [(header::CONTENT_TYPE, "text/javascript")];
+    (headers, PLUGIN).into_response()
+}
+
+pub(super) async fn save(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Reply {
     let form = fields(&body);
     blocking(move || {
         let view = app.fresh_view()?;
+        let at = programs::address(&view.config, &headers);
         let action = field(&form, "action").unwrap_or_default();
         let id = field(&form, "id").and_then(|i| i.parse::<i64>().ok());
         let language = i18n::current();
@@ -869,16 +891,16 @@ pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             let _ = app.tdarr_wake.send(w);
         };
         match action {
-            "server" | "use" => {
+            "server" | "check-with" | "convert-with" => {
                 let new = match typed(&form, &view.config.tdarr) {
                     Ok(n) => n,
-                    Err(e) => return show(&app, &view, None, Some(&e)),
+                    Err(e) => return show(&app, &view, None, &at, Some(&e)),
                 };
                 if action == "server" && new.on() {
                     // the page needs its libraries at once
                     match Caller::new(&new).shelves() {
                         Ok(s) => lock(&app.tdarr).shelves = s,
-                        Err(e) => return show(&app, &view, None, Some(&e)),
+                        Err(e) => return show(&app, &view, None, &at, Some(&e)),
                     }
                 }
                 lock(&app.tdarr).checked = None;
@@ -897,7 +919,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 let all: Vec<&str> = all.iter().map(String::as_str).collect();
                 let queued = json!({"HealthCheck": "Queued"});
                 if let Err(e) = Caller::new(config).update(&all, &queued) {
-                    return show(&app, &view, None, Some(&e));
+                    return show(&app, &view, None, &at, Some(&e));
                 }
                 wake(Wake::Look);
             }
@@ -906,7 +928,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 let offer = offer(&app, &view.config, folder)?;
                 let shelf = shelf(&app, &view.config.tdarr, Use::Convert);
                 if let Err(e) = shelf {
-                    return show(&app, &view, Some(&offer), Some(&e));
+                    return show(&app, &view, Some(&offer), &at, Some(&e));
                 }
                 let files: Vec<_> = offer.files.into_iter().map(|(l, p, _)| (l, p)).collect();
                 lock(&app.tdarr).preparing = Some((0, files.len()));

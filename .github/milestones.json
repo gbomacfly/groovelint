@@ -269,7 +269,8 @@
     "issues": [
       {
         "title": "Keep the database small",
-        "body": "Tidy up regularly: previews that were never used, old undo data and its pictures after a time or size you choose, outdated answers from the internet, then give the space back. Show how large everything is."
+        "body": "Tidy up regularly: previews that were never used, old undo data and its pictures after a time or size you choose, outdated answers from the internet, then give the space back. Show how large everything is.",
+        "done": true
       },
       {
         "title": "Watch folders",

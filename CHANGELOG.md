@@ -3,6 +3,21 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.4] - 2026-12-26
+
+### Added
+- *Help* at the top of every page opens the chapter of the guide for it, beside the page and also without the
+  internet. The guide has new chapters about settings, login, backup and the database. (#30, #51)
+- *Settings → Tdarr* leads through the setup step by step: with your own folders in the instructions, the plugin and all
+  commands to copy, a check of the libraries in Tdarr, a first try, and what helps if something does not work. (#30)
+- *Settings → Database* shows what takes up how much space. Once a day, previews that nobody has applied for 30 days and
+  outdated answers from the internet are removed, and the space is given back. (#51)
+- Data for undoing stays for ever, unless you choose an age or a size. Then groovelint shows before what goes, makes a
+  backup first and removes nothing without one, keeps the last 7 days in any case, and leaves the entries in the list. (#51)
+
+### Fixed
+- The binaries for macOS of 0.6.2 and 0.6.3 are missing, because a test did not know the temporary folder there. (#29)
+
 ## [0.6.3] - 2026-12-26
 
 ### Added

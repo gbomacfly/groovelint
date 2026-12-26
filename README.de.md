@@ -22,8 +22,8 @@ keinen Code davon.
 
 > [!NOTE]
 > **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
-> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: eine
-> Datenbank, die klein bleibt (v0.6). Plan: [Roadmap](docs/ROADMAP.de.md).
+> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: BPM, Tonart
+> und Duplikate (v0.7). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 <details>
 <summary>Mehr Bilder</summary>
@@ -165,6 +165,11 @@ an ihrem Ort. Siehe [Anleitung](docs/GUIDE.de.md#andere-programme).
 **Tdarr** findet beschädigte Dateien und wandelt WAV, AIFF und andere in FLAC um. groovelint sichert die Originale,
 bis es den Ton Sample für Sample verglichen hat, und stellt verlorene Tags und Cover wieder her. Siehe
 [Anleitung](docs/GUIDE.de.md#tdarr).
+
+**Datenbank** zeigt, was Platz braucht, und räumt einmal am Tag auf, ohne etwas aufzugeben, das sich zurücknehmen lässt,
+außer du willst das. Siehe [Anleitung](docs/GUIDE.de.md#datenbank).
+
+**Hilfe** oben auf jeder Seite öffnet das passende Kapitel der Anleitung, auch ohne Internet.
 
 **Playlists** zeigt, ändert und repariert M3U-, M3U8-, PLS- und XSPF-Dateien und hat Smart
 Playlists, die sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
@@ -332,6 +337,12 @@ check = ""                        # ID der Bibliothek, die auf Schäden prüft; 
 check_new = true
 convert = ""                      # ID der Bibliothek, die umwandelt; leer: aus
 formats = ["wav", "aiff", "aif"]  # oder "ape", "wv"
+
+[tidy]                            # einfacher in der Oberfläche
+automatic = true                  # einmal am Tag
+preview_days = 30                 # nicht angewendete Vorschauen gehen nach so vielen Tagen; 0: nie
+undo_days = 0                     # nach so vielen Tagen lassen sich Änderungen nicht mehr zurücknehmen; 0: immer
+undo_megabytes = 0                # die ältesten gehen, wenn die Undo-Daten größer sind; 0: keine Grenze
 
 [[ignore]]                        # alles unterhalb dieses Ordners
 folder = "Techno/Meine Mixe"

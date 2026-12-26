@@ -121,3 +121,85 @@ for (const select of document.querySelectorAll('form[action="/look"] select')) {
   select.form.querySelector("button").hidden = true;
   select.addEventListener("change", () => select.form.submit());
 }
+
+// the chapter for this page, beside it; without scripts, the link leads to a page of its own
+const help = document.getElementById("help");
+if (help) {
+  const panel = document.createElement("aside");
+  panel.id = "help-panel";
+  panel.hidden = true;
+  panel.tabIndex = -1;
+  panel.setAttribute("aria-label", _("Help"));
+  const close = document.createElement("button");
+  close.className = "close";
+  close.type = "button";
+  close.textContent = "✕";
+  close.title = _("Close");
+  const text = document.createElement("div");
+  panel.append(close, text);
+  document.body.append(panel);
+  const show = async (url) => {
+    const [path, part] = url.split("#");
+    const answer = await fetch(`${path}?part=1`);
+    if (!answer.ok) return (location.href = url);
+    const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+    text.replaceChildren(...page.body.childNodes);
+    copyable(text);
+    panel.hidden = false;
+    document.body.classList.add("helping");
+    panel.scrollTop = 0;
+    if (part) document.getElementById(decodeURIComponent(part))?.scrollIntoView();
+  };
+  const hide = () => {
+    panel.hidden = true;
+    document.body.classList.remove("helping");
+    help.focus();
+  };
+  const plain = (e) => !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.button;
+  help.addEventListener("click", (e) => {
+    if (!plain(e)) return;
+    e.preventDefault();
+    if (!panel.hidden) return hide();
+    show(help.getAttribute("href")).then(() => panel.focus(), () => (location.href = help.href));
+  });
+  close.addEventListener("click", hide);
+  panel.addEventListener("click", (e) => {
+    const link = e.target.closest('a[href^="/help/"]');
+    if (!link || !plain(e)) return;
+    e.preventDefault();
+    show(link.getAttribute("href"));
+  });
+  panel.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    hide();
+  });
+}
+
+// commands are there to be copied
+function copyable(where) {
+  for (const pre of where.querySelectorAll("pre.copy, .guide pre")) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy";
+    button.textContent = _("Copy");
+    const frame = document.createElement("div");
+    frame.className = "copyable";
+    pre.replaceWith(frame);
+    frame.append(pre, button);
+    button.addEventListener("click", async () => {
+      let done = false;
+      try {
+        // only over HTTPS and on the same computer
+        await navigator.clipboard.writeText(pre.textContent.trimEnd());
+        done = true;
+      } catch {
+        getSelection().selectAllChildren(pre);
+        done = document.execCommand("copy");
+      }
+      button.textContent = done ? _("Copied") : _("Press Ctrl+C");
+      setTimeout(() => (button.textContent = _("Copy")), 2000);
+    });
+  }
+}
+copyable(document);

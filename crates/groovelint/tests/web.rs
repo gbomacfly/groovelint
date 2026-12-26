@@ -4772,7 +4772,7 @@ fn other_programs() {
     });
     let s = Server::start(20);
     s.allow_changes();
-    let music = s.music();
+    let music = s.music().canonicalize().unwrap();
     let map = format!("{} → /data/music", music.display());
     let post = |f: &[(&str, &str)]| s.post("/programs", &encode(f));
     let add = |kind: &str, url: &str, more: &[(&str, &str)]| {
@@ -5172,7 +5172,7 @@ fn tdarr_converts_and_nothing_is_lost() {
 
     // a library that converts by itself would do so without a second look
     let choose = |id: &str| {
-        let form = [("action", "use"), ("check", ""), ("convert", id)];
+        let form = [("action", "convert-with"), ("library", id)];
         let formats = [("format", "wav"), ("format", "aiff"), ("format", "aif")];
         assert_eq!(post(&[&form[..], &formats].concat()).status, 303);
     };
@@ -5273,12 +5273,7 @@ fn tdarr_finds_damage() {
     ];
     let a = post(&[&server[..], &[("key", "tapi_SECRET")]].concat());
     assert_eq!(a.status, 303, "{}", a.body);
-    let a = post(&[
-        ("action", "use"),
-        ("check", "one"),
-        ("convert", ""),
-        ("format", "wav"),
-    ]);
+    let a = post(&[("action", "check-with"), ("library", "one")]);
     assert_eq!(a.status, 303, "{}", a.body);
     wait_for("the damaged one", || {
         s.get("/tdarr").body.contains("damaged: 1")
@@ -5305,4 +5300,133 @@ fn tdarr_finds_damage() {
     wait_for("healed", || {
         s.report()["summary"]["by_rule"]["damaged"].is_null()
     });
+}
+
+#[test]
+fn the_database_stays_small_but_undo_is_safe() {
+    let s = Server::start(150);
+    s.allow_changes();
+    let run = |from: &str, to: &str| {
+        let url = s.plan(&[("genre", from), ("target", to)]);
+        s.post(&url, "action=apply");
+        s.wait_until_idle();
+        url
+    };
+    let first = run("Jazz", "Rock");
+    let second = run("Metal", "Rock");
+    let preview = s.plan(&[("genre", "Pop"), ("target", "Rock")]);
+    let old = |days: i64| {
+        // as if all of it had happened long ago
+        let db = rusqlite::Connection::open(s.dir.path().join("g.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        let sql = "UPDATE run SET created = created - ?1 * 86400,
+                   applied = applied - ?1 * 86400";
+        db.execute(sql, [days]).unwrap();
+    };
+    old(100);
+    let page = s.get("/database").body;
+    assert!(page.contains("2 changes can be undone"), "{page}");
+    assert!(page.contains("1 old preview") && page.contains("no data for undoing"));
+    let tidy = || {
+        assert_eq!(s.post("/database", "action=now").status, 303);
+        s.wait_until_idle();
+        wait_for("tidied", || !s.get("/activity").body.contains("Tidying up"));
+    };
+    tidy();
+    assert_eq!(s.get(&preview).status, 404, "nobody has used it");
+    assert!(s.get(&first).body.contains("value=\"undo\""));
+
+    let rules = |action: &str, days: &str| {
+        s.post(
+            "/database",
+            &encode(&[
+                ("action", action),
+                ("automatic", "on"),
+                ("preview_days", "30"),
+                ("undo_days", days),
+                ("undo_megabytes", "0"),
+            ]),
+        )
+    };
+    assert_eq!(rules("save", "10").status, 400, "too short");
+    // it is asked before
+    let a = rules("save", "60");
+    assert_eq!(a.status, 200);
+    assert!(
+        a.body.contains("2 changes can no longer be undone"),
+        "{}",
+        a.body
+    );
+    assert!(a.body.contains("There is no backup."));
+    assert!(!fs::read_to_string(s.dir.path().join("groovelint.toml"))
+        .unwrap()
+        .contains("undo_days = 60"));
+    assert_eq!(rules("sure", "60").status, 303);
+    // without a backup, nothing goes
+    tidy();
+    assert!(s
+        .get("/database")
+        .body
+        .contains("Data for undoing was not removed"));
+    assert!(s.get(&first).body.contains("value=\"undo\""));
+
+    let bin = s.dir.path().join("backup");
+    fs::create_dir(&bin).unwrap();
+    let file = s.dir.path().join("groovelint.toml");
+    let text = fs::read_to_string(&file).unwrap();
+    let text = text.replace(
+        "[backup]\n",
+        &format!("[backup]\nfolder = {:?}\n", bin.to_str().unwrap()),
+    );
+    fs::write(&file, text).unwrap();
+    // what has been undone just now is young again, and so is all that comes after it
+    s.post(&second, "action=undo");
+    s.wait_until_idle();
+    tidy();
+    assert!(fs::read_dir(&bin).unwrap().count() > 0, "a backup before");
+    let page = s.get(&first).body;
+    assert!(
+        page.contains("can no longer be undone") && !page.contains("value=\"undo\""),
+        "{page}"
+    );
+    assert!(s.get("/changes").body.contains("can no longer be undone"));
+    assert!(!s.get(&second).body.contains("can no longer be undone"));
+    // everything else still works
+    let third = run("Pop", "Rock");
+    s.post(&third, "action=undo");
+    s.wait_until_idle();
+    assert!(s.get(&third).body.contains("restored"));
+}
+
+#[test]
+fn help_is_on_every_page() {
+    let s = Server::start(20);
+    s.allow_changes();
+    for (page, chapter) in [
+        ("/", "finding-and-fixing-problems"),
+        ("/tdarr", "tdarr"),
+        ("/inbox", "inbox"),
+        ("/database", "database"),
+        ("/settings", "settings"),
+        ("/notify", "notifications"),
+        ("/programs", "other-programs"),
+        ("/access", "login"),
+    ] {
+        let body = s.get(page).body;
+        let link = format!("href=\"/help/{chapter}\"");
+        assert!(body.contains(&link), "{page}");
+        assert_eq!(s.get(&format!("/help/{chapter}")).status, 200);
+    }
+    let a = s.request("GET", "/help/tdarr?part=1", "Accept-Language: de\r\n", "");
+    assert!(a.body.contains("Wenn etwas nicht klappt") && !a.body.contains("<html"));
+    assert_eq!(s.get("/help/nothing").status, 404);
+    assert!(s.get("/help").body.contains("/help/covers"));
+    // the commands of the setup lead to the plugin
+    let page = s.get("/tdarr").body;
+    assert!(
+        page.contains("/tdarr/Tdarr_Plugin_groovelint_flac.js"),
+        "{page}"
+    );
+    let a = s.get("/tdarr/Tdarr_Plugin_groovelint_flac.js");
+    assert!(a.body.contains("module.exports.plugin"));
 }

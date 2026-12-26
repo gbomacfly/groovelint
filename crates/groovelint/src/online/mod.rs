@@ -227,6 +227,23 @@ impl Service {
         }
     }
 
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
+    /// Removes what is outdated. What is shown until somebody refreshes it stays.
+    pub fn tidy(&self) -> Result<usize, String> {
+        let time = now() as i64;
+        self.cache(|c| {
+            let answers = c.execute(
+                "DELETE FROM answer WHERE until != ?1 AND until < ?2",
+                [BY_AGE, time],
+            )?;
+            let countries = c.execute("DELETE FROM country WHERE until < ?1", [time])?;
+            Ok(answers + countries)
+        })
+    }
+
     fn cache<T>(&self, work: impl Fn(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
         let mut cache = lock(&self.cache);
         if cache.is_none() {

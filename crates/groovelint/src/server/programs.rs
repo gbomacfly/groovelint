@@ -503,7 +503,7 @@ pub(super) async fn page(State(app): State<Arc<App>>, headers: HeaderMap) -> Rep
 }
 
 /// How others may reach this server.
-fn address(config: &Config, headers: &HeaderMap) -> String {
+pub(super) fn address(config: &Config, headers: &HeaderMap) -> String {
     let own = config.notify.address.trim_end_matches('/');
     if !own.is_empty() {
         return own.to_owned();

@@ -49,6 +49,8 @@ pub fn undo(
         let near = db.beside_track(id)?;
         changes.retain(|c| c.id == id || near.contains(&c.id));
     }
+    // it is young again
+    db.start_run(run)?;
     // the last move may have taken the place the first one left
     changes.reverse();
     process(db, run, &changes, Direction::Undo, writable, progress)

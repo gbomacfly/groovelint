@@ -27,6 +27,7 @@ pub mod sound;
 pub mod steps;
 pub mod tdarr;
 pub mod text;
+pub mod tidy;
 mod track;
 mod walk;
 

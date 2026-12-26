@@ -169,6 +169,12 @@ pub(super) async fn picture(State(app): State<Arc<App>>, Query(q): Query<Picture
 }
 
 /// Whether this preview is still growing.
+/// The preview that is still being filled.
+pub(super) fn filling(app: &App) -> Option<i64> {
+    let job = lock(&app.online.covers_job);
+    job.run.filter(|_| job.progress.running)
+}
+
 pub(super) fn fills(app: &App, run: i64) -> bool {
     let job = lock(&app.online.covers_job);
     job.progress.running && job.run == Some(run)

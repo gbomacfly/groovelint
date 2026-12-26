@@ -33,6 +33,8 @@ tokio = { version = "1", features = ["fs", "io-util", "net", "rt-multi-thread", 
 tokio-util = { version = "0.7", default-features = false, features = ["io"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }
 md-5 = "0.11"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 
 # musl's own allocator serialises all threads
 [target.'cfg(target_env = "musl")'.dependencies]

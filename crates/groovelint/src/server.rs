@@ -8,6 +8,7 @@ pub mod covers;
 pub mod export;
 pub mod files;
 pub mod groups;
+pub mod help;
 pub mod inbox;
 pub mod library;
 mod listen;
@@ -24,6 +25,7 @@ pub mod sort;
 pub mod sound;
 pub mod tdarr;
 mod thumbs;
+pub mod tidy;
 
 use crate::backup::Paths;
 use crate::login::Login;
@@ -155,6 +157,8 @@ enum Task {
     Undo(i64, Option<i64>),
     /// Writes the smart playlists.
     Lists,
+    /// Keeps the database small.
+    Tidy,
 }
 
 /// A panic in one request must not take down all others.
@@ -373,6 +377,11 @@ pub fn serve(o: Options) -> Result<()> {
         .name("notify".into())
         .spawn(move || notify::work(&teller, &new))?;
 
+    let cleaner = app.clone();
+    std::thread::Builder::new()
+        .name("tidy".into())
+        .spawn(move || tidy::work(&cleaner))?;
+
     let converter = app.clone();
     std::thread::Builder::new()
         .name("tdarr".into())
@@ -535,9 +544,10 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, se
                 Task::Apply(_) => "Changing",
                 Task::Undo(..) => "Undoing",
                 Task::Lists => "Changing",
+                Task::Tidy => "Tidying up",
             },
             run: match task {
-                Task::Scan | Task::Lists => None,
+                Task::Scan | Task::Lists | Task::Tidy => None,
                 Task::Apply(run) | Task::Undo(run, _) => Some(run),
             },
             ..ScanState::default()
@@ -550,6 +560,7 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, se
             Task::Apply(run) => change_files(app, &mut db, run, None),
             Task::Undo(run, change) => change_files(app, &mut db, run, Some(change)),
             Task::Lists => Vec::new(),
+            Task::Tidy => tidy::perform(app, &mut db),
         };
         if let Task::Apply(run) | Task::Undo(run, _) = task {
             let followed = playlists::follow(app, &db, run);
@@ -768,6 +779,10 @@ fn router(app: Arc<App>) -> Router {
         .route("/filenames", get(filenames).post(plan_filenames))
         .route("/groups", get(groups::page).post(groups::save))
         .route("/groups/run", post(groups::run))
+        .route("/database", get(tidy::page).post(tidy::save))
+        .route("/help", get(help::index))
+        .route("/help/{chapter}", get(help::chapter))
+        .route("/tdarr/Tdarr_Plugin_groovelint_flac.js", get(tdarr::plugin))
         .route("/tdarr", get(tdarr::page).post(tdarr::save))
         .route("/programs", get(programs::page).post(programs::save))
         .route("/hook/{key}", post(programs::hook).put(programs::hook))

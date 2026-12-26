@@ -241,6 +241,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
         } => {
             let libraries = select(&db, &dirs)?;
             drop(out);
+            // for making the database smaller; the container has no /tmp
+            if std::env::var_os("SQLITE_TMPDIR").is_none() {
+                let folder = std::path::absolute(&db_file).ok();
+                if let Some(f) = folder.as_deref().and_then(Path::parent) {
+                    std::env::set_var("SQLITE_TMPDIR", f);
+                }
+            }
             server::serve(server::Options {
                 db,
                 db_file,

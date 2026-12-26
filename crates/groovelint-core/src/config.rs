@@ -14,6 +14,7 @@ use crate::sort::Sort;
 use crate::steps::Group;
 use crate::t;
 use crate::tdarr::Tdarr;
+use crate::tidy::Tidy;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -55,6 +56,7 @@ pub struct Config {
     pub notify: Notify,
     pub connect: Connect,
     pub tdarr: Tdarr,
+    pub tidy: Tidy,
     pub ignore: Vec<Ignore>,
 }
 
@@ -82,6 +84,7 @@ impl Default for Config {
             notify: Notify::default(),
             connect: Connect::default(),
             tdarr: Tdarr::default(),
+            tidy: Tidy::default(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -518,6 +521,7 @@ impl Config {
         self.notify.check()?;
         self.connect.check()?;
         self.tdarr.check_all()?;
+        self.tidy.check()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {
                 return Err(t!("every action group needs its own name").to_owned());

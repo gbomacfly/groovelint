@@ -25,6 +25,9 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Notifications](#notifications)
 - [Other programs](#other-programs)
 - [Tdarr](#tdarr)
+- [Settings](#settings)
+- [Login](#login)
+- [Database](#database)
 - [Language and colours](#language-and-colours)
 - [Backup and moving to another server](#backup-and-moving-to-another-server)
 - [What goes to the internet](#what-goes-to-the-internet)
@@ -710,39 +713,86 @@ It needs no login. Whoever knows it can start a scan, but see and change nothing
 ## Tdarr
 
 [Tdarr](https://home.tdarr.io) runs FFmpeg for many files, on one or several computers. groovelint can use it for two
-things, both optional: looking for damaged files, and converting WAV and others to FLAC. *Settings → Tdarr* connects
-them. Enter the address with the port of the web UI, such as `http://tdarr:8265`, and how the music folder is called
-there, for example `/music → /media/music`.
+things, both optional: looking for damaged files, and converting WAV and others to FLAC. *Settings → Tdarr* leads through
+the setup step by step, with your own folders in the instructions and a check whether everything is right.
 
-Each of the two needs a library of its own in Tdarr, because a file can only be in one. The page lists what is
-wrong with a library before groovelint uses it. Leave *Hold files after scanning* off.
+### 1. Connect
 
-| In Tdarr, under Libraries | Looking for damage | Converting |
-|---|---|---|
-| Source folder | your music | your music |
-| Folder watch, scan on start, scheduled scan | as you like | off |
-| File types to scan | `mp3,flac,m4a,ogg,opus` … | only `wav,aiff,aif` … |
-| Process transcodes | **off** | on |
-| Process health checks | on | off |
-| Health check | Thorough (FFmpeg) | – |
-| Transcode options | – | classic plugin stack with only the plugin below |
+1. Open Tdarr in the browser. groovelint needs the same address, with the port of the web UI, for example
+   `http://192.168.1.10:8265`. Port 8266 is for the nodes.
+2. If Tdarr asks for a login, create a key there under *Tools → API Keys*. Without a login, no key is needed.
+3. Compare the volumes of both containers in `docker-compose.yaml`. The same folder on the server can have another name
+   on the right side:
 
-### Looking for damage
+```
+groovelint:  /srv/music:/music
+Tdarr:       /srv/music:/media/music
+```
+
+   Then enter `/music → /media/music`. If Tdarr has no volume with your music yet, add one, writable, and start its
+   container again. Nodes on other computers have to reach the same files.
+
+### 2. Workers
+
+On the page *Tdarr*, every node has numbers for its workers. One *Health check CPU* is needed for finding damaged files, one
+*Transcode CPU* for converting. Music needs no graphics card.
+
+### 3. Library for finding damaged files
+
+In Tdarr, *Libraries → Library+* creates one. Your other libraries stay as they are.
+
+| In Tdarr | Value |
+|---|---|
+| Source folder | your music, as it is called in Tdarr |
+| Process Library | on |
+| Process transcodes | **off**, or Tdarr treats your music like films |
+| Process health checks | on |
+| Containers | `mp3,flac,m4a,aac,ogg,opus` |
+| Health check | Thorough (FFmpeg); *Quick* cannot read music |
+| Transcode cache | `/temp` |
+
+Then choose it in groovelint. Under it is what still has to be changed.
 
 Tdarr plays each file through once without sound. What it cannot read becomes a finding under *Problems*, *Tdarr has
 found damage*. New files are looked at without asking, unless you switch that off. If a damaged file has been
-replaced, it is looked at again.
+replaced, it is looked at again. FFmpeg is strict: some MP3 files with a small flaw at the beginning play without any
+trouble. Listen before you throw one away.
 
-FFmpeg is strict: some MP3 files with a small flaw at the beginning play without any trouble. Listen before
-you throw one away.
+### 4. Plugin and library for converting
 
-### Converting
+The plugin tells Tdarr how music becomes FLAC without loss. The page has the commands with the right address, for
+example:
 
-1. Save [this plugin](https://github.com/gbomacfly/groovelint/blob/main/docs/tdarr/Tdarr_Plugin_groovelint_flac.js) in the folder
-   `server/Tdarr/Plugins/Local` of Tdarr, restart its server, and enter it in the library under *Transcode options → Classic plugin
-   stack* as *Local*, with the name `Tdarr_Plugin_groovelint_flac`. Switch off all others there.
-2. In groovelint, choose the library and the files: WAV, AIFF, Monkey's Audio (APE), WavPack (WV).
-3. *Show files to convert* lists them for a folder or everything. Nothing happens before you confirm.
+```
+curl -fO http://192.168.1.10:3230/tdarr/Tdarr_Plugin_groovelint_flac.js
+docker cp Tdarr_Plugin_groovelint_flac.js tdarr:/app/server/Tdarr/Plugins/Local/
+docker restart tdarr
+```
+
+Then a second library, because a file can only be in one:
+
+| In Tdarr | Value |
+|---|---|
+| Source folder | your music, as it is called in Tdarr |
+| Process Library | on |
+| Process transcodes | on |
+| Process health checks | off |
+| Folder watch, scan on start, hold files | **off** |
+| Containers | only what is to be converted, such as `wav,aiff,aif` |
+| Output folder | off |
+| Transcode options | Classic plugin stack, all others removed, then *Local* with the name `Tdarr_Plugin_groovelint_flac` |
+
+> [!IMPORTANT]
+> Do not press *Scan* for this library in Tdarr. It would convert everything at once, without groovelint keeping the
+> originals.
+
+### 5. Try it, then convert
+
+1. Copy an album with WAV files into a new folder in your music, such as `Test`.
+2. Enter the folder under *Convert*. *Show files to convert* lists them. Nothing happens before you confirm.
+3. Afterwards, there are FLAC files with the same tags and covers. Listen to one, then take the first real folder.
+
+### What groovelint checks
 
 Before Tdarr gets a file, groovelint notes its tags and cover and keeps the original under a hidden name next to it. On
 the same drive, that takes no space. When the new file is there:
@@ -759,6 +809,79 @@ fails or leaves nothing, the original is back after ten minutes at the latest. I
 Left out are files in an [inbox](#inbox), in folders that [Lidarr](#lidarr) manages, and those next to a file of the
 same name. Samples with floating point do not fit into FLAC, so the plugin leaves them alone.
 
+### If something does not work
+
+| Message or problem | What helps |
+|---|---|
+| Tdarr cannot be reached | Is the port 8265? From one container to another, `localhost` does not work: take the address of the server or the name of the container |
+| the folder of the library is not in the music folders | The folders in step 1 are wrong. On the left is the path in groovelint, on the right the one in Tdarr |
+| Files wait for ever | There is no worker of the right kind, the node is paused, or the schedule of the library has a gap now |
+| there is nothing to do | The plugin is missing in the stack, or the file has samples with floating point |
+| Tdarr could not convert it | Click on the file in Tdarr and open the job report: it has the message of FFmpeg. The original is untouched |
+| the original cannot be kept | groovelint may not write in this folder, or the disk is full |
+
+## Settings
+
+Under *Settings → Rules and files* you decide what counts as a problem and what groovelint may do.
+
+| Part | What it is for |
+|---|---|
+| Changing files | the folders in which groovelint may change anything. Without a tick, it only reads. The music must also be writable in the container, so without `:ro` in `docker-compose.yaml` |
+| Rules | what is checked. A rule that you switch off no longer appears under *Problems* |
+| Limits | the smallest cover, how many tracks make an album, and which tags have to be there |
+| Allowed genres | if you enter some, all others are reported |
+| Information from the internet | whether MusicBrainz, Wikipedia and shops for covers may be asked, and in which language |
+| Recognize music by its sound | the two free keys for AcoustID |
+| ID3v1 in MP3 files | whether old tags are kept, filled or removed, see [ID3v1 and ID3v2](#id3v1-and-id3v2) |
+| Exceptions | what you have chosen to ignore under *Problems* |
+| Features | what appears in the menu, see [Switching features off](#switching-features-off) |
+
+Everything is also in the file `groovelint.toml` next to the database. It may be edited by hand; a mistake in it is
+shown on every page, and the last good settings stay in use.
+
+## Login
+
+Without a password, everybody in your network who reaches the port has access. groovelint then only answers to
+addresses and names of home networks.
+
+*Settings → Login* sets one password for all. It needs at least 8 characters. Every browser stays logged in for
+30 days. *Log out* ends that for this browser, a new password for all.
+
+It can also come from outside, then it cannot be changed here: `GROOVELINT_PASSWORD_FILE` with the name of a file, or
+`GROOVELINT_PASSWORD`. Scripts use it like this:
+
+```
+curl -u x:PASSWORD http://SERVER:3230/api/report
+```
+
+**Forgotten:** delete `login.json` in the folder `config` and restart the container. If groovelint can be reached from
+the internet, read [Behind a reverse proxy](#behind-a-reverse-proxy).
+
+## Database
+
+*Settings → Database* shows how large the database is and what is in it. Your music is not in it, only what groovelint
+knows about it, and everything that is needed for undoing. Old covers take the most space.
+
+**By itself**, once a day, only what nobody misses is removed:
+
+- previews that you have not applied for 30 days,
+- outdated answers from the internet.
+
+If enough has become empty, the file is made smaller. *Tidy up now* does the same at once, and shows before what would go.
+
+**Data for undoing stays for ever, unless you decide otherwise.** You can give up what is older than so many days, or
+the oldest if it becomes larger than so many MB. Then:
+
+- You see which changes that concerns before you confirm.
+- Before anything is removed, groovelint makes a [backup](#backup-and-moving-to-another-server). Without a target for backups, or if it
+  fails, nothing is removed.
+- What was applied or undone in the last 7 days always stays.
+- Only the beginning of the history goes, never something in the middle, because later changes may need it.
+- The entries stay under *Changes*, with a note that they can no longer be undone.
+
+The database is checked for damage first; if there is any, nothing is touched. While the file is made smaller, pages may
+take a moment. That needs twice the space of the database for a short time, otherwise it is left out.
+
 ## Language and colours
 
 The menu under *Settings* has both. Every browser chooses for itself; without a choice, groovelint goes by the
@@ -770,8 +893,30 @@ albums from the internet is a setting of its own, under *Settings → Informatio
 
 ## Backup and moving to another server
 
-groovelint saves its database, not your music. Setting it up is described in the
-[README](../README.md#backup).
+groovelint saves its database, not your music: the whole undo history, old covers, exceptions and settings.
+
+**Setting it up:**
+
+1. Mount a folder as `/backup`, best on another disk. In `docker-compose.yaml` that is the line
+   `- ./backup:/backup`. Then there is a backup every night.
+2. Choose under *Settings → Backup* when it runs and how many are kept: usually the last of 7 days, 4 weeks and
+   6 months.
+3. *Back up now* shows at once whether it works.
+
+**External targets** such as SFTP, S3, WebDAV, SMB or Google Drive need the image
+`ghcr.io/gbomacfly/groovelint:latest-rclone`. SFTP and S3 can be set up on the page, everything else once with
+`docker exec -it groovelint rclone config`; then it can be chosen on the page.
+
+**Restoring:** The present files are kept under another name.
+
+```
+docker compose stop
+docker compose run --rm groovelint restore /backup/NAME.tar.gz
+docker compose up -d
+```
+
+The backup contains neither your music nor the password nor the access data of external targets. Keys of services are in
+it, as they belong to the settings.
 
 To move, install groovelint on the new server, copy a backup into its `backup` folder and restore it
 before the first start. The undo history only fits if the music has the same path in the container;

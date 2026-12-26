@@ -7,6 +7,7 @@ pub mod covers;
 pub mod export;
 pub mod files;
 pub mod groups;
+pub mod help;
 pub mod inbox;
 pub mod library;
 pub mod mapping;
@@ -19,10 +20,12 @@ pub mod smart;
 pub mod sort;
 pub mod sound;
 pub mod tdarr;
+pub mod tidy;
 pub mod tools;
 
 use crate::look::{self, Theme};
 use crate::report::AlbumReport;
+use crate::server::help as guide;
 use crate::server::{lock, App, Filter, ScanState, View};
 use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
@@ -64,6 +67,11 @@ fn folder_url(library: i64, folder: &str) -> String {
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const RELEASES: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/tag/");
 const GUIDE: &str = "https://gbomacfly.github.io/groovelint/";
+
+fn website() -> String {
+    let german = look::now().language.is_some_and(|l| l.code == "de");
+    format!("{GUIDE}{}", if german { "de/" } else { "" })
+}
 
 fn page(title: &str, content: Html) -> Html {
     let look = look::now();
@@ -119,6 +127,7 @@ pub fn scan_text(s: &ScanState) -> String {
         (true, _) if s.total > 0 => {
             t!("{} {} of {} files", tr(s.activity), s.done, s.total)
         }
+        (true, _) if s.activity == "Tidying up" => t!("Tidying up the database").to_owned(),
         (true, _) if s.activity == "Reading" => t!("Looking for changes").to_owned(),
         (true, _) => t!("{} files …", tr(s.activity)),
         (false, Some(t)) => {
@@ -191,7 +200,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
     let place = match place {
         "folder" => "",
         "cover" => "covers",
-        "backup" | "access" | "notify" | "programs" | "tdarr" => "settings",
+        "backup" | "access" | "notify" | "programs" | "tdarr" | "database" => "settings",
         p => p,
     };
     let here = |url: &str| (url[1..] == *place).then_some("page");
@@ -204,6 +213,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                 input type="hidden" name="back" value=(back);
                 button disabled[scan.running] { (t!("Scan now")) }
             }
+            @if back != "/help" { a #help .button href={ "/help/" (guide::for_page(back)) } title=(t!("Help for this page")) { "? " (t!("Help")) } }
             nav aria-label=(t!("Menu")) {
                 a href="/" aria-current=[here("/")] { (t!("Problems")) }
                 (group(view, place, t!("Collection"), &[
@@ -233,8 +243,9 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                         a href="/notify" aria-current=[(back == "/notify").then_some("page")] { (t!("Notifications")) }
                         a href="/programs" aria-current=[(back == "/programs").then_some("page")] { (t!("Other programs")) }
                         a href="/tdarr" aria-current=[(back == "/tdarr").then_some("page")] { "Tdarr" }
+                        a href="/database" aria-current=[(back == "/database").then_some("page")] { (t!("Database")) }
                         a href="/access" aria-current=[(back == "/access").then_some("page")] { (t!("Login")) }
-                        a href={ (GUIDE) (if look::now().language.is_some_and(|l| l.code == "de") { "de/" } else { "" }) } rel="noreferrer" target="_blank" { (t!("Help")) }
+                        a href="/help" aria-current=[(back == "/help").then_some("page")] { (t!("Help")) }
                         (look_form(back))
                     }
                 }
@@ -615,7 +626,7 @@ fn file_link(c: &Config, library: i64, path: &str, text: &str) -> Html {
 fn settings_links(c: &Config, here: &str) -> Html {
     html! {
         nav .chips aria-label=(t!("Settings")) {
-            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/tdarr", "Tdarr"), ("/access", t!("Login")), ("/setup", t!("Setup"))] {
+            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/tdarr", "Tdarr"), ("/database", t!("Database")), ("/access", t!("Login")), ("/setup", t!("Setup"))] {
                 @if url != "/backup" || c.has(Feature::Backup) { a .on[url == here] href=(url) { (text) } }
             }
         }
@@ -1063,6 +1074,12 @@ fn ago(created: i64) -> String {
 }
 
 fn run_state(run: &Run) -> String {
+    if run.cleaned > 0 {
+        return t!(
+            "can no longer be undone, the data for it was removed {}",
+            ago(run.cleaned)
+        );
+    }
     if !run.started {
         let skipped = run.count(Status::Skipped);
         let planned = run.total() - skipped;

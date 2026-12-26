@@ -25,6 +25,9 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [Benachrichtigungen](#benachrichtigungen)
 - [Andere Programme](#andere-programme)
 - [Tdarr](#tdarr)
+- [Einstellungen](#einstellungen)
+- [Anmeldung](#anmeldung)
+- [Datenbank](#datenbank)
 - [Sprache und Farben](#sprache-und-farben)
 - [Backup und Umzug](#backup-und-umzug)
 - [Was ins Internet geht](#was-ins-internet-geht)
@@ -726,38 +729,88 @@ Sie braucht keine Anmeldung. Wer sie kennt, kann einen Scan starten, aber nichts
 
 [Tdarr](https://home.tdarr.io) lässt FFmpeg über viele Dateien laufen, auf einem oder mehreren Rechnern. groovelint
 kann es für zwei Dinge nutzen, beide optional: beschädigte Dateien finden und WAV und andere in FLAC umwandeln.
-*Einstellungen → Tdarr* verbindet beide. Trag die Adresse mit dem Port der Weboberfläche ein, etwa
-`http://tdarr:8265`, und wie der Musikordner dort heißt, zum Beispiel `/music → /media/music`.
+*Einstellungen → Tdarr* führt dich Schritt für Schritt durch die Einrichtung, mit deinen eigenen Ordnern in der Anleitung
+und einer Prüfung, ob alles stimmt.
 
-Jede der beiden Aufgaben braucht in Tdarr eine eigene Bibliothek, weil eine Datei nur in einer sein kann. Die Seite
-sagt dir, was an einer Bibliothek nicht passt, bevor groovelint sie benutzt. Lass *Hold files after scanning* aus.
+### 1. Verbinden
 
-| In Tdarr unter Libraries | Auf Schäden prüfen | Umwandeln |
-|---|---|---|
-| Source-Ordner | deine Musik | deine Musik |
-| Folder Watch, Scan on start, geplanter Scan | wie du magst | aus |
-| Dateitypen zum Scannen | `mp3,flac,m4a,ogg,opus` … | nur `wav,aiff,aif` … |
-| Process transcodes | **aus** | an |
-| Process health checks | an | aus |
-| Health Check | Thorough (FFmpeg) | – |
-| Transcode options | – | Classic Plugin Stack nur mit dem Plugin unten |
+1. Öffne Tdarr im Browser. groovelint braucht dieselbe Adresse mit dem Port der Weboberfläche, zum Beispiel
+   `http://192.168.1.10:8265`. Port 8266 ist für die Nodes.
+2. Fragt Tdarr nach einer Anmeldung, erzeug dort unter *Tools → API Keys* einen Schlüssel. Ohne Anmeldung ist keiner
+   nötig.
+3. Vergleich die Volumes beider Container in der `docker-compose.yaml`. Derselbe Ordner auf dem Server kann auf der
+   rechten Seite anders heißen:
 
-### Auf Schäden prüfen
+```
+groovelint:  /srv/musik:/music
+Tdarr:       /srv/musik:/media/music
+```
+
+   Dann trägst du `/music → /media/music` ein. Hat Tdarr noch kein Volume mit deiner Musik, ergänz eins, beschreibbar, und
+   starte den Container neu. Nodes auf anderen Rechnern müssen dieselben Dateien erreichen.
+
+### 2. Worker
+
+Auf der Seite *Tdarr* hat jeder Node Zahlen für seine Worker. Zum Finden beschädigter Dateien braucht es einen *Health
+check CPU*, zum Umwandeln einen *Transcode CPU*. Eine Grafikkarte ist für Musik nicht nötig.
+
+### 3. Bibliothek zum Finden beschädigter Dateien
+
+In Tdarr legst du sie mit *Libraries → Library+* an. Deine anderen Bibliotheken bleiben, wie sie sind.
+
+| In Tdarr | Wert |
+|---|---|
+| Source folder | deine Musik, wie sie in Tdarr heißt |
+| Process Library | an |
+| Process transcodes | **aus**, sonst behandelt Tdarr deine Musik wie Filme |
+| Process health checks | an |
+| Containers | `mp3,flac,m4a,aac,ogg,opus` |
+| Health check | Thorough (FFmpeg); *Quick* kann keine Musik lesen |
+| Transcode cache | `/temp` |
+
+Dann wählst du sie in groovelint aus. Darunter steht, was noch zu ändern ist.
 
 Tdarr spielt jede Datei einmal ohne Ton durch. Was sich nicht lesen lässt, steht als Befund unter *Probleme*: *Tdarr
 hat Schäden gefunden*. Neue Dateien werden ohne Nachfrage geprüft, außer du schaltest das ab. Eine beschädigte Datei,
-die ersetzt wurde, wird noch einmal geprüft.
+die ersetzt wurde, wird noch einmal geprüft. FFmpeg ist streng: Manche MP3 mit einem kleinen Fehler am Anfang spielt
+trotzdem einwandfrei. Hör rein, bevor du etwas wegwirfst.
 
-FFmpeg ist streng: Manche MP3 mit einem kleinen Fehler am Anfang spielt trotzdem einwandfrei. Hör rein, bevor du
-etwas wegwirfst.
+### 4. Plugin und Bibliothek zum Umwandeln
 
-### Umwandeln
+Das Plugin sagt Tdarr, wie aus Musik verlustfrei FLAC wird. Die Seite zeigt dir die Befehle mit der richtigen Adresse, zum
+Beispiel:
 
-1. Speicher [dieses Plugin](https://github.com/gbomacfly/groovelint/blob/main/docs/tdarr/Tdarr_Plugin_groovelint_flac.js) im Ordner
-   `server/Tdarr/Plugins/Local` von Tdarr, starte dessen Server neu und trag es in der Bibliothek unter *Transcode options → Classic plugin
-   stack* als *Local* mit dem Namen `Tdarr_Plugin_groovelint_flac` ein. Schalt dort alle anderen aus.
-2. Wähl in groovelint die Bibliothek und die Dateien: WAV, AIFF, Monkey's Audio (APE), WavPack (WV).
-3. *Dateien zum Umwandeln zeigen* listet sie für einen Ordner oder alles auf. Vor deiner Bestätigung passiert nichts.
+```
+curl -fO http://192.168.1.10:3230/tdarr/Tdarr_Plugin_groovelint_flac.js
+docker cp Tdarr_Plugin_groovelint_flac.js tdarr:/app/server/Tdarr/Plugins/Local/
+docker restart tdarr
+```
+
+Dann eine zweite Bibliothek, weil eine Datei nur in einer sein kann:
+
+| In Tdarr | Wert |
+|---|---|
+| Source folder | deine Musik, wie sie in Tdarr heißt |
+| Process Library | an |
+| Process transcodes | an |
+| Process health checks | aus |
+| Folder watch, Scan on start, Hold files | **aus** |
+| Containers | nur, was umgewandelt werden soll, etwa `wav,aiff,aif` |
+| Output folder | aus |
+| Transcode options | Classic plugin stack, alle anderen entfernt, dann *Local* mit dem Namen `Tdarr_Plugin_groovelint_flac` |
+
+> [!IMPORTANT]
+> Drück für diese Bibliothek in Tdarr nicht auf *Scan*. Das würde alles auf einmal umwandeln, ohne dass groovelint die
+> Originale sichert.
+
+### 5. Ausprobieren, dann umwandeln
+
+1. Kopier ein Album mit WAV-Dateien in einen neuen Ordner in deiner Musik, etwa `Test`.
+2. Trag den Ordner unter *Umwandeln* ein. *Dateien zum Umwandeln zeigen* listet sie auf. Vor deiner Bestätigung passiert
+   nichts.
+3. Danach liegen dort FLAC-Dateien mit denselben Tags und Covern. Hör in eine hinein, dann nimm den ersten echten Ordner.
+
+### Was groovelint prüft
 
 Bevor Tdarr eine Datei bekommt, merkt sich groovelint Tags und Cover und sichert das Original unter einem versteckten
 Namen daneben. Auf demselben Laufwerk braucht das keinen Platz. Ist die neue Datei da:
@@ -774,6 +827,81 @@ Neustart zwischendurch.
 
 Außen vor bleiben Dateien in einem [Eingang](#eingang), in Ordnern, die [Lidarr](#lidarr) verwaltet, und solche neben
 einer Datei mit demselben Namen. Samples mit Gleitkomma passen nicht in FLAC, deshalb lässt das Plugin sie in Ruhe.
+
+### Wenn etwas nicht klappt
+
+| Meldung oder Problem | Was hilft |
+|---|---|
+| Tdarr ist nicht erreichbar | Ist der Port 8265? Von Container zu Container geht `localhost` nicht: Nimm die Adresse des Servers oder den Namen des Containers |
+| der Ordner der Bibliothek liegt nicht in den Musikordnern | Die Ordner in Schritt 1 stimmen nicht. Links steht der Pfad in groovelint, rechts der in Tdarr |
+| Dateien warten ewig | Es gibt keinen passenden Worker, der Node ist pausiert, oder der Zeitplan der Bibliothek hat gerade eine Lücke |
+| es gibt nichts zu tun | Das Plugin fehlt im Stack, oder die Datei hat Samples mit Gleitkomma |
+| Tdarr konnte sie nicht umwandeln | Klick in Tdarr auf die Datei und öffne den Job-Bericht: Dort steht die Meldung von FFmpeg. Das Original ist unberührt |
+| das Original lässt sich nicht sichern | groovelint darf in dem Ordner nicht schreiben, oder die Platte ist voll |
+
+## Einstellungen
+
+Unter *Einstellungen → Regeln und Dateien* legst du fest, was als Problem gilt und was groovelint darf.
+
+| Abschnitt | Wofür |
+|---|---|
+| Dateien ändern | die Ordner, in denen groovelint etwas ändern darf. Ohne Haken liest es nur. Die Musik muss auch im Container beschreibbar sein, also ohne `:ro` in der `docker-compose.yaml` |
+| Regeln | was geprüft wird. Eine abgeschaltete Regel taucht unter *Probleme* nicht mehr auf |
+| Grenzen | das kleinste Cover, ab wie vielen Tracks es ein Album ist und welche Tags da sein müssen |
+| Erlaubte Genres | trägst du welche ein, werden alle anderen gemeldet |
+| Infos aus dem Internet | ob MusicBrainz, Wikipedia und Shops für Cover gefragt werden dürfen, und in welcher Sprache |
+| Musik am Klang erkennen | die beiden kostenlosen Keys für AcoustID |
+| ID3v1 in MP3-Dateien | ob alte Tags bleiben, gefüllt oder entfernt werden, siehe [ID3v1 und ID3v2](#id3v1-und-id3v2) |
+| Ausnahmen | was du unter *Probleme* ignorieren lässt |
+| Funktionen | was im Menü steht, siehe [Funktionen abschalten](#funktionen-abschalten) |
+
+Alles steht auch in der Datei `groovelint.toml` neben der Datenbank. Du darfst sie von Hand ändern; einen Fehler darin
+zeigt jede Seite an, und solange gelten die letzten funktionierenden Einstellungen.
+
+## Anmeldung
+
+Ohne Passwort hat jeder in deinem Netz Zugriff, der den Port erreicht. groovelint antwortet dann nur auf Adressen und
+Namen aus Heimnetzen.
+
+*Einstellungen → Anmeldung* setzt ein Passwort für alle. Es braucht mindestens 8 Zeichen. Jeder Browser bleibt 30 Tage
+angemeldet. *Abmelden* beendet das für diesen Browser, ein neues Passwort für alle.
+
+Es kann auch von außen kommen, dann lässt es sich hier nicht ändern: `GROOVELINT_PASSWORD_FILE` mit dem Namen einer
+Datei oder `GROOVELINT_PASSWORD`. Skripte benutzen es so:
+
+```
+curl -u x:PASSWORT http://SERVER:3230/api/report
+```
+
+**Vergessen:** Lösch `login.json` im Ordner `config` und starte den Container neu. Ist groovelint aus dem Internet
+erreichbar, lies [Hinter einem Reverse Proxy](#hinter-einem-reverse-proxy).
+
+## Datenbank
+
+*Einstellungen → Datenbank* zeigt, wie groß die Datenbank ist und was darin steckt. Deine Musik ist nicht darin, nur was
+groovelint über sie weiß und alles, was zum Zurücknehmen nötig ist. Am meisten Platz brauchen alte Cover.
+
+**Von selbst**, einmal am Tag, verschwindet nur, was niemand vermisst:
+
+- Vorschauen, die du seit 30 Tagen nicht angewendet hast,
+- veraltete Antworten aus dem Internet.
+
+Ist genug frei geworden, wird die Datei verkleinert. *Jetzt aufräumen* macht dasselbe sofort und zeigt vorher, was
+wegkäme.
+
+**Undo-Daten bleiben für immer, außer du entscheidest es anders.** Du kannst aufgeben, was älter als so viele Tage ist,
+oder das Älteste, sobald es mehr als so viele MB werden. Dann gilt:
+
+- Du siehst vor dem Bestätigen, welche Änderungen das betrifft.
+- Bevor etwas entfernt wird, macht groovelint ein [Backup](#backup-und-umzug). Gibt es kein Ziel für Backups oder scheitert es, wird
+  nichts entfernt.
+- Was in den letzten 7 Tagen angewendet oder zurückgenommen wurde, bleibt immer.
+- Es geht nur der Anfang des Verlaufs, nie etwas aus der Mitte, denn spätere Änderungen können das brauchen.
+- Die Einträge bleiben unter *Änderungen* stehen, mit dem Hinweis, dass sie sich nicht mehr zurücknehmen lassen.
+
+Zuerst wird die Datenbank auf Schäden geprüft; gibt es welche, wird nichts angefasst. Während die Datei kleiner gemacht
+wird, können Seiten einen Moment brauchen. Dafür ist kurz doppelt so viel Platz nötig, wie die Datenbank groß ist, sonst
+wird das ausgelassen.
 
 ## Sprache und Farben
 
@@ -796,8 +924,30 @@ Einstellung unter *Einstellungen → Infos aus dem Internet*.
 
 ## Backup und Umzug
 
-groovelint sichert seine Datenbank, nicht deine Musik. Die Einrichtung steht im
-[README](../README.de.md#backup).
+groovelint sichert seine Datenbank, nicht deine Musik: den ganzen Undo-Verlauf, alte Cover, Ausnahmen und Einstellungen.
+
+**Einrichten:**
+
+1. Binde einen Ordner als `/backup` ein, am besten auf einer anderen Platte. In der `docker-compose.yaml` ist das die
+   Zeile `- ./backup:/backup`. Dann gibt es jede Nacht ein Backup.
+2. Wähl unter *Einstellungen → Backup*, wann es läuft und wie viele bleiben: normalerweise das letzte von 7 Tagen,
+   4 Wochen und 6 Monaten.
+3. *Jetzt sichern* zeigt sofort, ob es klappt.
+
+**Externe Ziele** wie SFTP, S3, WebDAV, SMB oder Google Drive brauchen das Image
+`ghcr.io/gbomacfly/groovelint:latest-rclone`. SFTP und S3 richtest du auf der Seite ein, alles andere einmal mit
+`docker exec -it groovelint rclone config`; danach lässt es sich auf der Seite auswählen.
+
+**Wiederherstellen:** Die bisherigen Dateien bleiben unter anderem Namen erhalten.
+
+```
+docker compose stop
+docker compose run --rm groovelint restore /backup/NAME.tar.gz
+docker compose up -d
+```
+
+Nicht im Backup sind deine Musik, das Passwort und die Zugangsdaten externer Ziele. Schlüssel von Diensten sind darin,
+denn sie gehören zu den Einstellungen.
 
 Beim Umzug installierst du groovelint auf dem neuen Server, legst ein Backup in den Ordner `backup` und
 stellst es vor dem ersten Start wieder her. Die Undo-Historie passt nur, wenn die Musik im Container

@@ -36,24 +36,205 @@ fn connection(t: &Tdarr) -> Html {
     }
 }
 
-/// A library of Tdarr to choose, and what is wrong with the chosen one.
-fn choose(app: &App, t: &Tdarr, all: &[Shelf], name: &str, chosen: &str, what: Use) -> Html {
-    let one = all.iter().find(|s| s.id == chosen);
+/// One step of the setup. Open is the first that is not done.
+struct Step<'a> {
+    title: &'a str,
+    done: bool,
+    /// Can be left out.
+    optional: bool,
+}
+
+fn step(n: usize, s: &Step<'_>, open: bool, inside: Html) -> Html {
     html! {
-        label { (t!("Library in Tdarr")) " "
-            select name=(name) {
-                option value="" { (t!("none, off")) }
-                @for s in all { option value=(s.id) selected[s.id == chosen] { (s.name) } }
-                @if one.is_none() && !chosen.is_empty() { option value=(chosen) selected { (chosen) } }
+        details .step open[open] {
+            summary { span .mark.done[s.done] { @if s.done { "✓" } @else { (n) } } " " (s.title) @if s.optional { " " span .muted { (t!("optional")) } } }
+            div { (inside) }
+        }
+    }
+}
+
+/// What to set in Tdarr, in its own words.
+fn settings(all: &[(&str, &str)]) -> Html {
+    html! {
+        div .scroll { table .set {
+            tr { th { (t!("In Tdarr")) } th { (t!("Value")) } }
+            @for (name, value) in all { tr { td { (name) } td { strong { (value) } } } }
+        } }
+    }
+}
+
+/// A library of Tdarr to choose, and what is wrong with the chosen one.
+fn choose(app: &App, t: &Tdarr, all: &[Shelf], what: Use) -> Html {
+    let (action, chosen) = match what {
+        Use::Check => ("check-with", &t.check),
+        Use::Convert => ("convert-with", &t.convert),
+    };
+    let one = all.iter().find(|s| s.id == *chosen);
+    html! {
+        form method="post" action="/tdarr" {
+            label { (t!("Your library in Tdarr")) " "
+                select name="library" {
+                    option value="" { (t!("none, off")) }
+                    @for s in all { option value=(s.id) selected[s.id == *chosen] { (s.name) } }
+                    @if one.is_none() && !chosen.is_empty() { option value=(chosen) selected { (chosen) } }
+                }
             }
+            @if what == Use::Check {
+                label .check { input type="checkbox" name="check_new" checked[t.check_new]; span { (t!("Look at new files without asking")) } }
+            } @else {
+                p { (t!("Convert these files:")) }
+                @for f in FORMATS { label .check { input type="checkbox" name="format" value=(f) checked[t.formats.iter().any(|x| x == f)]; span { (f.to_uppercase()) } } }
+            }
+            div .actions { button .primary name="action" value=(action) { (t!("Save and check the settings")) } }
         }
         @if let Some(s) = one {
             @let wrong = s.trouble(what, app, t);
-            @if wrong.is_empty() { p { "✓ " (t!("This library is ready.")) } }
+            @if wrong.is_empty() { p { strong { "✓ " (t!("“{}” is ready.", s.name)) } } }
             @else {
-                p .bad { (t!("To be changed in Tdarr first:")) }
+                p .bad { (t!("Still to be changed in Tdarr, library “{}”:", s.name)) }
                 ul .rules-of { @for w in &wrong { li { (w) } } }
+                (button("look", None, t!("Changed, check again")))
             }
+        }
+    }
+}
+
+/// Everything from the first address to the first converted file.
+fn setup(app: &App, t: &Tdarr, now: &Now, address: &str) -> Html {
+    let reached = t.on() && matches!(now.reached, Some((_, Ok(()))));
+    let ready = |id: &str, what: Use| {
+        let one = now.shelves.iter().find(|s| s.id == id);
+        reached && one.is_some_and(|s| s.trouble(what, app, t).is_empty())
+    };
+    let (check, convert) = (ready(&t.check, Use::Check), ready(&t.convert, Use::Convert));
+    let music: Vec<String> = app
+        .libraries
+        .iter()
+        .filter_map(|l| t.there(&l.path))
+        .collect();
+    let folder = if music.is_empty() {
+        "/media/music".to_owned()
+    } else {
+        music.join(", ")
+    };
+    let formats = t.formats.join(",");
+    let steps = [
+        Step {
+            title: t!("Connect to Tdarr"),
+            done: reached,
+            optional: false,
+        },
+        Step {
+            title: t!("Get the workers ready"),
+            done: check || convert,
+            optional: false,
+        },
+        Step {
+            title: t!("Library for finding damaged files"),
+            done: check,
+            optional: true,
+        },
+        Step {
+            title: t!("Plugin and library for converting to FLAC"),
+            done: convert,
+            optional: true,
+        },
+        Step {
+            title: t!("Try it with a copy"),
+            done: now.done > 0,
+            optional: false,
+        },
+    ];
+    // the first that is not done, but nothing is pushed on somebody who only wants one
+    let open = match (reached, check || convert) {
+        (false, _) => Some(0),
+        (true, false) => Some(if t.convert.is_empty() { 2 } else { 3 }),
+        _ => None,
+    };
+    let plugin = crate::server::tdarr::PLUGIN;
+    let name = "Tdarr_Plugin_groovelint_flac";
+    html! {
+        details .setup open[open.is_some()] {
+            summary { h2 { (t!("Setup, step by step")) } @if open.is_none() { " " span .muted { "✓ " (t!("done")) } } }
+            (step(1, &steps[0], open == Some(0), html! {
+                ol {
+                    li { (t!("Open Tdarr in the browser and copy the address. It ends with port 8265, not 8266, for example")) " " code { "http://192.168.1.10:8265" } "." }
+                    li { (t!("If Tdarr asks for a login, create a key there under Tools → API Keys and enter it here. Without a login, leave the key empty.")) }
+                    li { (t!("Compare the volumes of both containers in their docker-compose.yaml. The same music folder on the server can have another name on the right side:")) }
+                }
+                pre { "groovelint:  /srv/music:/music\nTdarr:       /srv/music:/media/music\n→            /music → /media/music" }
+                p { (t!("If Tdarr has no volume with your music yet, add one there, writable, and start the container again. Every node of Tdarr on another computer has to reach the same files.")) }
+                (connection(t))
+                @if t.on() { @if let Some((_, Err(e))) = &now.reached { p .bad { (visible(e)) } } }
+            }))
+            (step(2, &steps[1], false, html! {
+                p { (t!("In Tdarr, on the page Tdarr, every node has numbers for its workers. At least one node needs:")) }
+                ul .rules-of {
+                    li { strong { "Health check CPU: 1" } " – " (t!("for finding damaged files")) }
+                    li { strong { "Transcode CPU: 1" } " – " (t!("for converting")) }
+                }
+                p { (t!("Music needs no graphics card. More workers are quicker, but on a network drive one or two are enough.")) }
+            }))
+            (step(3, &steps[2], open == Some(2), html! {
+                p { (t!("In Tdarr: Libraries → Library+. Give it a name such as “Music check” and set the following. Your other libraries stay as they are.")) }
+                (settings(&[
+                    ("Source → Source folder", &folder),
+                    ("Source → Process Library", t!("on")),
+                    ("Source → Process transcodes", t!("off")),
+                    ("Source → Process health checks", t!("on")),
+                    ("Filters → Containers", "mp3,flac,m4a,aac,ogg,opus"),
+                    ("Health check", "Thorough (FFmpeg)"),
+                    ("Transcode cache", "/temp"),
+                ]))
+                p .notice { strong { (t!("Important:")) " " } (t!("“Process transcodes” has to be off. Otherwise Tdarr would treat your music like films, with the plugins that a new library has.")) }
+                p { (t!("Then choose the library here. groovelint looks whether everything is right before it uses it.")) }
+                (choose(app, t, &now.shelves, Use::Check))
+            }))
+            (step(4, &steps[3], open == Some(3), html! {
+                p { strong { (t!("First the plugin.")) } " " (t!("It tells Tdarr how music becomes FLAC without loss. On the server on which Tdarr runs, with the name of its container instead of tdarr:")) }
+                pre .copy { "curl -fO " (address) "/tdarr/" (name) ".js\ndocker cp " (name) ".js tdarr:/app/server/Tdarr/Plugins/Local/\ndocker restart tdarr" }
+                p { (t!("With a password in groovelint, add -u x:PASSWORD after curl. Without Docker, put the file into the folder server/Tdarr/Plugins/Local and restart Tdarr.")) " "
+                    a href={ "/tdarr/" (name) ".js" } download { (t!("Download the plugin")) } }
+                details { summary { (t!("Show the plugin")) } pre .copy.code { (plugin) } }
+                p { strong { (t!("Then the library.")) } " " (t!("Once more Libraries → Library+, with a name such as “Music to FLAC”. A second one is needed because a file can only be in one library of Tdarr.")) }
+                (settings(&[
+                    ("Source → Source folder", &folder),
+                    ("Source → Process Library", t!("on")),
+                    ("Source → Process transcodes", t!("on")),
+                    ("Source → Process health checks", t!("off")),
+                    ("Source → Folder watch", t!("off")),
+                    ("Source → Scan on start", t!("off")),
+                    ("Source → Hold files after scanning", t!("off")),
+                    ("Filters → Containers", &formats),
+                    ("Output folder", t!("off")),
+                    ("Transcode cache", "/temp"),
+                    ("Transcode options", "Classic plugin stack"),
+                ]))
+                p { (t!("In the plugin stack, remove or switch off all plugins that are there. Then choose Local, enter this name and press Enter:")) }
+                pre .copy { (name) }
+                p .notice { strong { (t!("Important:")) " " } (t!("Do not press “Scan” for this library in Tdarr. It would convert everything at once, without groovelint keeping the originals. Folder watch and scan on start would do the same.")) }
+                (choose(app, t, &now.shelves, Use::Convert))
+            }))
+            (step(5, &steps[4], false, html! {
+                ol {
+                    li { (t!("Copy an album with WAV or AIFF files into a new folder in your music, for example")) " " code { "Test" } "." }
+                    li { (t!("Wait until groovelint has seen it, or press “Scan now”.")) }
+                    li { (t!("Below, under “Convert”, enter the folder and press “Show files to convert”. Look at the list and confirm.")) }
+                    li { (t!("This page shows how many files Tdarr has. In Tdarr, they appear on the page Tdarr.")) }
+                    li { (t!("Afterwards there are FLAC files with the same tags and covers in the folder, and the WAV files are gone. Listen to one.")) }
+                    li { (t!("If all is well, delete the test folder and take the first real one.")) }
+                }
+            }))
+            (step(6, &Step { title: t!("If something does not work"), done: false, optional: false }, false, html! {
+                dl {
+                    dt { (t!("cannot be reached")) } dd { (t!("Is the port 8265? From one container to another, localhost does not work: take the address of the server or the name of the container.")) }
+                    dt { (t!("its folder is not in the music folders")) } dd { (t!("The folders in step 1 are wrong. On the left is the path in groovelint, on the right the one in Tdarr.")) }
+                    dt { (t!("Files wait for ever")) } dd { (t!("There is no worker of the right kind, the node is paused, or the schedule of the library has a gap now.")) }
+                    dt { (t!("Tdarr says that there is nothing to do")) } dd { (t!("The plugin is missing in the stack, or the file has samples with floating point, which do not fit into FLAC.")) }
+                    dt { (t!("Tdarr could not convert it")) } dd { (t!("In Tdarr, click on the file and open the job report: it has the message of FFmpeg. The original is untouched.")) }
+                    dt { (t!("the original cannot be kept")) } dd { (t!("groovelint may not write in this folder, or the disk is full.")) }
+                }
+            }))
         }
     }
 }
@@ -126,6 +307,7 @@ pub fn page(
     now: &Now,
     all: &[Conversion],
     offer: Option<&Offer>,
+    address: &str,
     error: Option<&str>,
 ) -> Html {
     let t = &view.config.tdarr;
@@ -139,42 +321,17 @@ pub fn page(
                 p .muted { (t!("Tdarr can look for damaged music and convert files such as WAV to FLAC. groovelint tells it which ones and checks what comes back. Both are optional.")) }
                 @if let Some(e) = error { p .notice role="alert" { (visible(e)) } }
                 @if let Some(o) = offer { (offered(o)) }
+                (setup(app, t, now, address))
                 div .cards {
-                    div {
-                        section .group {
-                            h2 { (t!("Connection")) }
-                            @if t.on() {
-                                p { (visible(server(&t.url))) ": "
-                                    @match &now.reached {
-                                        None => (t!("not asked yet")),
-                                        Some((_, Ok(()))) => (t!("connected")),
-                                        Some((_, Err(e))) => span .bad { (visible(e)) },
-                                    }
-                                }
-                                details .add { summary { (t!("Edit")) } (connection(t)) }
-                            } @else { (connection(t)) }
-                        }
-                        @if t.on() {
-                            form method="post" action="/tdarr" {
-                                fieldset {
-                                    legend { (t!("Look for damage")) }
-                                    (choose(app, t, &now.shelves, "check", &t.check, Use::Check))
-                                    label .check { input type="checkbox" name="check_new" checked[t.check_new]; span { (t!("Look at new files without asking")) } }
-                                }
-                                fieldset {
-                                    legend { (t!("Convert")) }
-                                    (choose(app, t, &now.shelves, "convert", &t.convert, Use::Convert))
-                                    p { (t!("These files")) }
-                                    @for f in FORMATS { label .check { input type="checkbox" name="format" value=(f) checked[t.formats.iter().any(|x| x == f)]; span { (f.to_uppercase()) } } }
-                                }
-                                p .muted { (t!("Two libraries, because a file can only be in one: the first without, the second only with the files to convert.")) " "
-                                    a href={ (GUIDE) (if look::now().language.is_some_and(|l| l.code == "de") { "de/" } else { "" }) "tdarr.html" } rel="noreferrer" target="_blank" { (t!("How to set them up")) } }
-                                div .actions { button .primary name="action" value="use" { (t!("Save")) } }
-                            }
-                        }
-                    }
                     @if t.on() {
                         div {
+                            p { (visible(server(&t.url))) ": "
+                                @match &now.reached {
+                                    None => (t!("not asked yet")),
+                                    Some((_, Ok(()))) => (t!("connected")),
+                                    Some((_, Err(e))) => span .bad { (visible(e)) },
+                                }
+                            }
                             @if !t.check.is_empty() {
                                 section .group {
                                     h2 { (t!("Look for damage")) }
