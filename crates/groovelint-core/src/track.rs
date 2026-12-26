@@ -1,5 +1,5 @@
 use crate::edit::Field;
-use lofty::file::{AudioFile, TaggedFile, TaggedFileExt};
+use lofty::file::{AudioFile, FileType, TaggedFile, TaggedFileExt};
 use lofty::probe::Probe;
 use lofty::tag::{ItemKey, Tag, TagType};
 use serde::Serialize;
@@ -20,6 +20,8 @@ pub struct Track {
     pub track_total: Option<String>,
     pub disc_number: Option<String>,
     pub mb_release_id: Option<String>,
+    pub bpm: Option<String>,
+    pub initial_key: Option<String>,
     pub embedded_pictures: i64,
     /// Shorter side of the largest embedded picture in pixels, 0 if unknown.
     pub embedded_pixels: i64,
@@ -74,6 +76,20 @@ fn read(path: &Path) -> Result<Track, Box<dyn std::error::Error + Send + Sync>> 
     track.track_total = get(ItemKey::TrackTotal);
     track.disc_number = get(ItemKey::DiscNumber);
     track.mb_release_id = get(ItemKey::MusicBrainzReleaseId);
+    let first = |field: Field| field.keys().iter().find_map(|k| get(*k));
+    (track.bpm, track.initial_key) = match (tag.tag_type(), file.file_type()) {
+        // not every name in APE tags is known there
+        (TagType::Ape, _) => {
+            let all = crate::edit::read(path, [Field::Bpm, Field::InitialKey].into_iter())?;
+            let one = |f: Field| all.get(&f).and_then(|v| v.first()).cloned();
+            (one(Field::Bpm), one(Field::InitialKey))
+        }
+        (_, FileType::Mp4) => (
+            first(Field::Bpm).or_else(|| crate::edit::mp4_bpm(path)),
+            first(Field::InitialKey),
+        ),
+        _ => (first(Field::Bpm), first(Field::InitialKey)),
+    };
     let ape = images_of_ape(tag, path);
     let own = tag.pictures().iter().map(|p| p.data());
     let images: Vec<&[u8]> = own.chain(ape.iter().map(Vec::as_slice)).collect();

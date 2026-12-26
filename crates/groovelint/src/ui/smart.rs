@@ -12,7 +12,7 @@ use groovelint_core::{n, t};
 const MORE: usize = 2;
 
 /// To start with: title, what it is, and the address.
-const IDEAS: [(&str, &str, &str); 4] = [
+const IDEAS: [(&str, &str, &str); 5] = [
     (n!("New in the library"), n!("Added in the last 30 days, newest first"),
      "name=New+in+the+library&field=added&is=at_most&value=30&sort=added&descending=1"),
     (n!("Mix for two hours"), n!("Another one every day, at most 2 tracks by an artist"),
@@ -21,6 +21,8 @@ const IDEAS: [(&str, &str, &str); 4] = [
      "name=Nineties&field=year&is=at_least&value=1990&field=year&is=at_most&value=1999&sort=date"),
     (n!("Full stick"), n!("As much as fits on 16 GB, in random order"),
      "name=Full+stick&field=minutes&is=at_most&value=10&sort=random&megabytes=15000"),
+    (n!("Fits together"), n!("124 to 128 BPM in Am and the keys beside it"),
+     "name=Fits+together&field=bpm&is=at_least&value=124&field=bpm&is=at_most&value=128&field=key&is=equal&value=8A%3B+7A%3B+9A%3B+8B&sort=bpm"),
 ];
 
 pub fn url(name: &str) -> String {
@@ -113,6 +115,8 @@ pub fn page(app: &App, view: &View, a: &Automatic, old: &str, found: Option<&Fou
         (Column::Date, t!("Date")),
         (Column::Added, t!("Added to the library")),
         (Column::Length, t!("Length")),
+        (Column::Bpm, t!("BPM")),
+        (Column::Key, t!("Key, around the wheel")),
         (Column::File, t!("Folder and file")),
     ];
     let empty = Rule {

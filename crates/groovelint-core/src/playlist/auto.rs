@@ -2,6 +2,7 @@
 
 use super::{Entry, Format, Playlist};
 use crate::db::{Column, File};
+use crate::listen::{Key, Notation};
 use crate::Track;
 use crate::{n, t};
 use serde::{Deserialize, Serialize};
@@ -74,10 +75,12 @@ pub enum What {
     Folder,
     FileType,
     Added,
+    Bpm,
+    Key,
 }
 
 impl What {
-    pub const ALL: [(Self, &'static str); 10] = [
+    pub const ALL: [(Self, &'static str); 12] = [
         (Self::Genre, n!("Genre")),
         (Self::Artist, n!("Artist")),
         (Self::AlbumArtist, n!("Album artist")),
@@ -88,6 +91,8 @@ impl What {
         (Self::Folder, n!("Folder")),
         (Self::FileType, n!("File type")),
         (Self::Added, n!("Days in the library")),
+        (Self::Bpm, n!("BPM")),
+        (Self::Key, n!("Musical key")),
     ];
 }
 
@@ -120,7 +125,7 @@ fn parts(value: &str) -> impl Iterator<Item = &str> {
     value.split(';').map(str::trim).filter(|v| !v.is_empty())
 }
 
-fn number(text: &str) -> Option<f64> {
+pub(super) fn number(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse().ok()
 }
 
@@ -133,13 +138,16 @@ fn year(t: &Track) -> Option<String> {
 
 impl Rule {
     pub fn check(&self) -> Result<(), String> {
-        let numbers = matches!(self.field, What::Year | What::Minutes | What::Added);
+        let numbers = matches!(
+            self.field,
+            What::Year | What::Minutes | What::Added | What::Bpm
+        );
         let range = matches!(self.is, How::AtLeast | How::AtMost);
         match self.is {
             How::Missing => Ok(()),
             _ if parts(&self.value).next().is_none() => Err(t!("a rule needs a value").to_owned()),
             _ if range && !numbers => Err(t!(
-                "“at least” and “at most” are for the year, the length and the days"
+                "“at least” and “at most” are for the year, the length, the days and BPM"
             )
             .to_owned()),
             _ if range && parts(&self.value).count() > 1 => {
@@ -147,6 +155,15 @@ impl Rule {
             }
             _ if numbers && parts(&self.value).any(|v| number(v).is_none()) => {
                 Err(t!("{} is no number", format!("{:?}", self.value)))
+            }
+            _ if self.field == What::Key
+                && matches!(self.is, How::Equal | How::NotEqual)
+                && parts(&self.value).any(|v| Key::parse(v).is_none()) =>
+            {
+                Err(t!(
+                    "{} is no key; write it like Am, 8A or 1m",
+                    format!("{:?}", self.value)
+                ))
             }
             _ => Ok(()),
         }
@@ -166,6 +183,8 @@ impl Rule {
             What::Year => one(&year(t)),
             What::Minutes => vec![format!("{:.3}", t.duration_ms as f64 / 60_000.0)],
             What::Added => vec![format!("{:.3}", (now - f.added).max(0) as f64 / 86_400.0)],
+            What::Bpm => one(&t.bpm.as_ref().map(|b| b.replace(',', "."))),
+            What::Key => one(&t.initial_key),
             What::Folder => {
                 let folder = f.path.parent().unwrap_or(Path::new(""));
                 vec![folder.to_string_lossy().into_owned()]
@@ -195,6 +214,13 @@ impl Rule {
                 What::Minutes | What::Added => {
                     number(v).map(f64::floor) == number(w).map(f64::floor)
                 }
+                What::Bpm => match (number(v), number(w)) {
+                    // 128 are also 127.97
+                    (Some(a), Some(b)) => (a - b).abs() < 0.5,
+                    _ => false,
+                },
+                // Am, 8A and 1m are the same
+                What::Key => Key::parse(v).is_some_and(|k| Some(k) == Key::parse(w)),
                 _ => v == w,
             })
         };
@@ -335,6 +361,15 @@ fn order(f: &File, by: Column) -> (bool, String, i64, i64, String) {
         Column::Length => format!("{:012}", t.duration_ms),
         Column::Cover => format!("{:09}", t.embedded_pixels),
         Column::Added => format!("{:012}", f.added),
+        Column::Bpm => {
+            let bpm = t.bpm.as_deref().and_then(super::auto::number);
+            bpm.map_or_else(String::new, |b| format!("{b:012.3}"))
+        }
+        Column::Key => match t.initial_key.as_deref().and_then(Key::parse) {
+            // around the wheel, so that neighbours fit together
+            Some(k) => format!("{:0>3}", k.write(Notation::Camelot)),
+            None => text(&t.initial_key),
+        },
     };
     let empty = main.trim_matches('\0').is_empty();
     (empty, main, disc, track, path)

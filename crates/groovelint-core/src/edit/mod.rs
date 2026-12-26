@@ -277,7 +277,7 @@ pub fn details(path: &Path) -> Result<Details> {
 }
 
 /// The common tag view leaves out numbers.
-fn mp4_bpm(path: &Path) -> Option<String> {
+pub(crate) fn mp4_bpm(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
     let file = Mp4File::read_from(&mut file, ParseOptions::new()).ok()?;
     let atom = file.ilst()?.get(&AtomIdent::Fourcc(*b"tmpo"))?;

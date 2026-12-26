@@ -234,9 +234,9 @@ main.browser { max-width: none; display: grid; grid-template-columns: 15rem minm
 #files tbody tr[aria-selected=true] { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 #files .c-check { width: 1.6rem; padding-right: 0; }
 #files .c-check input { accent-color: var(--accent); pointer-events: none; vertical-align: middle; }
-#files .c-track, #files .c-disc, #files .c-length, #files .c-cover, #files .c-added { font-variant-numeric: tabular-nums; }
+#files .c-track, #files .c-disc, #files .c-length, #files .c-cover, #files .c-added, #files .c-bpm { font-variant-numeric: tabular-nums; }
 .no-title .c-title, .no-artist .c-artist, .no-album .c-album, .no-aartist .c-aartist, .no-disc .c-disc, .no-track .c-track,
-.no-picture .c-picture, .no-genre .c-genre, .no-date .c-date, .no-length .c-length, .no-cover .c-cover, .no-added .c-added { display: none; }
+.no-picture .c-picture, .no-genre .c-genre, .no-date .c-date, .no-length .c-length, .no-cover .c-cover, .no-added .c-added, .no-bpm .c-bpm, .no-key .c-key { display: none; }
 .browser .pages { margin: 0; padding: .5rem; background: var(--card); border-top: 1px solid var(--line); }
 .empty { padding: 1.25rem; color: var(--muted); }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
@@ -562,3 +562,22 @@ table.sizes { width: 100%; }
 .step input:is([type=text], [type=password]), .step textarea { display: block; width: 100%; margin-top: .3rem; }
 .step dt { font-weight: 600; margin-top: .75rem; }
 .step dd { margin: .2rem 0 0; }
+
+.analysis td { vertical-align: top; }
+.analysis td:not(.file) { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.analysis th:first-child:empty, .analysis td:has(> input) { width: 2rem; }
+.analysis .good { color: var(--accent); }
+.analysis .file { overflow-wrap: anywhere; min-width: 10rem; }
+#options > summary h2 { display: inline; }
+#options fieldset { margin-top: 1rem; }
+@media (max-width: 40rem) {
+  .analysis, .analysis tbody { display: block; }
+  .analysis thead { display: none; }
+  .analysis tr { display: grid; grid-template-columns: auto 1fr 1fr auto; gap: .2rem .6rem; padding: .6rem .7rem; border-bottom: 1px solid var(--line); }
+  .analysis td { display: block; border: 0; padding: 0; }
+  .analysis .file { grid-column: 2 / 4; grid-row: 1; min-width: 0; }
+  .analysis td:has(> input) { grid-column: 1; grid-row: 1; width: auto; }
+  .analysis .plays { grid-column: 4; grid-row: 1; }
+  .analysis td[data-label] { grid-column: span 2; font-size: .9rem; }
+  .analysis td[data-label]::before { content: attr(data-label) ": "; color: var(--muted); }
+}

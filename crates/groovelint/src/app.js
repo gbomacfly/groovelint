@@ -85,7 +85,7 @@ if (online && !online.querySelector("form")) {
 // artists are being looked up in the background
 if (document.getElementById("lookup")) {
   // never throw away something typed or chosen
-  setInterval(() => !edited && !document.activeElement?.matches("select, textarea") && location.reload(), 5000);
+  setInterval(() => !edited && !document.querySelector(".play.on") && !document.activeElement?.matches("select, textarea") && location.reload(), 5000);
 }
 
 // what runs in the background, always as it is now

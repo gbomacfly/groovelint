@@ -3,6 +3,20 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2026-12-26
+
+### Added
+- *Tidy up → BPM and key*: groovelint listens to your files, on your server, and finds the tempo with two digits after
+  the point. A preview fills in what is missing. Range, digits and genre decide between half and double tempo, and the
+  page compares the results with values that are already in the tags. (#31)
+- The key is found at the same time and written as `Am`, `8A` or `1m`, with one button per DJ program for the usual way.
+  Keys that are written in another way can be rewritten. Results that are not clear are marked. (#50)
+- BPM and key as columns in the file browser, and as rules and order for smart playlists: 8A, Am and 1m are the same
+  there, and the order goes around the wheel. (#31, #50)
+
+### Changed
+- The first scan after the update reads all tags once, to know BPM and key. (#31, #50)
+
 ## [0.6.4] - 2026-12-26
 
 ### Added

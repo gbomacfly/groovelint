@@ -213,6 +213,7 @@ fn feature_of(path: &str) -> Option<Feature> {
         "filenames" => Some(Feature::FileNames),
         "match" | "sound" => Some(Feature::Matching),
         "covers" => Some(Feature::Covers),
+        "analysis" => Some(Feature::Analysis),
         "sort" => Some(Feature::Sort),
         "playlists" => Some(Feature::Playlists),
         "export" => Some(Feature::Export),

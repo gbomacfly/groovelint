@@ -17,13 +17,13 @@ keinen Code davon.
 
 - **Prüfen:** fehlende Tags und Cover, Lücken, verschiedene Schreibweisen und mehr, jede Regel abschaltbar
 - **Reparieren:** Tags vieler Dateien ändern, Genres zusammenführen, Cover tauschen, Dateien in Ordner sortieren
-- **Ergänzen:** Alben mit MusicBrainz vergleichen, Cover online finden, Dateien am Klang erkennen
+- **Ergänzen:** Alben mit MusicBrainz vergleichen, Cover online finden, Dateien am Klang erkennen, BPM und Tonart finden
 - **Nutzen:** Playlists, Smart Playlists, Player, Kopien für DJ-Software und USB-Sticks
 
 > [!NOTE]
 > **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
-> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: BPM, Tonart
-> und Duplikate (v0.7). Plan: [Roadmap](docs/ROADMAP.de.md).
+> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: Duplikate
+> und Qualität (v0.7). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 <details>
 <summary>Mehr Bilder</summary>
@@ -229,7 +229,7 @@ check_case = false                # true: Regel tag-case
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
-features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
+features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
 id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
 
 [online]                          # Infos aus dem Netz
@@ -343,6 +343,15 @@ automatic = true                  # einmal am Tag
 preview_days = 30                 # nicht angewendete Vorschauen gehen nach so vielen Tagen; 0: nie
 undo_days = 0                     # nach so vielen Tagen lassen sich Änderungen nicht mehr zurücknehmen; 0: immer
 undo_megabytes = 0                # die ältesten gehen, wenn die Undo-Daten größer sind; 0: keine Grenze
+
+[analysis]                        # einfacher in der Oberfläche
+bpm = true                        # wonach gesucht wird
+key = true
+automatic = false                 # neue Dateien nach jedem Scan anhören
+lowest_bpm = 88                   # von hier bis zum Doppelten
+by_genre = true                   # Drum and Bass schnell, Hip-Hop langsam, egal was der Bereich sagt
+decimals = true                   # 127.97 statt 128
+notation = "musical"              # Am; oder "camelot": 8A, "open_key": 1m
 
 [[ignore]]                        # alles unterhalb dieses Ordners
 folder = "Techno/Meine Mixe"

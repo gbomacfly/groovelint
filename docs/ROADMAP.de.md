@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 26.12.2026. v0.6.4: Hilfe auf jeder Seite, Datenbank klein halten, Prüfen und Umwandeln mit Tdarr, Anbindung an Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion und MPD, Benachrichtigungen über Apprise und Webhooks, Eingangsordner mit eigenen Regeln und sofortiges Bemerken neuer Dateien, Oberfläche auf Deutsch mit Sprachdateien, Menü in Gruppen, Hell/Dunkel-Schalter, Aktivität mit Warteschlange, Doku-Webseite, Gesamtprüfung, Namen in eigener Schrift und Sprache, Erkennen am Klang, Matching mit MusicBrainz, auch für unvollständige Alben, Cover aus dem Netz, gespeicherte Netz-Infos mit Refresh, Alben als eine Datei mit Cue-Sheet, neue Dateien automatisch einsortieren, DJ-Laufwerk mit festen Pfaden, Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. v0.4 ist damit fertig. Als Nächstes v0.5. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 26.12.2026. v0.7.0: BPM und Tonart erkennen, Hilfe auf jeder Seite, Datenbank klein halten, Prüfen und Umwandeln mit Tdarr, Anbindung an Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion und MPD, Benachrichtigungen über Apprise und Webhooks, Eingangsordner mit eigenen Regeln und sofortiges Bemerken neuer Dateien, Oberfläche auf Deutsch mit Sprachdateien, Menü in Gruppen, Hell/Dunkel-Schalter, Aktivität mit Warteschlange, Doku-Webseite, Gesamtprüfung, Namen in eigener Schrift und Sprache, Erkennen am Klang, Matching mit MusicBrainz, auch für unvollständige Alben, Cover aus dem Netz, gespeicherte Netz-Infos mit Refresh, Alben als eine Datei mit Cue-Sheet, neue Dateien automatisch einsortieren, DJ-Laufwerk mit festen Pfaden, Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. v0.4 ist damit fertig. Als Nächstes v0.5. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -161,7 +161,7 @@ Ab hier schreibt groovelint, wenn du es erlaubst. Alles Weitere baut darauf auf.
 
 **Fertig in v0.4.8:** DJ-Laufwerk: Kopien behalten ihren Platz, auch nach dem Umsortieren; Cue-Punkte und andere fremde Daten in der Kopie bleiben; Platzbedarf in der Vorschau; `groovelint export` für Cronjob und Mac. Offen: Test mit einer echten Traktor-Sammlung.
 
-**Fertig in v0.4.7:** Smart Playlists mit eigener Seite und Live-Vorschau, Regel „Tage in der Bibliothek“, mehrere Werte pro Regel, Zufall, Grenzen nach Minuten, MB und Künstler, Export direkt aus den Regeln. Später dazu: Regeln für BPM und Tonart, sobald v0.7 sie erkennt.
+**Fertig in v0.4.7:** Smart Playlists mit eigener Seite und Live-Vorschau, Regel „Tage in der Bibliothek“, mehrere Werte pro Regel, Zufall, Grenzen nach Minuten, MB und Künstler, Export direkt aus den Regeln. Seit v0.7.0 auch Regeln für BPM und Tonart.
 
 **Fertig in v0.4.0:** Vorlagen, Vorschau, Begleitdateien, Anpassen von M3U, PLS und Cue, Undo, Presets, Regel `path-wrong`. Offen: Musikordner umziehen.
 
@@ -292,11 +292,13 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - MKA und WebM (nur Ton): dafür fehlt eine fertige Grundlage, zuerst als Prototyp. MKV und M4V sind Video und bleiben außen vor
 
 ### M7: Qualität und Duplikate (v0.7)
+**Fertig in v0.7.0:** BPM und Tonart mit eigener Seite, Vergleich mit vorhandenen Tags, Schreibweise je Programm. Offen: Gegenprobe mit den DJ-Programmen selbst, als Schritt in Aktionsgruppen und im Eingang.
+
 - Duplikate nach Fingerprint, Qualität und Dauer; Deluxe-Discs, Remixe und Live-Versionen gelten nicht als Duplikat
 - Derselbe Track in mehreren Formaten oder Bitraten in einem Ordner; Regel, was bleibt
 - Duplikate landen im Papierkorb, nie direkt gelöscht; mit Wiederherstellen und einstellbarer Frist
-- **BPM erkennen** und so schreiben, wie es die in den Einstellungen gewählten Programme lesen (Traktor, rekordbox, Serato, Mixxx, Engine DJ): ganzzahlig, mit Nachkommastellen oder beides, im passenden Feld je Format. Vorhandene Werte bleiben, außer man will sie ersetzen; halbes und doppeltes Tempo werden gemeldet. Vor dem Bau an echten Dateien der Programme prüfen
-- **Tonart erkennen**, im selben Durchgang wie BPM, denn beides braucht das dekodierte Audio. Schreibweise wählbar oder passend zum Programm: musikalisch (`Am`), Camelot (`8A`) oder Open Key (`1m`). Vorhandene Werte bleiben, außer man will sie ersetzen. Unsichere Ergebnisse werden als solche gezeigt; Vergleich mit den Werten aus Traktor an echten Dateien
+- **BPM erkennen (fertig in v0.7.0)** und so schreiben, wie es die in den Einstellungen gewählten Programme lesen (Traktor, rekordbox, Serato, Mixxx, Engine DJ): ganzzahlig, mit Nachkommastellen oder beides, im passenden Feld je Format. Vorhandene Werte bleiben, außer man will sie ersetzen; halbes und doppeltes Tempo werden gemeldet. Vor dem Bau an echten Dateien der Programme prüfen
+- **Tonart erkennen (fertig in v0.7.0)**, im selben Durchgang wie BPM, denn beides braucht das dekodierte Audio. Schreibweise wählbar oder passend zum Programm: musikalisch (`Am`), Camelot (`8A`) oder Open Key (`1m`). Vorhandene Werte bleiben, außer man will sie ersetzen. Unsichere Ergebnisse werden als solche gezeigt; Vergleich mit den Werten aus Traktor an echten Dateien
 - **Qualitätsprüfung:** niedrige Bitrate, abgeschnittene oder defekte Dateien, FLAC aus MP3 erkannt am Frequenzverlauf
 - Optionaler Offline-Index aus den MusicBrainz-Dumps, damit der Abgleich nicht am Anfragelimit hängt; zuerst als Prototyp prüfen
 

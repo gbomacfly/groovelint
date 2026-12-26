@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod activity;
+pub mod analysis;
 pub mod backups;
 pub mod covers;
 pub mod export;
@@ -117,6 +118,7 @@ pub struct App {
     changed: Sender<BTreeSet<PathBuf>>,
     asked: Mutex<programs::Results>,
     pub tdarr: Mutex<tdarr::Now>,
+    pub analysis: Mutex<analysis::Job>,
     tdarr_wake: Sender<tdarr::Wake>,
     tdarr_pause: Duration,
     told: Mutex<notify::Results>,
@@ -341,6 +343,7 @@ pub fn serve(o: Options) -> Result<()> {
         changed,
         asked: Mutex::default(),
         tdarr: Mutex::default(),
+        analysis: Mutex::default(),
         tdarr_wake,
         tdarr_pause: test_pause.map_or(tdarr::SOON, Duration::from_millis),
         told: Mutex::default(),
@@ -525,7 +528,13 @@ async fn stop_signal() {
 
 const YEAR: Duration = Duration::from_secs(365 * 86_400);
 
-fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, settle: Duration) {
+fn work(
+    app: &Arc<App>,
+    mut db: Db,
+    queue: &mpsc::Receiver<Task>,
+    pause: Duration,
+    settle: Duration,
+) {
     let mut task = Task::Scan;
     let mut last_scan = Instant::now();
     loop {
@@ -615,6 +624,9 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, se
             own.1 = SystemTime::now();
         }
         let _ = app.wake.send(inbox::Wake::Look);
+        if scanned {
+            analysis::after_scan(app);
+        }
         let mut fresh = scanned;
         task = loop {
             let next = sort::arrivals(app, settle, fresh).unwrap_or_else(|e| {
@@ -779,6 +791,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/filenames", get(filenames).post(plan_filenames))
         .route("/groups", get(groups::page).post(groups::save))
         .route("/groups/run", post(groups::run))
+        .route("/analysis", get(analysis::page).post(analysis::act))
         .route("/database", get(tidy::page).post(tidy::save))
         .route("/help", get(help::index))
         .route("/help/{chapter}", get(help::chapter))

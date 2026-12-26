@@ -1,5 +1,6 @@
 //! What a file sounds like, as a fingerprint for AcoustID. The same as `fpcalc` makes.
 
+use crate::n;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use md5::{Digest, Md5};
@@ -7,6 +8,7 @@ use rusty_chromaprint::{Configuration, FingerprintCompressor, Fingerprinter};
 use std::fs::File;
 use std::io::Read;
 use std::path::Path;
+use symphonia::core::audio::GenericAudioBufferRef;
 use symphonia::core::codecs::audio::well_known::{
     CODEC_ID_PCM_S16BE, CODEC_ID_PCM_S16LE, CODEC_ID_PCM_S24BE, CODEC_ID_PCM_S24LE,
 };
@@ -48,14 +50,18 @@ pub fn supported(path: &Path) -> bool {
 
 pub fn fingerprint(path: &Path) -> Result<String, String> {
     if !supported(path) {
-        return Err("the sound of this file type cannot be read yet".to_owned());
+        return Err(n!("the sound of this file type cannot be read yet").to_owned());
     }
     // broken files should not end more than this
     std::panic::catch_unwind(|| read(path))
-        .unwrap_or_else(|_| Err("the sound cannot be read".to_owned()))
+        .unwrap_or_else(|_| Err(n!("the sound cannot be read").to_owned()))
 }
 
-fn read(path: &Path) -> Result<String, String> {
+/// Decodes a file piece by piece, as long as `each` wants more. Damaged pieces are left out.
+fn decode(
+    path: &Path,
+    mut each: impl FnMut(&GenericAudioBufferRef<'_>) -> bool,
+) -> Result<(), String> {
     let file = File::open(path).map_err(|e| e.to_string())?;
     let source = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
     let mut hint = Hint::new();
@@ -67,19 +73,15 @@ fn read(path: &Path) -> Result<String, String> {
     let probe = symphonia::default::get_probe();
     let mut format = probe.probe(&hint, source, format, meta).map_err(wrong)?;
     let track = format.default_track(TrackType::Audio);
-    let track = track.ok_or("there is no sound in it")?;
+    let track = track.ok_or(n!("there is no sound in it"))?;
     let id = track.id;
     let codec = track.codec_params.as_ref().and_then(|c| c.audio());
     let codec = codec.ok_or("the kind of sound is unknown")?;
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(codec, &AudioDecoderOptions::default())
         .map_err(wrong)?;
-
-    let config = Configuration::preset_test2();
-    let mut printer = Fingerprinter::new(&config);
-    let mut started: Option<(u32, usize)> = None;
-    let (mut frames, mut errors) = (0u64, 0);
-    let mut samples: Vec<i16> = Vec::new();
+    let mut errors = 0;
+    let mut started = None;
     // an error is the end as well: of a damaged file
     while let Ok(Some(packet)) = format.next_packet() {
         if packet.track_id != id {
@@ -98,31 +100,66 @@ fn read(path: &Path) -> Result<String, String> {
         if kind.0 == 0 || kind.1 == 0 {
             continue;
         }
-        match started {
-            None => {
-                let channels = u32::try_from(kind.1).unwrap_or(0);
-                printer.start(kind.0, channels).map_err(|e| e.to_string())?;
-                started = Some(kind);
-            }
-            Some(before) if before != kind => break,
-            Some(_) => {}
-        }
-        sound.copy_to_vec_interleaved(&mut samples);
-        let left = (u64::from(kind.0) * SECONDS - frames) as usize;
-        let now = (samples.len() / kind.1).min(left);
-        printer.consume(&samples[..now * kind.1]);
-        frames += now as u64;
-        if now == left {
+        if *started.get_or_insert(kind) != kind || !each(&sound) {
             break;
         }
     }
-    let rate = started.map_or(1, |s| s.0);
-    if frames < u64::from(rate) * LEAST_SECONDS {
+    Ok(())
+}
+
+fn read(path: &Path) -> Result<String, String> {
+    let config = Configuration::preset_test2();
+    let mut printer = Fingerprinter::new(&config);
+    let (mut rate, mut frames) = (0, 0u64);
+    let mut problem = None;
+    let mut samples: Vec<i16> = Vec::new();
+    decode(path, |sound| {
+        let channels = sound.spec().channels().count();
+        if rate == 0 {
+            rate = sound.spec().rate();
+            let channels = u32::try_from(channels).unwrap_or(0);
+            if let Err(e) = printer.start(rate, channels) {
+                problem = Some(e.to_string());
+                return false;
+            }
+        }
+        sound.copy_to_vec_interleaved(&mut samples);
+        let left = (u64::from(rate) * SECONDS - frames) as usize;
+        let now = (samples.len() / channels).min(left);
+        printer.consume(&samples[..now * channels]);
+        frames += now as u64;
+        now < left
+    })?;
+    if let Some(e) = problem {
+        return Err(e);
+    }
+    if frames < u64::from(rate.max(1)) * LEAST_SECONDS {
         return Err("too short to be recognized".to_owned());
     }
     printer.finish();
     let packed = FingerprintCompressor::from(&config).compress(printer.fingerprint());
     Ok(URL_SAFE_NO_PAD.encode(packed))
+}
+
+/// The whole sound in mono, handed over piece by piece with its rate.
+pub(crate) fn mono(path: &Path, mut each: impl FnMut(u32, &[f32]) -> bool) -> Result<(), String> {
+    if !supported(path) {
+        return Err(n!("the sound of this file type cannot be read yet").to_owned());
+    }
+    let mut samples: Vec<f32> = Vec::new();
+    let mut one: Vec<f32> = Vec::new();
+    decode(path, |sound| {
+        let channels = sound.spec().channels().count();
+        sound.copy_to_vec_interleaved(&mut samples);
+        one.clear();
+        let part = 1.0 / channels as f32;
+        one.extend(
+            samples
+                .chunks_exact(channels)
+                .map(|c| c.iter().sum::<f32>() * part),
+        );
+        each(sound.spec().rate(), &one)
+    })
 }
 
 /// MD5 of all samples as FLAC computes it, for WAV and AIFF with 16 or 24 bits.

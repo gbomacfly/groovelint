@@ -18,7 +18,7 @@ const VIEWS: [(&str, &str); 6] = [
 ];
 
 /// Class, title and column to sort by.
-const COLUMNS: [(&str, &str, Column); 12] = [
+const COLUMNS: [(&str, &str, Column); 14] = [
     ("file", n!("File"), Column::File),
     ("title", n!("Title"), Column::Title),
     ("artist", n!("Artist"), Column::Artist),
@@ -31,6 +31,8 @@ const COLUMNS: [(&str, &str, Column); 12] = [
     ("length", n!("Length"), Column::Length),
     ("cover", n!("Cover size"), Column::Cover),
     ("added", n!("Added"), Column::Added),
+    ("bpm", n!("BPM"), Column::Bpm),
+    ("key", n!("Musical key"), Column::Key),
 ];
 
 fn name(value: &impl serde::Serialize) -> String {
@@ -331,8 +333,10 @@ fn table(c: &Config, l: &Listing, start: &Place) -> Html {
                                 td .c-length { (duration(t.duration_ms)) }
                                 td .c-cover { @if t.embedded_pictures == 0 { span .muted { "–" } } @else if t.embedded_pixels == 0 { (t!("yes")) } @else { (t.embedded_pixels) } }
                                 td .c-added { (day(f.added)) }
+                                td .c-bpm { (tag(t.bpm.as_deref())) }
+                                td .c-key { (tag(t.initial_key.as_deref())) }
                             }
-                            Err(e) => { td .c-title colspan="11" { (t!("Unreadable: {}", visible(e))) } }
+                            Err(e) => { td .c-title colspan="13" { (t!("Unreadable: {}", visible(e))) } }
                         }
                     }
                 }
@@ -408,6 +412,9 @@ pub fn panel(p: &Panel) -> Html {
                     @if let Some((lib, f, c)) = &p.listen { (play_button(c, *lib, f)) }
                     @if let (true, Ok(lib)) = (p.sound, lib.parse()) {
                         a href=(sound::url(lib, path.rsplit_once('/').map_or("", |(f, _)| f))) { (t!("Recognize by sound")) }
+                    }
+                    @if let (Some((id, f, _)), true) = (&p.listen, p.analysis) {
+                        a href=(analysis::url(crate::server::analysis::Which::All, Some(&(*id, f.path.parent().unwrap_or(Path::new("")).to_string_lossy().into_owned())), 0)) { (t!("BPM and key")) }
                     }
                     @if let (true, Ok(lib)) = (p.covers, lib.parse()) {
                         a href=(covers::track_url(lib, path)) { (t!("Change cover")) }

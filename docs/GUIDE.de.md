@@ -14,6 +14,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [Matching](#matching)
 - [Am Klang erkennen](#am-klang-erkennen)
 - [Cover](#cover)
+- [BPM und Tonart](#bpm-und-tonart)
 - [Dateien sortieren](#dateien-sortieren)
 - [Playlists](#playlists)
 - [Export](#export)
@@ -313,6 +314,55 @@ Einstellungen. Die Dienste bekommen Künstler und Titel und sehen deine IP-Adres
 Alte Cover bleiben in der Datenbank, damit sie sich wiederherstellen lassen. Sie wächst also mit jedem
 geänderten Cover.
 
+## BPM und Tonart
+
+*Aufräumen → BPM und Tonart* hört deine Musik an und findet Tempo und Tonart. Alles passiert auf deinem Server, nichts
+wird irgendwohin geschickt. Deine Dateien bleiben, wie sie sind, bis du eine Vorschau anwendest, und auch das lässt sich
+zurücknehmen.
+
+1. Drück *… Dateien anhören*. Das läuft im Hintergrund auf der Hälfte der Prozessoren. Du kannst jederzeit stoppen: Was
+   fertig ist, bleibt, und beim nächsten Mal ist nur noch der Rest dran.
+2. Sieh dir die Listen an. Unter *Neu* steht, was in den Tags noch fehlt.
+3. Drück *Vorschau*, sieh sie dir an und wende sie an.
+
+| Liste | Was darin steht |
+|---|---|
+| Neu | gefunden, und in den Tags fehlt es |
+| Unsicher | gefunden, aber der Klang ist nicht eindeutig; diese Werte haben ein Fragezeichen |
+| Tag sagt etwas anderes | anderes Tempo oder andere Tonart im Tag. Hör hinein, bevor du es ersetzt |
+| Halbes oder doppeltes Tempo | derselbe Takt, anders gezählt |
+| Wechselndes Tempo | von Hand gespielt oder mit Wechsel mittendrin: Das Tempo ist ein Durchschnitt |
+| Andere Schreibweise | eine Tonart, die anders geschrieben ist als in den Einstellungen, etwa `8A` statt `Am` |
+
+Vorhandene Werte werden nur aus den Listen *Tag sagt etwas anderes* und *Halbes oder doppeltes Tempo* ersetzt. Mit
+*Vorschau nur für ausgewählte Dateien* entscheidest du einzeln.
+
+### Einstellungen für BPM und Tonart
+
+- **Bereich:** Ob ein Track 70 oder 140 BPM hat, ist Geschmackssache. groovelint verdoppelt oder halbiert, bis das
+  Tempo im Bereich liegt. Mit *Genre beachten* bleiben Drum and Bass und Hardcore schnell, Hip-Hop und Reggae langsam.
+- **Nachkommastellen:** `127.97` ist zum Mixen besser als `128`, weil die Takte sonst auseinanderlaufen. Nimm ganze
+  Zahlen, wenn ein Programm keine Nachkommastellen versteht. M4A-Dateien haben nur Platz für ganze Zahlen.
+- **Schreibweise der Tonart:** musikalisch (`Am`), Camelot (`8A`) oder Open Key (`1m`). *Andere Schreibweise* schreibt um,
+  was schon da ist.
+- **Programme:** Ein Knopf je Programm stellt Nachkommastellen und Schreibweise ein: Open Key für Traktor, das selbst so
+  schreibt, musikalisch für rekordbox, Serato, Engine DJ und Mixxx, ganze Zahlen für Apple Music.
+- **Von selbst:** Neue Dateien werden nach jedem Scan angehört. Die Vorschau erstellst du weiterhin selbst.
+
+Die Werte stehen in den üblichen Feldern: `TBPM` und `TKEY` in MP3, WAV und AIFF, `BPM` und `INITIALKEY` in FLAC und Ogg,
+`tmpo` und `initialkey` in M4A. DJ-Software misst oft auch selbst und zeigt dann ihre eigenen Werte; lass sie nach einer
+Änderung die Tags neu einlesen.
+
+### Wie gut ist das?
+
+Haben deine Dateien schon Werte, zum Beispiel aus Traktor, vergleicht die Seite sie: wie viele Tempi und Tonarten
+gleich sind. In Tests mit 66 Songs mit bekanntem Tempo stimmten alle, bis auf halb oder doppelt. Tonarten sind
+schwieriger: Etwa zwei von drei stimmen genau, neun von zehn genau oder verwandt, sodass sie im Mix
+passen. Gemessen ist das an 70 eigens dafür gebauten Stücken. Livemusik,
+Klassik und sehr leise Stücke haben oft kein oder nur ein unsicheres Ergebnis.
+
+Angehört werden können MP3, FLAC, Ogg Vorbis, WAV, AIFF, AAC und M4A, noch nicht Opus, APE, Musepack, WavPack und DSD.
+
 ## Dateien sortieren
 
 *Sortieren* verschiebt Dateien in Ordner, die aus ihren Tags entstehen. Für jeden Fall gibt es eine Vorlage:
@@ -414,6 +464,7 @@ Während du die Regeln änderst, siehst du rechts, was passt, und kannst es anh�
 | Mehrere Regeln | Genre ist `Techno` und Jahr ist mindestens `2020` |
 | Mehrere Werte in einer Regel | Genre ist `Techno; House`: Eins davon genügt |
 | Neue Musik | *Tage in der Bibliothek* höchstens `30` |
+| Passt zusammen | *BPM* mindestens `124`, *BPM* höchstens `128`, *Tonart* ist `8A; 7A; 9A; 8B` |
 | Etwas weglassen | Künstler enthält nicht `Remix; Live` |
 | Zufällige Reihenfolge | jeden Tag eine andere |
 | Höchstens Minuten, MB, Tracks | ein Mix für zwei Stunden oder so viel, wie auf den Stick passt |

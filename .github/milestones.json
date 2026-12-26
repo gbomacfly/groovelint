@@ -301,11 +301,13 @@
     "issues": [
       {
         "title": "Detect BPM",
-        "body": "And write it in the way the chosen programs expect it (Traktor, rekordbox, Serato, Mixxx, Engine DJ)."
+        "body": "And write it in the way the chosen programs expect it (Traktor, rekordbox, Serato, Mixxx, Engine DJ).",
+        "done": true
       },
       {
         "title": "Detect the key",
-        "body": "Next to BPM, in the notation the chosen programs expect: musical (Am), Camelot (8A) or Open Key (1m). Existing values stay unless you want to replace them."
+        "body": "Next to BPM, in the notation the chosen programs expect: musical (Am), Camelot (8A) or Open Key (1m). Existing values stay unless you want to replace them.",
+        "done": true
       },
       {
         "title": "Find duplicates",

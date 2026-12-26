@@ -5430,3 +5430,181 @@ fn help_is_on_every_page() {
     let a = s.get("/tdarr/Tdarr_Plugin_groovelint_flac.js");
     assert!(a.body.contains("module.exports.plugin"));
 }
+
+/// A kick on every beat and chords in A minor, with 125 BPM.
+fn club_track(seconds: usize) -> Vec<u8> {
+    use std::f64::consts::TAU;
+    let rate = 22050usize;
+    let mut samples = Vec::new();
+    for i in 0..rate * seconds {
+        let t = i as f64 / rate as f64;
+        let beat = t * 125.0 / 60.0;
+        let after = beat.fract() * 60.0 / 125.0;
+        let kick = (TAU * (50.0 * after + 6.0 * (1.0 - (-after * 30.0).exp()))).sin();
+        let mut v = 0.5 * kick * (-after * 14.0).exp();
+        let chord = [[57, 60, 64], [53, 57, 60], [50, 53, 57], [52, 55, 59]];
+        for n in chord[(beat / 8.0) as usize % 4] {
+            let f = 440.0 * 2f64.powf(f64::from(n - 69) / 12.0);
+            v += (1..4)
+                .map(|h| (TAU * f * f64::from(h) * t).sin())
+                .sum::<f64>()
+                * 0.04;
+        }
+        samples.extend(((v * 20000.0) as i16).to_le_bytes());
+    }
+    let mut w = b"RIFF".to_vec();
+    w.extend((36 + samples.len() as u32).to_le_bytes());
+    w.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    w.extend((rate as u32).to_le_bytes());
+    w.extend((rate as u32 * 2).to_le_bytes());
+    w.extend(b"\x02\0\x10\0data");
+    w.extend((samples.len() as u32).to_le_bytes());
+    w.extend(samples);
+    w
+}
+
+#[test]
+fn bpm_and_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music/Club");
+    fs::create_dir_all(&music).unwrap();
+    let track = club_track(30);
+    for name in ["new.wav", "half.wav", "other.wav"] {
+        fs::write(music.join(name), &track).unwrap();
+    }
+    fs::write(music.join("short.wav"), club_track(3)).unwrap();
+    let tag = |name: &str, bpm: &str, key: &str| {
+        let new: Fields = [
+            (Field::Bpm, vec![bpm.to_owned()]),
+            (Field::InitialKey, vec![key.to_owned()]),
+        ]
+        .into();
+        edit::write(&music.join(name), 1, &new).unwrap();
+    };
+    tag("half.wav", "62.5", "8A");
+    tag("other.wav", "140", "Ebm");
+    let s = Server::start_in(dir);
+    let tags = |name: &str| {
+        let path = s.music().join("Club").join(name);
+        let all = edit::read(&path, [Field::Bpm, Field::InitialKey].into_iter()).unwrap();
+        [
+            all[&Field::Bpm].join("+"),
+            all[&Field::InitialKey].join("+"),
+        ]
+    };
+    let heard = || {
+        wait_for("listened", || {
+            !s.get("/analysis").body.contains("id=\"lookup\"")
+        });
+    };
+    let page = |show: &str| s.get(&format!("/analysis?show={show}")).body;
+    assert!(page("new").contains("0 of 4 files listened to"));
+    assert!(page("open").contains("short.wav"));
+
+    assert_eq!(s.post("/analysis", "action=listen").status, 303);
+    heard();
+    let new = page("new");
+    assert!(new.contains("4 of 4 files listened to"), "{new}");
+    assert!(new.contains("new.wav") && !new.contains("half.wav"));
+    assert!(new.contains("<strong>125</strong>") && new.contains("<strong>Am</strong>"));
+    assert!(new.contains("BPM: 0 of 2 the same (0 %), 1 half or double"));
+    assert!(new.contains("Key: 1 of 2 the same (50 %)"));
+    assert!(page("double").contains("half.wav"));
+    assert!(page("differ").contains("other.wav") && !page("differ").contains("half.wav"));
+    assert!(page("notation").contains("half.wav") && !page("notation").contains("other.wav"));
+    assert!(page("problem").contains("short.wav"));
+    assert!(s.get("/activity").body.contains("Find BPM and key"));
+
+    // nothing without permission, and nothing without a preview
+    s.post("/analysis", "action=plan&show=new");
+    assert_eq!(tags("new.wav"), ["", ""]);
+    s.allow_changes();
+    let plan = |form: &str| {
+        let a = s.post("/analysis", &format!("action=plan&{form}"));
+        let to = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        to.unwrap_or_else(|| panic!("{}", a.body)).to_owned()
+    };
+    let apply = |url: &str, action: &str| {
+        s.post(url, &format!("action={action}"));
+        s.wait_until_idle();
+    };
+    let run = plan("show=new");
+    assert_eq!(tags("new.wav"), ["", ""]);
+    apply(&run, "apply");
+    assert_eq!(tags("new.wav"), ["125", "Am"]);
+    assert_eq!(tags("half.wav"), ["62.5", "8A"], "existing values stay");
+    // listening again is not necessary: it is still the same music
+    assert!(page("new").contains("4 of 4 files listened to"));
+    assert!(!page("new").contains("new.wav"));
+    apply(&run, "undo");
+    assert_eq!(tags("new.wav"), ["", ""]);
+
+    let chosen = s.post("/analysis", "action=plan&show=double&only=chosen");
+    assert_eq!(chosen.status, 400, "none was chosen");
+    apply(&plan("show=double"), "apply");
+    assert_eq!(tags("half.wav"), ["125", "8A"]);
+
+    // for Traktor
+    let set = "action=settings&bpm=on&key=on&automatic=on&by_genre=on&program=traktor";
+    assert_eq!(s.post("/analysis", set).status, 303);
+    let config = fs::read_to_string(s.dir.path().join("groovelint.toml")).unwrap();
+    assert!(config.contains("notation = \"open_key\""), "{config}");
+    apply(&plan("show=notation"), "apply");
+    assert_eq!(tags("half.wav"), ["125", "1m"]);
+    assert_eq!(tags("other.wav"), ["140", "7m"]);
+    let wrong = "action=settings&bpm=on&lowest_bpm=9";
+    assert_eq!(s.post("/analysis", wrong).status, 400);
+
+    // 8A and 1m are the same key
+    let list = s.get("/playlists/smart?name=x&field=key&is=equal&value=8A&sort=bpm");
+    assert!(list.body.contains("half.wav") && !list.body.contains("other.wav"));
+
+    // new files by themselves
+    fs::write(s.music().join("Club/late.wav"), &track).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    wait_for("the new one", || page("new").contains("late.wav"));
+
+    let config = config + "\n";
+    fs::write(
+        s.dir.path().join("groovelint.toml"),
+        format!(
+            "features_off = [\"analysis\"]\n{}",
+            config.replace("features_off = []\n", "")
+        ),
+    )
+    .unwrap();
+    assert_eq!(s.get("/analysis").status, 404);
+    assert!(!s.get("/").body.contains("\"/analysis\""));
+}
+
+#[test]
+fn a_database_from_before_bpm() {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    fs::create_dir_all(&music).unwrap();
+    fs::write(music.join("a.wav"), club_track(30)).unwrap();
+    let new: Fields = [(Field::Bpm, vec!["125".to_owned()])].into();
+    edit::write(&music.join("a.wav"), 1, &new).unwrap();
+    let mut s = Server::start_in(dir);
+    let uid = |s: &Server| {
+        let db = rusqlite::Connection::open(s.dir.path().join("g.db")).unwrap();
+        db.query_row("SELECT uid, added FROM file", [], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
+        })
+        .unwrap()
+    };
+    let known = uid(&s);
+    s.child.kill().unwrap();
+    s.child.wait().unwrap();
+    let db = rusqlite::Connection::open(s.dir.path().join("g.db")).unwrap();
+    db.execute_batch(
+        "ALTER TABLE file DROP COLUMN bpm; ALTER TABLE file DROP COLUMN initial_key; DROP TABLE analysis;",
+    )
+    .unwrap();
+    drop(db);
+    let dir = std::mem::replace(&mut s.dir, tempfile::tempdir().unwrap());
+    let s = Server::start_in(dir);
+    assert_eq!(uid(&s), known);
+    assert!(s.get("/analysis?show=all").body.contains("125"));
+}

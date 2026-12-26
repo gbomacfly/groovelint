@@ -14,6 +14,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Matching](#matching)
 - [Recognize by sound](#recognize-by-sound)
 - [Covers](#covers)
+- [BPM and key](#bpm-and-key)
 - [Sorting files](#sorting-files)
 - [Playlists](#playlists)
 - [Export](#export)
@@ -306,6 +307,53 @@ title and see your IP address.
 
 Old covers stay in the database so that they can be restored. It grows with every changed cover.
 
+## BPM and key
+
+*Tidy up → BPM and key* listens to your music and finds tempo and key. All of it happens on your server, nothing is
+sent anywhere. Your files stay as they are until you apply a preview, and that can be undone.
+
+1. Press *Listen to … files*. It runs in the background on half of the processors. Stop it whenever you like: what is
+   done stays, and the next time only the rest is left.
+2. Look at the lists. *New* is what the tags do not have yet.
+3. Press *Preview*, look at it and apply it.
+
+| List | What is in it |
+|---|---|
+| New | found, and missing in the tags |
+| Unsure | found, but the sound is not clear; these have a question mark |
+| Tag says something else | another tempo or another key in the tag. Listen before you replace it |
+| Half or double tempo | the same beat, counted in another way |
+| Changing tempo | played by hand, or with a change in the middle: the tempo is an average |
+| Other notation | a key that is written in another way than in the settings, such as `8A` instead of `Am` |
+
+Existing values are only replaced from the lists *Tag says something else* and *Half or double tempo*. With
+*Preview only for chosen files* you decide one by one.
+
+### Settings for BPM and key
+
+- **Range:** whether a track has 70 or 140 BPM is a matter of taste. groovelint doubles or halves until the tempo is in
+  the range. With *Look at the genre*, drum and bass and hardcore stay fast, hip hop and reggae slow.
+- **Digits:** `127.97` is better for mixing than `128`, as the beats drift apart otherwise. Choose whole numbers if a
+  program does not understand digits after the point. M4A files only have room for whole numbers.
+- **Notation of the key:** musical (`Am`), Camelot (`8A`) or Open Key (`1m`). *Other notation* rewrites what is there.
+- **Programs:** a button for each sets digits and notation: Open Key for Traktor, which writes it that way itself,
+  musical for rekordbox, Serato, Engine DJ and Mixxx, whole numbers for Apple Music.
+- **By itself:** new files are listened to after every scan. The preview remains yours to make.
+
+The values are in the usual fields: `TBPM` and `TKEY` in MP3, WAV and AIFF, `BPM` and `INITIALKEY` in FLAC and Ogg,
+`tmpo` and `initialkey` in M4A. DJ software often measures itself as well and then shows its own values; have it read
+the tags again after a change.
+
+### How good is it?
+
+If your files already have values, for example from Traktor, the page compares them: how many tempos and keys are the
+same. In tests with 66 songs of known tempo, all were right up to half or double. Keys are harder: about two of
+three are exactly right, and nine of ten are right or related, so that they fit in a mix. That was measured with 70
+tracks made for the test. Live music, classical music and very
+quiet pieces often have no result, or an unsure one.
+
+MP3, FLAC, Ogg Vorbis, WAV, AIFF, AAC and M4A can be listened to, Opus, APE, Musepack, WavPack and DSD cannot yet.
+
 ## Sorting files
 
 *Sort* moves files into folders built from their tags. There is one template for each case:
@@ -404,6 +452,7 @@ rules, you see on the right what fits, and can listen to it.
 | Several rules | Genre is `Techno` and Year is at least `2020` |
 | Several values in one rule | Genre is `Techno; House`: one of them is enough |
 | New music | Days in the library is at most `30` |
+| Fits together | *BPM* is at least `124`, *BPM* is at most `128`, *Musical key* is `8A; 7A; 9A; 8B` |
 | Without some of it | Artist does not contain `Remix; Live` |
 | Random order | another one every day |
 | Minutes, MB, tracks at most | a mix for two hours, or as much as fits on a stick |

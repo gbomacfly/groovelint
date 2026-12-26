@@ -223,6 +223,7 @@ impl Db {
             [],
         )?;
         tx.commit()?;
+        self.tidy_heard()?;
         Ok(())
     }
 

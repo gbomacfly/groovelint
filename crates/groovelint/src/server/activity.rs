@@ -59,6 +59,7 @@ impl App {
             is(&online.covers_job, |j| j.progress.running),
             is(&online.match_job, |p| p.running),
             is(&online.sound_job, |j| j.progress.running),
+            is(&self.analysis, |j| j.progress.running),
             is(&self.inbox, |i| i.asking.is_some()),
         ];
         let waiting = lock(&self.queue).len();
@@ -189,6 +190,7 @@ fn running(app: &App) -> Vec<Job> {
     let sound = lock(&online.sound_job).progress.clone();
     let countries = lock(&online.progress).clone();
     let refresh = lock(&online.refresh).clone();
+    let analysis = lock(&app.analysis).progress.clone();
     let compare = lock(&online.match_job).clone();
     for (p, title, link, stop) in [
         (
@@ -204,6 +206,7 @@ fn running(app: &App) -> Vec<Job> {
             "/match",
         ),
         (sound, t!("Recognize by sound"), "/match", "/sound"),
+        (analysis, t!("Find BPM and key"), "/analysis", "/analysis"),
         (
             countries,
             t!("Look up where artists come from"),

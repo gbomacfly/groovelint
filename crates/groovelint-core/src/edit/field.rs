@@ -256,7 +256,8 @@ impl Field {
 
     /// Whether the scan knows this field, so that the file need not be read.
     pub fn scanned(self) -> bool {
-        self.slot(&mut Track::default()).is_some()
+        // these two have so many names that only the file itself says them all
+        !matches!(self, Self::Bpm | Self::InitialKey) && self.slot(&mut Track::default()).is_some()
     }
 
     fn slot(self, track: &mut Track) -> Option<&mut Option<String>> {
@@ -270,6 +271,8 @@ impl Field {
             Self::DiscNumber => &mut track.disc_number,
             Self::Genre => &mut track.genre,
             Self::Date => &mut track.date,
+            Self::Bpm => &mut track.bpm,
+            Self::InitialKey => &mut track.initial_key,
             _ => return None,
         })
     }
@@ -285,6 +288,8 @@ impl Field {
             Self::DiscNumber => &track.disc_number,
             Self::Genre => &track.genre,
             Self::Date => &track.date,
+            Self::Bpm => &track.bpm,
+            Self::InitialKey => &track.initial_key,
             _ => return None,
         }
         .as_deref()
@@ -302,7 +307,7 @@ impl Field {
     }
 
     /// The first that has a value counts.
-    pub(super) fn keys(self) -> &'static [ItemKey] {
+    pub(crate) fn keys(self) -> &'static [ItemKey] {
         match self {
             Self::Artist => &[ItemKey::TrackArtist],
             Self::Title => &[ItemKey::TrackTitle],

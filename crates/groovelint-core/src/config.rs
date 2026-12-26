@@ -1,6 +1,7 @@
 //! The configuration file `groovelint.toml`. The web UI edits the same file.
 
 use crate::album::{key, Album};
+use crate::analysis::Analysis;
 use crate::check::{REQUIRED, RULES};
 use crate::connect::Connect;
 use crate::edit::id3v1::Sync;
@@ -57,6 +58,7 @@ pub struct Config {
     pub connect: Connect,
     pub tdarr: Tdarr,
     pub tidy: Tidy,
+    pub analysis: Analysis,
     pub ignore: Vec<Ignore>,
 }
 
@@ -85,6 +87,7 @@ impl Default for Config {
             connect: Connect::default(),
             tdarr: Tdarr::default(),
             tidy: Tidy::default(),
+            analysis: Analysis::default(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -102,6 +105,7 @@ pub enum Feature {
     FileNames,
     Matching,
     Covers,
+    Analysis,
     Sort,
     Playlists,
     Export,
@@ -112,7 +116,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Library,
         Self::Files,
         Self::Listen,
@@ -120,6 +124,7 @@ impl Feature {
         Self::FileNames,
         Self::Matching,
         Self::Covers,
+        Self::Analysis,
         Self::Sort,
         Self::Playlists,
         Self::Export,
@@ -139,6 +144,7 @@ impl Feature {
             Self::FileNames => "file_names",
             Self::Matching => "matching",
             Self::Covers => "covers",
+            Self::Analysis => "analysis",
             Self::Sort => "sort",
             Self::Playlists => "playlists",
             Self::Export => "export",
@@ -158,6 +164,7 @@ impl Feature {
             Self::FileNames => t!("File names"),
             Self::Matching => t!("Matching"),
             Self::Covers => t!("Covers"),
+            Self::Analysis => t!("BPM and key"),
             Self::Sort => t!("Sort"),
             Self::Playlists => t!("Playlists"),
             Self::Export => t!("Export"),
@@ -177,6 +184,7 @@ impl Feature {
             Self::FileNames => t!("Fill in tags from the names of files and folders"),
             Self::Matching => t!("Compare albums with MusicBrainz and take over its tags"),
             Self::Covers => t!("Choose, embed and save covers"),
+            Self::Analysis => t!("Find tempo and key in the sound and write them for DJ software"),
             Self::Sort => t!("Move files to folders built from their tags"),
             Self::Playlists => t!("Create and repair playlists, also by rules"),
             Self::Export => {
@@ -522,6 +530,7 @@ impl Config {
         self.connect.check()?;
         self.tdarr.check_all()?;
         self.tidy.check()?;
+        self.analysis.check()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {
                 return Err(t!("every action group needs its own name").to_owned());

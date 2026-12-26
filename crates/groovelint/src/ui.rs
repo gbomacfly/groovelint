@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod activity;
+pub mod analysis;
 pub mod backups;
 pub mod covers;
 pub mod export;
@@ -227,6 +228,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                     (Feature::FileNames, "/filenames", t!("File names")),
                     (Feature::Matching, "/match", t!("Matching")),
                     (Feature::Covers, "/covers", t!("Covers")),
+                    (Feature::Analysis, "/analysis", t!("BPM and key")),
                     (Feature::Sort, "/sort", t!("Sort")),
                     (Feature::Actions, "/groups", t!("Actions")),
                     (Feature::Inbox, "/inbox", t!("Inbox")),

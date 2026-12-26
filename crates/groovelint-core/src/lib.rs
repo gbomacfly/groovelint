@@ -1,6 +1,7 @@
 //! Library model, scanner, checks and changes. Only `edit` writes to music files.
 
 pub mod album;
+pub mod analysis;
 pub mod apply;
 pub mod check;
 pub mod config;
@@ -17,6 +18,7 @@ pub mod genre;
 pub mod i18n;
 pub mod inbox;
 pub mod journal;
+pub mod listen;
 pub mod matching;
 pub mod notify;
 pub mod overview;

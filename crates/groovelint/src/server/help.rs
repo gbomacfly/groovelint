@@ -46,6 +46,7 @@ pub fn for_page(address: &str) -> &'static str {
         ("match", Some("sound")) | ("sound", _) => "recognize-by-sound",
         ("match", _) => "matching",
         ("covers" | "cover", _) => "covers",
+        ("analysis", _) => "bpm-and-key",
         ("sort", _) => "sorting-files",
         ("playlists", _) => "playlists",
         ("export", _) => "export",

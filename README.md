@@ -17,13 +17,13 @@ code with it.
 
 - **Check:** missing tags and covers, gaps, different spellings and more, with rules you can switch off
 - **Fix:** edit tags of many files, merge genres, change covers, sort files into folders
-- **Complete:** compare albums with MusicBrainz, find covers online, recognize files by their sound
+- **Complete:** compare albums with MusicBrainz, find covers online, recognize files by their sound, detect BPM and key
 - **Use:** playlists, smart playlists, a player, copies for DJ software and USB sticks
 
 > [!NOTE]
 > **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
-> change has a preview and can be undone. Next: BPM, key and
-> duplicates (v0.7). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
+> change has a preview and can be undone. Next: duplicates
+> and quality (v0.7). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
 
 <details>
 <summary>More pictures</summary>
@@ -222,7 +222,7 @@ check_case = false                # true: rule tag-case
 genres = []                       # allowed genres, empty = all
 
 writable = []                     # music folders in which files may be changed
-features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
+features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
 id3v1 = "off"                     # with every change: "to_v1", "to_v2", "both" or "remove"
 
 [online]                          # information from the internet
@@ -336,6 +336,15 @@ automatic = true                  # once a day
 preview_days = 30                 # previews that were not applied go after so many days; 0: never
 undo_days = 0                     # after so many days, changes can no longer be undone; 0: always
 undo_megabytes = 0                # the oldest go if data for undoing is larger; 0: no limit
+
+[analysis]                        # easier in the web UI
+bpm = true                        # what to look for
+key = true
+automatic = false                 # listen to new files after every scan
+lowest_bpm = 88                   # from here up to twice of it
+by_genre = true                   # drum and bass fast, hip hop slow, whatever the range says
+decimals = true                   # 127.97 instead of 128
+notation = "musical"              # Am; or "camelot": 8A, "open_key": 1m
 
 [[ignore]]                        # everything below this folder
 folder = "Techno/My Mixes"

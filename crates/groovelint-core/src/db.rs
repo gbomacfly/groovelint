@@ -98,6 +98,25 @@ CREATE TABLE IF NOT EXISTS damaged (
     PRIMARY KEY (library_id, path)
 ) WITHOUT ROWID;";
 
+/// Tempo and key as they are in the tags.
+const SOUND: &str = "
+ALTER TABLE file ADD COLUMN bpm TEXT;
+ALTER TABLE file ADD COLUMN initial_key TEXT;";
+/// What was found in the sound of files, by their uid.
+const ANALYSIS: &str = "
+CREATE TABLE IF NOT EXISTS analysis (
+    uid INTEGER PRIMARY KEY,
+    engine INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    bpm REAL,
+    bpm_sure REAL NOT NULL,
+    steady INTEGER NOT NULL,
+    note INTEGER,
+    minor INTEGER NOT NULL,
+    key_sure REAL NOT NULL,
+    problem TEXT
+);";
+
 /// Cue sheets, and the file that each is about. Also filled again by every scan.
 const CUE: &str = "
 CREATE TABLE IF NOT EXISTS cue (
@@ -299,6 +318,8 @@ pub enum Column {
     Length,
     Cover,
     Added,
+    Bpm,
+    Key,
 }
 
 impl Column {
@@ -316,6 +337,8 @@ impl Column {
             Self::Length => "duration_ms",
             Self::Cover => "embedded_pixels",
             Self::Added => "added",
+            Self::Bpm => "CAST(nullif(replace(bpm, ',', '.'), '') AS REAL)",
+            Self::Key => "fold(initial_key)",
         }
     }
 }
@@ -323,7 +346,7 @@ impl Column {
 pub(crate) const FILE_COLUMNS: &str =
     "path, error, title, artist, album, album_artist, genre, date, \
     track_number, track_total, disc_number, mb_release_id, embedded_pictures, embedded_pixels, \
-    duration_ms, several, size, added, uid, \
+    duration_ms, several, size, added, uid, bpm, initial_key, \
     (SELECT c.path FROM cue c WHERE c.library_id = file.library_id AND c.file = file.path), \
     (SELECT c.data FROM cue c WHERE c.library_id = file.library_id AND c.file = file.path)";
 
@@ -346,13 +369,15 @@ pub(crate) fn file(r: &Row<'_>) -> rusqlite::Result<File> {
             embedded_pixels: r.get(13)?,
             duration_ms: r.get(14)?,
             several: r.get(15)?,
+            bpm: r.get(19)?,
+            initial_key: r.get(20)?,
         }),
     };
-    let data: Option<String> = r.get(20)?;
+    let data: Option<String> = r.get(22)?;
     let sheet = data.and_then(|d| serde_json::from_str::<Sheet>(&d).ok());
     let sheet = match sheet {
         Some(s) => Some(Box::new(Sheet {
-            path: path(r, 19)?,
+            path: path(r, 21)?,
             ..s
         })),
         None => None,
@@ -573,6 +598,13 @@ impl Db {
             }
         }
         // unknown tables do not disturb older versions, so this needs no new number
+        let known = "SELECT count(*) FROM pragma_table_info('file') WHERE name = 'bpm'";
+        if tx.query_row(known, [], |r| r.get::<_, i64>(0))? == 0 {
+            tx.execute_batch(SOUND)?;
+            // the next scan reads every file again for that
+            tx.execute_batch("UPDATE file SET mtime_ns = 0, ctime_ns = 0;")?;
+        }
+        tx.execute_batch(ANALYSIS)?;
         tx.execute_batch(ARRIVAL)?;
         tx.execute_batch(INBOX)?;
         tx.execute_batch(TDARR)?;
@@ -821,10 +853,10 @@ impl Db {
             let mut q = tx.prepare_cached(
                 "INSERT OR REPLACE INTO file (library_id, path, size, mtime_ns, ctime_ns, error, title,
                  artist, album, album_artist, genre, date, track_number, track_total, disc_number,
-                 mb_release_id, embedded_pictures, embedded_pixels, duration_ms, several, added, uid) VALUES
-                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,
-                 coalesce((SELECT added FROM file WHERE library_id = ?1 AND path = ?2), ?21),
-                 coalesce((SELECT uid FROM file WHERE library_id = ?1 AND path = ?2), ?22, random()))",
+                 mb_release_id, embedded_pictures, embedded_pixels, duration_ms, several, bpm, initial_key, added, uid) VALUES
+                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,
+                 coalesce((SELECT added FROM file WHERE library_id = ?1 AND path = ?2), ?23),
+                 coalesce((SELECT uid FROM file WHERE library_id = ?1 AND path = ?2), ?24, random()))",
             )?;
             let none = Track::default();
             for (entry, result) in batch {
@@ -854,6 +886,8 @@ impl Db {
                     t.embedded_pixels,
                     t.duration_ms,
                     t.several,
+                    t.bpm,
+                    t.initial_key,
                     added,
                     uid,
                 ])?;
