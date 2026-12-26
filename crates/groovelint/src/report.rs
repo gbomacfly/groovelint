@@ -83,7 +83,7 @@ impl Misplaced {
     }
 }
 
-/// What Tdarr has found.
+/// What Tdarr or the check of quality has found.
 fn damage(damaged: &HashSet<PathBuf>, album: &Album<'_>, config: &Config) -> Option<Finding> {
     if damaged.is_empty() || !config.wants("damaged", album) {
         return None;
@@ -95,7 +95,7 @@ fn damage(damaged: &HashSet<PathBuf>, album: &Album<'_>, config: &Config) -> Opt
     (!files.is_empty()).then(|| Finding {
         rule: "damaged",
         message: text!(
-            "Tdarr has found damage in {} file|Tdarr has found damage in {} files",
+            "{} file is damaged or cut off|{} files are damaged or cut off",
             files.len()
         ),
         files,
@@ -112,10 +112,13 @@ pub fn report(db: &Db, libraries: &[Library], config: &Config) -> Result<Report>
         summary.files += files.len();
         groovelint_core::genre::count(&files, &mut genres);
         let misplaced = Misplaced::new(&lib.path, &files, config);
-        let damaged = match config.tdarr.on() && !config.tdarr.check.is_empty() {
+        let mut damaged = match config.tdarr.on() && !config.tdarr.check.is_empty() {
             true => db.damaged(lib.id)?,
             false => HashSet::new(),
         };
+        if config.has(Feature::Quality) {
+            damaged.extend(db.broken(lib.id)?);
+        }
         for album in group(&files) {
             summary.albums += 1;
             let mut findings = check(&album, &covers, config);

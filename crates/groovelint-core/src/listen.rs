@@ -93,7 +93,7 @@ fn dot(a: &[f32], b: &[f32]) -> f32 {
     sums.iter().sum::<f32>() + rest
 }
 
-fn hann(n: usize) -> Vec<f32> {
+pub(crate) fn hann(n: usize) -> Vec<f32> {
     let step = 2.0 * std::f32::consts::PI / n as f32;
     (0..n)
         .map(|i| 0.5 - 0.5 * (step * i as f32).cos())
@@ -108,14 +108,39 @@ pub fn listen(path: &Path) -> Result<Heard, String> {
 }
 
 fn read(path: &Path) -> Result<Heard, String> {
-    let mut parts: Option<(Lower, Lower, tempo::Onsets, key::Notes)> = None;
-    let (mut middle, mut low) = (Vec::new(), Vec::new());
-    let (mut frames, mut rate) = (0usize, 1usize);
-    mono(path, |r, samples| {
-        rate = r as usize;
-        let (first, second, onsets, notes) = parts.get_or_insert_with(|| {
-            let by = ((rate as f64 / 22050.0).round() as usize).max(1);
-            let one = rate as f64 / by as f64;
+    let mut ear = Ear::default();
+    mono(path, false, |rate, samples| {
+        ear.feed(rate, samples);
+        !ear.full()
+    })?;
+    ear.finish()
+}
+
+/// Takes the sound piece by piece.
+#[derive(Default)]
+pub(crate) struct Ear {
+    parts: Option<(Lower, Lower, tempo::Onsets, key::Notes)>,
+    middle: Vec<f32>,
+    low: Vec<f32>,
+    frames: usize,
+    rate: usize,
+}
+
+impl Ear {
+    /// More would not change anything.
+    pub fn full(&self) -> bool {
+        self.frames >= self.rate.max(1) * MOST_SECONDS
+    }
+
+    pub fn feed(&mut self, rate: u32, samples: &[f32]) {
+        self.rate = rate as usize;
+        if self.full() {
+            return;
+        }
+        let rate = f64::from(rate);
+        let (first, second, onsets, notes) = self.parts.get_or_insert_with(|| {
+            let by = ((rate / 22050.0).round() as usize).max(1);
+            let one = rate / by as f64;
             let then = ((one / 11025.0).round() as usize).max(1);
             (
                 Lower::new(by),
@@ -124,27 +149,30 @@ fn read(path: &Path) -> Result<Heard, String> {
                 key::Notes::new(one / then as f64),
             )
         });
-        middle.clear();
-        low.clear();
-        first.feed(samples, &mut middle);
-        second.feed(&middle, &mut low);
-        onsets.feed(&middle);
-        notes.feed(&low);
-        frames += samples.len();
-        frames < rate * MOST_SECONDS
-    })?;
-    let Some((_, _, onsets, notes)) = parts.filter(|_| frames >= rate * LEAST_SECONDS) else {
-        return Err(n!("too short to find a tempo or a key").to_owned());
-    };
-    let beat = onsets.tempo();
-    let key = notes.key();
-    Ok(Heard {
-        bpm: beat.map(|b| b.bpm),
-        bpm_sure: beat.map_or(0.0, |b| b.sure),
-        steady: beat.is_some_and(|b| b.steady),
-        key: key.map(|k| k.0),
-        key_sure: key.map_or(0.0, |k| k.1),
-    })
+        self.middle.clear();
+        self.low.clear();
+        first.feed(samples, &mut self.middle);
+        second.feed(&self.middle, &mut self.low);
+        onsets.feed(&self.middle);
+        notes.feed(&self.low);
+        self.frames += samples.len();
+    }
+
+    pub fn finish(self) -> Result<Heard, String> {
+        let enough = self.frames >= self.rate.max(1) * LEAST_SECONDS;
+        let Some((_, _, onsets, notes)) = self.parts.filter(|_| enough) else {
+            return Err(n!("too short to find a tempo or a key").to_owned());
+        };
+        let beat = onsets.tempo();
+        let key = notes.key();
+        Ok(Heard {
+            bpm: beat.map(|b| b.bpm),
+            bpm_sure: beat.map_or(0.0, |b| b.sure),
+            steady: beat.is_some_and(|b| b.steady),
+            key: key.map(|k| k.0),
+            key_sure: key.map_or(0.0, |k| k.1),
+        })
+    }
 }
 
 #[cfg(test)]

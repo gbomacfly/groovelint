@@ -225,6 +225,7 @@ impl Db {
         tx.commit()?;
         self.tidy_heard()?;
         self.tidy_prints()?;
+        self.tidy_checked()?;
         Ok(())
     }
 

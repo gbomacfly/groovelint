@@ -17,7 +17,7 @@ pub const RULES: &[(&str, &str)] = &[
     ("unreadable", n!("Damaged files whose tags cannot be read")),
     (
         "damaged",
-        n!("Files in which Tdarr has found damage (see Tdarr in the settings)"),
+        n!("Damaged or cut off files, found by the page Quality or by Tdarr"),
     ),
     (
         "filename-hidden",

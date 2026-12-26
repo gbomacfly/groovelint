@@ -3,6 +3,7 @@
 use super::*;
 use crate::server::duplicates::{Shown, Trash, GROUPS};
 use groovelint_core::duplicates::{Duplicates, Group, Kind};
+use groovelint_core::quality::Finding;
 use groovelint_core::sound::Quality;
 use groovelint_core::t;
 
@@ -83,7 +84,10 @@ fn group(view: &View, s: &Shown, g: &Group) -> Html {
                                 @if let Some(n) = track.and_then(|t| t.track_number.as_ref()) { " · " (visible(n)) }
                             }
                         }
-                        td { (sound(f, s.found.quality[*i])) }
+                        td {
+                            (sound(f, s.found.quality[*i]))
+                            @for x in s.found.findings[*i].iter().filter(|x| !matches!(x, Finding::LowBitrate(_))) { br; span .bad { (quality::name(*x)) } }
+                        }
                         td { @if let Some(t) = track { (duration(t.duration_ms)) } }
                         td { (bytes(u64::try_from(f.size).unwrap_or(0))) }
                         td {

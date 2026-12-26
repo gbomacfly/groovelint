@@ -603,3 +603,6 @@ table.sizes { width: 100%; }
   .twins td:not(.file) { width: auto; }
   .twins .file { flex-basis: 100%; min-width: 0; order: -1; }
 }
+
+.twins td.found { white-space: normal; min-width: 12rem; width: auto; }
+@media (max-width: 40rem) { .twins td.found { flex-basis: 100%; min-width: 0; } }

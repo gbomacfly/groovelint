@@ -9,6 +9,7 @@ use groovelint_core::db::File;
 use groovelint_core::duplicates::{
     self, candidates, Candidate, Duplicates, Goes, Group, Kind, Verdict,
 };
+use groovelint_core::quality::{self, Finding};
 use groovelint_core::sound::supported;
 use groovelint_core::trash::Item;
 use groovelint_core::{t, text};
@@ -41,6 +42,8 @@ pub struct Found {
     pub files: Vec<(i64, File)>,
     pub quality: Vec<groovelint_core::sound::Quality>,
     pub fixed: Vec<bool>,
+    /// What the check of quality has found.
+    pub findings: Vec<Vec<Finding>>,
     pub groups: Vec<Group>,
     pub heard: usize,
     pub total: usize,
@@ -49,11 +52,22 @@ pub struct Found {
 }
 
 fn find(app: &App, config: &Config) -> Result<Found> {
-    let (files, sounds, verdicts, apart) = {
+    let (files, sounds, verdicts, apart, checked, fine) = {
         let db = lock(&app.db);
         let files = all_files(app, &db)?;
         let sounds = db.prints(&lengths(&files))?;
-        (files, sounds, db.verdicts()?, db.known_apart()?)
+        let checked = match config.has(Feature::Quality) {
+            true => db.checked()?,
+            false => HashMap::new(),
+        };
+        (
+            files,
+            sounds,
+            db.verdicts()?,
+            db.known_apart()?,
+            checked,
+            db.fine()?,
+        )
     };
     let total = files.iter().filter(|(_, f)| can_hear(f)).count();
     let known = |f: &File| sounds.get(&f.uid);
@@ -68,6 +82,19 @@ fn find(app: &App, config: &Config) -> Result<Found> {
         root(*id).is_none_or(|l| config.is_fixed(&l.path, &f.path) || !config.may_write(&l.path))
     };
     let fixed: Vec<bool> = files.iter().map(fixed).collect();
+    let findings = |(_, f): &(i64, File)| match fine.contains(&f.uid) {
+        true => Vec::new(),
+        false => quality::findings(f, checked.get(&f.uid), &config.quality),
+    };
+    let findings: Vec<Vec<Finding>> = files.iter().map(findings).collect();
+    let fake = |f: &Finding| match f {
+        Finding::Fake(rate) | Finding::Inflated(rate) => Some(*rate),
+        _ => None,
+    };
+    let cut = |f: &File| {
+        let known = checked.get(&f.uid).filter(|c| c.fits(f));
+        known.map_or(0, |c| c.cut)
+    };
     let all: Vec<Candidate<'_>> = files
         .iter()
         .enumerate()
@@ -76,6 +103,9 @@ fn find(app: &App, config: &Config) -> Result<Found> {
             file,
             quality: quality[i],
             fixed: fixed[i],
+            fake: findings[i].iter().find_map(fake),
+            cut: cut(file),
+            broken: findings[i].iter().any(|f| f.is_damage()),
         })
         .collect();
     let groups = duplicates::groups(&all, &verdicts, &apart, &config.duplicates);
@@ -85,6 +115,7 @@ fn find(app: &App, config: &Config) -> Result<Found> {
         total,
         quality,
         fixed,
+        findings,
         apart: apart.len(),
         files,
     })
@@ -313,7 +344,11 @@ fn start(app: &Arc<App>) -> Result<()> {
 }
 
 /// Several at once, as long as nobody stops it. `what` says by how many files it has moved on.
-fn together<T: Sync>(app: &App, all: &[T], what: impl Fn(&T) -> Result<usize> + Sync) {
+pub(super) fn together<T: Sync>(
+    job: &Mutex<Job>,
+    all: &[T],
+    what: impl Fn(&T) -> Result<usize> + Sync,
+) {
     let next = AtomicUsize::new(0);
     let language = i18n::current();
     std::thread::scope(|s| {
@@ -322,11 +357,11 @@ fn together<T: Sync>(app: &App, all: &[T], what: impl Fn(&T) -> Result<usize> + 
                 i18n::set(language);
                 calm();
                 while let Some(one) = all.get(next.fetch_add(1, Ordering::SeqCst)) {
-                    if lock(&app.duplicates).progress.stop {
+                    if lock(job).progress.stop {
                         break;
                     }
                     let result = what(one);
-                    let mut job = lock(&app.duplicates);
+                    let mut job = lock(job);
                     match result {
                         Ok(n) => job.progress.done += n,
                         Err(e) => {
@@ -364,7 +399,7 @@ fn work(app: &App) -> Result<()> {
         .filter(|h| !known.contains_key(&h.uid))
         .collect();
     lock(&app.duplicates).progress.total = new.len();
-    together(app, &new, |h| {
+    together(&app.duplicates, &new, |h| {
         let sound = duplicates::listen(&h.path, h.duration);
         // moved or deleted meanwhile: the next scan knows more
         if h.path.exists() {
@@ -390,7 +425,7 @@ fn work(app: &App) -> Result<()> {
             .len()
     };
     lock(&app.duplicates).progress.total += bundles.iter().map(count).sum::<usize>();
-    together(app, &bundles, |b| {
+    together(&app.duplicates, &bundles, |b| {
         let mut whole: HashMap<i64, Option<Vec<u32>>> = HashMap::new();
         for uid in b.iter().flat_map(|p| [p.0, p.1]) {
             whole

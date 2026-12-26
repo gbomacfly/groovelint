@@ -3,6 +3,18 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.2] - 2026-12-26
+
+### Added
+- *Tidy up → Quality* reads every file to the end and finds those that are cut off or damaged, lossless files that were made
+  from MP3, high bitrates with little in them, low bitrates, and high sample rates without any use. Damaged files also appear
+  under *Problems*. (#33)
+- Duplicates use the results: a FLAC made from an MP3 no longer wins against a better file, and a damaged one never
+  does. (#33, #32)
+
+### Changed
+- The search for BPM and key checks the quality on the way, and the other way round. (#33, #31)
+
 ## [0.7.1] - 2026-12-26
 
 ### Added

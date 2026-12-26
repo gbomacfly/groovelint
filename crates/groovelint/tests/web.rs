@@ -5752,3 +5752,64 @@ fn duplicates_go_to_the_trash_and_come_back() {
     let short = s.post("/duplicates", "action=settings&trash_days=2");
     assert_eq!(short.status, 400);
 }
+
+#[test]
+fn quality_finds_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music/Aura");
+    fs::create_dir_all(&music).unwrap();
+    let track = club_track(20);
+    fs::write(music.join("good.wav"), &track).unwrap();
+    fs::write(music.join("cut.wav"), &track[..track.len() * 6 / 10]).unwrap();
+    let s = Server::start_in(dir);
+    let done = |page: &str| {
+        wait_for("checked", || !s.get(page).body.contains("id=\"lookup\""));
+    };
+    assert!(s.get("/quality").body.contains("0 of 2 files checked"));
+    assert!(!s.get("/").body.contains("damaged"));
+    assert_eq!(s.post("/quality", "action=check").status, 303);
+    done("/quality");
+    let page = s.get("/quality").body;
+    assert!(page.contains("2 of 2 files checked"), "{page}");
+    assert!(page.contains("Aura/cut.wav") && !page.contains("Aura/good.wav"));
+    assert!(page.contains("cut off: 0:12 of 0:20"), "{page}");
+    let problems = s.report().to_string();
+    assert!(
+        problems.contains("1 file is damaged or cut off"),
+        "{problems}"
+    );
+    assert!(s.get("/activity").body.contains("Check quality"));
+    // the search for BPM has been done on the way
+    let bpm = s.get("/analysis").body;
+    assert!(bpm.contains("1 of 1 files listened to"), "{bpm}");
+
+    // somebody knows that it is so
+    let at = page.find("name=\"f\" value=\"").unwrap() + 16;
+    let uid = page[at..].split('"').next().unwrap();
+    s.post("/quality", &format!("action=fine&f={uid}"));
+    assert!(!s.get("/quality").body.contains("Aura/cut.wav"));
+    assert!(!s.report().to_string().contains("damaged or cut off"));
+    s.post("/quality", "action=forget");
+    assert!(s.get("/quality").body.contains("Aura/cut.wav"));
+
+    // downloaded again: it has to be checked again, and is good then
+    fs::write(s.music().join("Aura/cut.wav"), &track).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    assert!(s.get("/quality").body.contains("1 of 2 files checked"));
+    assert!(!s.report().to_string().contains("damaged or cut off"));
+    // and the search for BPM does it as well
+    s.post("/analysis", "action=listen");
+    done("/analysis");
+    assert!(s.get("/quality").body.contains("2 of 2 files checked"));
+    assert!(!s.get("/quality").body.contains("Aura/cut.wav"));
+
+    let set = "action=settings&min_bitrate=192&automatic=on";
+    assert_eq!(s.post("/quality", set).status, 303);
+    let config = fs::read_to_string(s.dir.path().join("groovelint.toml")).unwrap();
+    assert!(config.contains("min_bitrate = 192"), "{config}");
+    assert_eq!(
+        s.post("/quality", "action=settings&min_bitrate=999").status,
+        400
+    );
+}

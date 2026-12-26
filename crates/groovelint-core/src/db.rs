@@ -607,6 +607,7 @@ impl Db {
         tx.execute_batch(ANALYSIS)?;
         tx.execute_batch(crate::duplicates::SCHEMA)?;
         tx.execute_batch(crate::trash::SCHEMA)?;
+        tx.execute_batch(crate::quality::SCHEMA)?;
         tx.execute_batch(ARRIVAL)?;
         tx.execute_batch(INBOX)?;
         tx.execute_batch(TDARR)?;

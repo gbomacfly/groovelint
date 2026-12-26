@@ -7,6 +7,7 @@ use crate::online::Progress;
 use groovelint_core::analysis::{self, Analysis, Tempo, View as Heard, Wish};
 use groovelint_core::db::File;
 use groovelint_core::listen::{listen, Notation};
+use groovelint_core::quality;
 use groovelint_core::sound::supported;
 use groovelint_core::{t, text};
 use std::sync::atomic::AtomicUsize;
@@ -372,14 +373,14 @@ fn start(app: &Arc<App>, place: Option<&(i64, String)>, again: bool) -> Result<(
     if !config.wants_anything() || lock(&app.analysis).progress.running {
         return Ok(());
     }
-    let mut files: Vec<(PathBuf, i64, i64)> = Vec::new();
+    let mut files: Vec<(PathBuf, i64, (i64, i64))> = Vec::new();
     for (lib, f, v) in all_of(app, &place.cloned(), &config)? {
         if !can_hear(&f) || !(again || v.open) {
             continue;
         }
         let root = app.libraries.iter().find(|l| l.id == lib);
         if let (Some(l), Ok(t)) = (root, &f.track) {
-            files.push((l.path.join(&f.path), f.uid, t.duration_ms));
+            files.push((l.path.join(&f.path), f.uid, (t.duration_ms, f.size)));
         }
     }
     if files.is_empty() {
@@ -436,13 +437,25 @@ pub(super) fn calm() {
     let _ = rustix::process::nice(10);
 }
 
-fn one(app: &App, (path, uid, duration): &(PathBuf, i64, i64)) {
-    let result = listen(path);
+fn one(app: &App, (path, uid, about): &(PathBuf, i64, (i64, i64))) {
+    // the file is read anyway, so its quality comes for nearly nothing
+    let (checked, result) = match app.view().config.has(Feature::Quality) {
+        true => {
+            let (checked, heard) = quality::check(path, *about, true);
+            let missing = || Err("nothing was heard".to_owned());
+            (Some(checked), heard.unwrap_or_else(missing))
+        }
+        false => (None, listen(path)),
+    };
     // moved or deleted meanwhile: the next scan knows more
     let gone = result.is_err() && !path.exists();
     let kept = match gone {
         true => Ok(()),
-        false => lock(&app.db).remember_heard(*uid, *duration, &result),
+        false => {
+            let db = lock(&app.db);
+            let kept = checked.map_or(Ok(()), |c| db.remember_checked(*uid, &c));
+            kept.and_then(|()| db.remember_heard(*uid, about.0, &result))
+        }
     };
     let mut job = lock(&app.analysis);
     job.progress.done += 1;

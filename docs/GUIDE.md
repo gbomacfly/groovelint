@@ -16,6 +16,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Covers](#covers)
 - [BPM and key](#bpm-and-key)
 - [Duplicates](#duplicates)
+- [Quality](#quality)
 - [Sorting files](#sorting-files)
 - [Playlists](#playlists)
 - [Export](#export)
@@ -376,8 +377,8 @@ removes a group from the lists for good.
 
 **What stays:** files in folders of your choice first, then file types of your choice, both in the settings of the page.
 Otherwise lossless before lossy, then the higher quality, then the file with more tags, then the older one. Files that
-Lidarr or another program manages (*Settings → Other programs*) always stay. groovelint does not notice yet whether a FLAC was made
-from an MP3; that comes with the check of quality.
+Lidarr or another program manages (*Settings → Other programs*) always stay. A FLAC made from an MP3 only counts as
+that MP3 once its [quality](#quality) has been checked, so do that first.
 
 ### Trash
 
@@ -393,6 +394,38 @@ Lyrics go along, and covers too if no music is left in the folder. Playlists and
 For safety, one file of each group always stays, and groovelint checks right before every move that it is really there.
 
 MP3, FLAC, Ogg Vorbis, WAV, AIFF, AAC and M4A can be compared, from 10 seconds of length. Opus, APE, Musepack, WavPack and DSD cannot yet.
+
+## Quality
+
+*Tidy up → Quality* reads every file from the beginning to the end and looks for damage and low quality. It only looks: no file is
+changed. BPM and key are found on the way, and the other way round, so that no file is read twice.
+
+| List | What is in it | What to do |
+|---|---|---|
+| Damaged | cut off, pieces that cannot be decoded, or a wrong checksum in FLAC files | get them again; also listed under *Problems* |
+| Lossless, made from MP3 | FLAC, WAV and others whose highest tones are cut off sharply below 19.8 kHz | get a real one, or convert back to a small file |
+| Perhaps made from MP3 | the same at about 20 kHz: MP3 with 320 kbit/s, but also some CDs | nothing, mostly |
+| High bitrate, little in it | MP3 with 224 kbit/s and more that sounds like 128 | probably encoded twice |
+| Low bitrate | below the limit in the settings, at first 160 kbit/s for MP3 and two thirds of it for AAC, Ogg and Opus | as you like |
+| High rate without use | 88 kHz and more, with nothing above what a CD can hold | nothing |
+
+*What is ticked is fine* removes files from the lists and from *Problems* until you show them again. A damaged file that you replace is checked again.
+
+**Duplicates** use the results: a FLAC made from an MP3 no longer wins against a better MP3, and a damaged file is never
+the best one. So check the quality first, then tidy up duplicates.
+
+### What it can and cannot find
+
+- MP3 encoders cut off the highest tones, and nothing brings them back. groovelint finds that edge. In tests, 25 of 27 real lossless
+  recordings had none, and the other two were probably made from lossy files before.
+- **AAC with a high bitrate and MP3 with V0 leave no edge.** An empty list is therefore no proof that all files are real.
+- Radio recordings, old tapes and some synthesizers end at 15 or 16 kHz by themselves. Listen before you delete anything.
+- A cut off file is noticed if it says how long it should be: FLAC, WAV, AIFF, M4A, and MP3 with a Xing or LAME header, which
+  nearly all have. Ogg files do not say it.
+- Wrong samples in the middle of WAV and AIFF cannot be noticed, as these have no checksum. FLAC has one.
+- Opus, APE, Musepack, WavPack and DSD are only checked for their bitrate.
+
+[Tdarr](#tdarr) can look for damage as well. If you use both, the rule `damaged` shows what either has found.
 
 ## Sorting files
 

@@ -316,7 +316,8 @@
       },
       {
         "title": "Check quality",
-        "body": "Low bitrate, cut off files, FLAC made from MP3."
+        "body": "Low bitrate, cut off files, FLAC made from MP3.",
+        "done": true
       }
     ]
   },

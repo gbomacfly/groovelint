@@ -21,6 +21,7 @@ mod online_covers;
 mod pack;
 pub mod playlists;
 pub mod programs;
+pub mod quality;
 pub mod setup;
 pub mod smart;
 pub mod sort;
@@ -121,6 +122,7 @@ pub struct App {
     pub tdarr: Mutex<tdarr::Now>,
     pub analysis: Mutex<analysis::Job>,
     pub duplicates: Mutex<analysis::Job>,
+    pub quality: Mutex<analysis::Job>,
     tdarr_wake: Sender<tdarr::Wake>,
     tdarr_pause: Duration,
     told: Mutex<notify::Results>,
@@ -347,6 +349,7 @@ pub fn serve(o: Options) -> Result<()> {
         tdarr: Mutex::default(),
         analysis: Mutex::default(),
         duplicates: Mutex::default(),
+        quality: Mutex::default(),
         tdarr_wake,
         tdarr_pause: test_pause.map_or(tdarr::SOON, Duration::from_millis),
         told: Mutex::default(),
@@ -630,6 +633,7 @@ fn work(
         if scanned {
             analysis::after_scan(app);
             duplicates::after_scan(app);
+            quality::after_scan(app);
         }
         let mut fresh = scanned;
         task = loop {
@@ -796,6 +800,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/groups", get(groups::page).post(groups::save))
         .route("/groups/run", post(groups::run))
         .route("/analysis", get(analysis::page).post(analysis::act))
+        .route("/quality", get(quality::page).post(quality::act))
         .route("/duplicates", get(duplicates::page).post(duplicates::act))
         .route(
             "/duplicates/trash",

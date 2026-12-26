@@ -15,15 +15,15 @@ code with it.
   <img src="docs/images/problems-light.png" alt="List of albums with problems such as missing covers, gaps in the track numbers and different spellings">
 </picture>
 
-- **Check:** missing tags and covers, gaps, different spellings and more, with rules you can switch off
+- **Check:** missing tags and covers, damaged files, fake lossless files, gaps, different spellings and more, with rules you can switch off
 - **Fix:** edit tags of many files, merge genres, remove duplicates, change covers, sort files into folders
 - **Complete:** compare albums with MusicBrainz, find covers online, recognize files by their sound, detect BPM and key
 - **Use:** playlists, smart playlists, a player, copies for DJ software and USB sticks
 
 > [!NOTE]
 > **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
-> change has a preview and can be undone. Next: a check
-> of quality (v0.7). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
+> change has a preview and can be undone. Next: v1.0 with
+> stable rules, themes and OIDC. Plan: [Roadmap (German)](docs/ROADMAP.de.md).
 
 <details>
 <summary>More pictures</summary>
@@ -222,7 +222,7 @@ check_case = false                # true: rule tag-case
 genres = []                       # allowed genres, empty = all
 
 writable = []                     # music folders in which files may be changed
-features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
+features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
 id3v1 = "off"                     # with every change: "to_v1", "to_v2", "both" or "remove"
 
 [online]                          # information from the internet
@@ -351,6 +351,10 @@ automatic = false                 # listen to new files after every scan
 folders = []                      # files in these folders stay first
 formats = []                      # these file types stay first, such as "aiff"; empty: the better sound
 trash_days = 0                    # the trash deletes for good after so many days, at least 7; 0: never
+
+[quality]                         # easier in the web UI
+automatic = false                 # check new files after every scan
+min_bitrate = 160                 # list MP3 files below that, others below two thirds of it; 0: none
 
 [[ignore]]                        # everything below this folder
 folder = "Techno/My Mixes"

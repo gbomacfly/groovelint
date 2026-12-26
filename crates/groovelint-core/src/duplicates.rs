@@ -209,6 +209,11 @@ pub struct Candidate<'a> {
     pub quality: Quality,
     /// It must stay where it is.
     pub fixed: bool,
+    /// Made from a lossy file with about this bitrate, whatever its type says.
+    pub fake: Option<u32>,
+    /// Where its highest tones are cut off, in Hz; 0: nowhere.
+    pub cut: u32,
+    pub broken: bool,
 }
 
 fn text(v: &Option<String>) -> String {
@@ -288,11 +293,21 @@ fn worth(c: &Candidate<'_>, config: &Duplicates) -> impl Ord {
     // newer codecs need less for the same sound
     let factor = if ending == "mp3" { 1.0 } else { 1.3 };
     // steps of a tenth: less makes no difference
-    let lossy = ((rate * factor).max(1.0).ln() * 8.0) as i64;
+    let steps = |rate: f64| (rate.max(1.0).ln() * 8.0) as i64;
     let q = c.quality;
-    let sound = match q.lossless {
-        true => (1, i64::from(q.bits.max(16)) * 1_000_000 + i64::from(q.rate)),
-        false => (0, lossy),
+    // of two lossless files, the one whose highest tones are cut off is the copy
+    let whole = match c.cut {
+        0 => i64::MAX,
+        hz => i64::from(hz / 500),
+    };
+    let sound = match (q.lossless, c.fake) {
+        // encoded twice is worse than once
+        (_, Some(rate)) => (0, steps(f64::from(rate)) - 1, 0),
+        (true, None) => {
+            let depth = i64::from(q.bits.max(16)) * 1_000_000 + i64::from(q.rate);
+            (1, whole, depth)
+        }
+        (false, None) => (0, steps(rate * factor), 0),
     };
     let container = ["wav", "aif", "aiff", "m4a", "flac"];
     let container = container.iter().position(|e| *e == ending);
@@ -313,6 +328,7 @@ fn worth(c: &Candidate<'_>, config: &Duplicates) -> impl Ord {
     });
     (
         c.fixed,
+        !c.broken,
         rank(folder),
         rank(format),
         sound,
@@ -404,6 +420,8 @@ pub fn groups(
                 .iter()
                 .enumerate()
                 .any(|(n, a)| p[..n].iter().any(|b| differ(*a, *b)));
+            // none of them is good enough to throw the others away
+            let look = look || files[p[0]].broken;
             out.push(Group {
                 kind: if look { Kind::Look } else { Kind::Same },
                 files: p,
@@ -737,6 +755,9 @@ mod tests {
                     bits: 16,
                 },
                 fixed: f.path.starts_with("Fixed"),
+                fake: f.path.starts_with("Fake").then_some(128),
+                cut: if f.path.starts_with("Cut") { 20_100 } else { 0 },
+                broken: f.path.starts_with("Broken"),
             })
             .collect();
         let verdicts = pairs.iter().map(|(a, b, v)| ((*a, *b), *v)).collect();
@@ -785,6 +806,30 @@ mod tests {
             ["Look: a.flac > a.mp3"]
         );
         assert!(show(&files[..2], &[(1, 2, Verdict::Other)], &none).is_empty());
+        // a FLAC made from an MP3 is no better than that
+        two[2] = file(3, "Fake/b.flac", "Aura", "One", "1", 25_000_000);
+        assert_eq!(
+            show(&two, &all, &none),
+            ["Same: a.flac > a.mp3 > Fake/b.flac"]
+        );
+        two[2] = file(3, "Cut/b.flac", "Aura", "One", "1", 35_000_000);
+        assert_eq!(
+            show(&two, &all, &none),
+            ["Same: a.flac > Cut/b.flac > a.mp3"]
+        );
+        let broken = [
+            file(1, "Broken/a.mp3", "Aura", "One", "1", 8_000_000),
+            file(2, "Broken/b.mp3", "Aura", "One", "1", 7_000_000),
+        ];
+        assert_eq!(
+            show(&broken, &all, &none),
+            ["Look: Broken/a.mp3 > Broken/b.mp3"]
+        );
+        two[2] = file(3, "Broken/b.flac", "Aura", "One", "1", 25_000_000);
+        assert_eq!(
+            show(&two, &all, &none),
+            ["Same: a.flac > a.mp3 > Broken/b.flac"]
+        );
         // what another program manages stays
         two[2] = file(3, "Fixed/b.mp3", "Aura", "One", "1", 1_000_000);
         assert_eq!(

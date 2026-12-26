@@ -12,6 +12,7 @@ use crate::matching::Take;
 use crate::notify::Notify;
 use crate::playlist::auto::Automatic;
 use crate::playlist::{file_name, Format};
+use crate::quality::Quality;
 use crate::sort::Sort;
 use crate::steps::Group;
 use crate::t;
@@ -61,6 +62,7 @@ pub struct Config {
     pub tidy: Tidy,
     pub analysis: Analysis,
     pub duplicates: Duplicates,
+    pub quality: Quality,
     pub ignore: Vec<Ignore>,
 }
 
@@ -91,6 +93,7 @@ impl Default for Config {
             tidy: Tidy::default(),
             analysis: Analysis::default(),
             duplicates: Duplicates::default(),
+            quality: Quality::default(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -110,6 +113,7 @@ pub enum Feature {
     Covers,
     Analysis,
     Duplicates,
+    Quality,
     Sort,
     Playlists,
     Export,
@@ -120,7 +124,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Library,
         Self::Files,
         Self::Listen,
@@ -130,6 +134,7 @@ impl Feature {
         Self::Covers,
         Self::Analysis,
         Self::Duplicates,
+        Self::Quality,
         Self::Sort,
         Self::Playlists,
         Self::Export,
@@ -151,6 +156,7 @@ impl Feature {
             Self::Covers => "covers",
             Self::Analysis => "analysis",
             Self::Duplicates => "duplicates",
+            Self::Quality => "quality",
             Self::Sort => "sort",
             Self::Playlists => "playlists",
             Self::Export => "export",
@@ -172,6 +178,7 @@ impl Feature {
             Self::Covers => t!("Covers"),
             Self::Analysis => t!("BPM and key"),
             Self::Duplicates => t!("Duplicates"),
+            Self::Quality => t!("Quality"),
             Self::Sort => t!("Sort"),
             Self::Playlists => t!("Playlists"),
             Self::Export => t!("Export"),
@@ -191,6 +198,9 @@ impl Feature {
             Self::FileNames => t!("Fill in tags from the names of files and folders"),
             Self::Matching => t!("Compare albums with MusicBrainz and take over its tags"),
             Self::Covers => t!("Choose, embed and save covers"),
+            Self::Quality => {
+                t!("Find damaged files, low bitrates, and lossless files made from MP3")
+            }
             Self::Duplicates => {
                 t!("Find the same recording twice, by its sound, and move it to a trash")
             }
@@ -542,6 +552,7 @@ impl Config {
         self.tidy.check()?;
         self.analysis.check()?;
         self.duplicates.check()?;
+        self.quality.check()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {
                 return Err(t!("every action group needs its own name").to_owned());

@@ -17,6 +17,7 @@ pub mod matching;
 pub mod notify;
 pub mod playlists;
 pub mod programs;
+pub mod quality;
 pub mod setup;
 pub mod smart;
 pub mod sort;
@@ -231,6 +232,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                     (Feature::Covers, "/covers", t!("Covers")),
                     (Feature::Analysis, "/analysis", t!("BPM and key")),
                     (Feature::Duplicates, "/duplicates", t!("Duplicates")),
+                    (Feature::Quality, "/quality", t!("Quality")),
                     (Feature::Sort, "/sort", t!("Sort")),
                     (Feature::Actions, "/groups", t!("Actions")),
                     (Feature::Inbox, "/inbox", t!("Inbox")),

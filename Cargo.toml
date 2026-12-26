@@ -4,7 +4,7 @@ members = ["crates/groovelint", "crates/groovelint-core", "crates/testlib"]
 default-members = ["crates/groovelint"]
 
 [workspace.package]
-version = "0.7.1"
+version = "0.7.2"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/gbomacfly/groovelint"

@@ -48,6 +48,7 @@ pub fn for_page(address: &str) -> &'static str {
         ("covers" | "cover", _) => "covers",
         ("analysis", _) => "bpm-and-key",
         ("duplicates", _) => "duplicates",
+        ("quality", _) => "quality",
         ("sort", _) => "sorting-files",
         ("playlists", _) => "playlists",
         ("export", _) => "export",
