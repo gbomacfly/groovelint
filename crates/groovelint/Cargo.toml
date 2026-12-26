@@ -34,7 +34,7 @@ ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] 
 
 # musl's own allocator serialises all threads
 [target.'cfg(target_env = "musl")'.dependencies]
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "3.7", default-features = false }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
