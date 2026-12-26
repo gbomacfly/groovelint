@@ -808,7 +808,7 @@ pub(super) async fn page(
 ) -> Reply {
     blocking(move || {
         let view = app.fresh_view()?;
-        let at = programs::address(&view.config, &headers);
+        let at = programs::address(&view.config, &headers, &app.base);
         let offer = q
             .folder
             .map(|f| offer(&app, &view.config, &f))
@@ -882,7 +882,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, headers: HeaderMap, body: 
     let form = fields(&body);
     blocking(move || {
         let view = app.fresh_view()?;
-        let at = programs::address(&view.config, &headers);
+        let at = programs::address(&view.config, &headers, &app.base);
         let action = field(&form, "action").unwrap_or_default();
         let id = field(&form, "id").and_then(|i| i.parse::<i64>().ok());
         let language = i18n::current();

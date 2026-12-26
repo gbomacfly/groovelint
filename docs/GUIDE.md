@@ -30,6 +30,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Tdarr](#tdarr)
 - [Settings](#settings)
 - [Login](#login)
+- [Login with OpenID Connect](#login-with-openid-connect)
 - [API](#api)
 - [Database](#database)
 - [Language and colours](#language-and-colours)
@@ -80,6 +81,7 @@ The button *Fix* appears where the album itself or the file names say what is ri
 | The same track number twice | the numbers from the file names |
 | Titles in CAPITALS or lower case | Every Word In Capitals; the rule is off until you switch it on in the settings |
 | Spaces, HTML codes, genres merged before | cleans up |
+| Hidden characters in file or folder names | renames: `:` becomes `-`, forbidden and invisible ones go. A folder moves with everything in it, and playlists follow |
 
 Numbers from file names are only used if all names of the disc have different ones and agree with the
 other tags. What remains needs your eyes: edit it in the file browser.
@@ -967,7 +969,8 @@ shown on every page, and the last good settings stay in use.
 Without a password, everybody in your network who reaches the port has access. groovelint then only answers to
 addresses and names of home networks.
 
-*Settings → Login* sets one password for all. It needs at least 8 characters. Every browser stays logged in for
+*Settings → Login* sets one password for all. Authentik, Authelia, Keycloak and the like can also take over the login, see
+[Login with OpenID Connect](#login-with-openid-connect). The password needs at least 8 characters. Every browser stays logged in for
 30 days. *Log out* ends that for this browser, a new password for all.
 
 It can also come from outside, then it cannot be changed here: `GROOVELINT_PASSWORD_FILE` with the name of a file, or
@@ -975,6 +978,170 @@ It can also come from outside, then it cannot be changed here: `GROOVELINT_PASSW
 
 **Forgotten:** delete `login.json` in the folder `config` and restart the container. If groovelint can be reached from
 the internet, read [Behind a reverse proxy](#behind-a-reverse-proxy).
+
+## Login with OpenID Connect
+
+If you have a service such as Authentik, Authelia or Keycloak, it can take over the login. groovelint then never sees a
+password, and a second factor is up to the service. Whoever is logged in there gets in with one click.
+
+### In general
+
+1. Open groovelint under the address that you will always use, for example `https://music.example.org`. The service only
+   sends people back to this address. Under a name from the internet, groovelint needs a [password](#login) first; you can
+   remove it at the end.
+2. Under *Settings → Login*, *Login with another service* shows the **redirect URI**, such as
+   `https://music.example.org/login/oidc/back`. Copy it.
+3. Create a client for groovelint in the service, with this redirect URI. The next sections say how.
+4. Enter in groovelint what the service gives you: its address (issuer), client ID and client secret. Save.
+5. Press *Try it and switch it on* and log in. **Only if that works** does groovelint use the service. If not, it says why,
+   and everything stays as it was. The same goes for later changes.
+
+**Who may log in:** enter groups or user names, one is enough. If both are empty, everybody whom the service lets in may
+log in. There are no different rights: whoever is in may do everything.
+
+**With or without a password:** both can be used side by side. The password still works if the service is down. If you
+only want the service, remove the password afterwards.
+
+A login lasts one day. Then groovelint asks the service again, mostly without you noticing anything. *Go to the service
+at once* also saves you the click on the login page. Scripts and other programs use [keys for the API](#api).
+
+### Authentik
+
+1. In the admin interface, open *Applications → Applications* and create a new application together with its provider.
+2. Name: `groovelint`. Remember the **slug**, it becomes part of the address.
+3. Provider type: *OAuth2/OpenID Connect*.
+4. Choose an authorization flow, and note **Client ID** and **Client Secret**. The client type stays *Confidential*.
+5. *Redirect URIs*: type *Strict* with the redirect URI from groovelint. Newer versions also ask for a purpose, that is
+   *Authorization*.
+6. *Signing Key*: choose any, such as *authentik Self-signed Certificate*.
+7. You can restrict the application to groups right there, under *Bindings*. Then nothing is needed in groovelint.
+
+In groovelint:
+
+| Field | Value |
+|---|---|
+| Address of the service | `https://authentik.example.org/application/o/groovelint/` with your slug |
+| Client ID, client secret | from step 4 |
+| Groups | names as in Authentik. They come with the scope *profile*, which is on by default |
+
+### Authelia
+
+Authelia has to be [set up as an OpenID provider](https://www.authelia.com/configuration/identity-providers/openid-connect/provider/)
+first. Then create a secret:
+
+```
+docker run --rm authelia/authelia:latest authelia crypto hash generate pbkdf2 --variant sha512 --random --random.length 72 --random.charset rfc3986
+```
+
+*Random Password* is for groovelint, *Digest* for the `configuration.yml` of Authelia:
+
+```yaml
+identity_providers:
+  oidc:
+    clients:
+      - client_id: 'groovelint'
+        client_name: 'groovelint'
+        client_secret: '$pbkdf2-sha512$…'   # the digest
+        public: false
+        authorization_policy: 'two_factor'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://music.example.org/login/oidc/back'
+        scopes:
+          - 'openid'
+          - 'profile'
+          - 'groups'
+        response_types:
+          - 'code'
+        grant_types:
+          - 'authorization_code'
+        userinfo_signed_response_alg: 'none'
+        token_endpoint_auth_method: 'client_secret_basic'
+```
+
+Restart Authelia. In groovelint:
+
+| Field | Value |
+|---|---|
+| Address of the service | `https://auth.example.org`, without a path |
+| Client ID | `groovelint` |
+| Client secret | the *random password*, not the digest |
+| Groups | names as in Authelia |
+
+The rules under `access_control` do not count for OpenID Connect. Restrict it with the groups in groovelint or with an
+`authorization_policy` of your own.
+
+### Keycloak
+
+1. Choose the right realm, then *Clients → Create client*. Type: *OpenID Connect*, client ID: `groovelint`.
+2. *Capability config*: switch *Client authentication* on. Of the flows, only *Standard flow* is needed.
+3. *Login settings*: enter the redirect URI from groovelint under *Valid redirect URIs*. Save.
+4. The **client secret** is under *Credentials*.
+5. Keycloak does not send groups by itself. If you want to use them: *Client scopes → groovelint-dedicated → Add mapper → By
+   configuration → Group Membership*. Name and *Token Claim Name*: `groups`. *Add to ID token* stays on.
+
+In groovelint:
+
+| Field | Value |
+|---|---|
+| Address of the service | `https://keycloak.example.org/realms/REALM`; very old versions have `/auth` before `/realms` |
+| Client ID | `groovelint` |
+| Client secret | from step 4 |
+| Groups | names as in Keycloak, a slash at the beginning does not matter |
+
+Without groups or users, **everybody in the realm** may log in. Instead of groups, roles of the realm work without a mapper
+if the ID token contains them: enter `realm_access.roles` under *Rarely needed → Name of the field with the groups*.
+
+### Other services
+
+Every service that follows OpenID Connect should work, for example Pocket ID, Zitadel, Kanidm or Dex. Create a client with
+these values:
+
+| What | Value |
+|---|---|
+| Kind of client | web application, confidential; public ones work, too |
+| Flow, grant type | authorization code |
+| PKCE | S256, groovelint always uses it |
+| Redirect URI | as shown in groovelint |
+| Scopes | `openid` and `profile`, `groups` if there is such a scope |
+| Secret at the token address | in the header (`client_secret_basic`) or in the form (`client_secret_post`) |
+| Signature of the ID token | RS, PS and ES with 256 or 384 bits, RS512, PS512, EdDSA or HS |
+
+The address of the service is the part before `/.well-known/openid-configuration`. You can also paste the whole address.
+The groups have to be a list of names in the ID token or at the UserInfo address. If the field is not called `groups`,
+enter its name under *Rarely needed*. If the service complains about unknown scopes, enter there which ones it knows.
+
+Services with OAuth2 only, such as GitHub, do not work. Put Authentik, Keycloak or Dex in between.
+
+### If it does not work
+
+| Message | What helps |
+|---|---|
+| redirect URI (at the service) | It must be exactly the one that groovelint shows, with `https` and without a slash at the end. |
+| cannot be reached | groovelint itself has to reach the service, not just your browser. Try it from the container's network: the name must lead to the right address there, too. |
+| certificate | see below |
+| calls itself … | Enter exactly the address from the message. |
+| does not accept the client ID or the client secret | Copy both again. With Authelia, enter the random password, not the digest. |
+| did not send any groups | Keycloak needs the mapper, Authelia the scope `groups`. |
+| The groups are: … | One of these has to be in the list in groovelint, in the same spelling. |
+| from another time | The clocks of the two servers differ by more than a minute. |
+| expired or was started in another browser | It took longer than 10 minutes, or cookies are blocked. |
+
+The log of groovelint has the same messages.
+
+**Certificate of your own authority**, for example from step-ca: mount its root certificate and name it. groovelint then
+trusts only the certificates in this file when it talks to the service:
+
+```yaml
+    environment:
+      GROOVELINT_OIDC_CA_FILE: /config/ca.crt
+```
+
+**Locked out:** if the service is gone for good and there is no password, delete `login.json` in the folder `config` and
+restart the container. Then groovelint is open again, and you set the login up anew.
+
+**Back to a version before 0.9:** it knows nothing of this login. Set a password first, or groovelint is open.
 
 ## API
 
@@ -1155,9 +1322,28 @@ browser loads everything from groovelint alone, pictures from the internet as we
 ## Behind a reverse proxy
 
 groovelint has no HTTPS of its own; a reverse proxy such as Nginx Proxy Manager, Traefik or Caddy adds it.
-Forward the name to port 3230 with plain HTTP and leave the name (`Host`) as it is. It needs a name of its
-own, a path such as `/groovelint` does not work yet. For uploads of covers, allow 16 MB (Nginx:
+Forward the name to port 3230 with plain HTTP and leave the name (`Host`) as it is. For uploads of covers, allow 16 MB (Nginx:
 `client_max_body_size 16m;`).
+
+**Under a path** such as `https://example.org/groovelint` instead of a name of its own:
+
+```yaml
+    environment:
+      GROOVELINT_BASE_PATH: /groovelint
+```
+
+It does not matter whether the proxy takes the path away or passes it on. For Nginx:
+
+```
+location /groovelint/ {
+    proxy_pass http://192.168.1.10:3230;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 16m;
+}
+```
+
+If other programs run under the same name, their scripts can also reach groovelint. A name of its own is safer.
 
 **Set a password.** Without one, groovelint only answers to addresses, names without a dot, and names of home
 networks such as `nas.local`, `nas.lan` or `nas.fritz.box`. Otherwise any website could give its own name the

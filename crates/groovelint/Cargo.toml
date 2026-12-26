@@ -12,6 +12,8 @@ publish = false
 anyhow.workspace = true
 base64 = "0.23"
 argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+# the same as in rustls, which ureq brings along
+aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "ring-sig-verify"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "multipart", "query", "tokio"] }
 flate2 = "1.1"
 clap = { workspace = true, features = ["env"] }
@@ -29,6 +31,7 @@ sha2.workspace = true
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 walkdir.workspace = true
+tower = { version = "0.5", default-features = false, features = ["util"] }
 tokio = { version = "1", features = ["fs", "io-util", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7", default-features = false, features = ["io"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "gzip"] }

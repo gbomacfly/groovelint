@@ -1,7 +1,7 @@
 //! Who may do what: requests from other websites, and the optional login.
 
 use super::*;
-use crate::login::{COOKIE, DAYS};
+use crate::login::{COOKIE, DAYS, GUEST_SECONDS};
 use axum::http::Uri;
 use base64::prelude::{Engine, BASE64_STANDARD};
 use groovelint_core::t;
@@ -83,7 +83,7 @@ async fn refused(
     headers: HeaderMap,
 ) -> Option<Response> {
     let path = uri.path();
-    let open = matches!(path, "/login" | "/health") || path.starts_with("/static/")
+    let open = matches!(path, "/login" | "/login/oidc" | "/login/oidc/back" | "/health") || path.starts_with("/static/")
         // needs a key of its own
         || path.starts_with("/hook/")
         // the same for everybody
@@ -141,7 +141,7 @@ fn busy() -> Response {
     (StatusCode::TOO_MANY_REQUESTS, text).into_response()
 }
 
-fn session(headers: &HeaderMap) -> Option<&str> {
+pub(super) fn session(headers: &HeaderMap) -> Option<&str> {
     crate::look::cookie(headers, COOKIE)
 }
 
@@ -172,7 +172,7 @@ pub(super) fn same_origin(headers: &HeaderMap) -> bool {
     }
 }
 
-fn host_name(host: &str) -> &str {
+pub(super) fn host_name(host: &str) -> &str {
     match host.rsplit_once(':') {
         Some((name, port)) if port.chars().all(|c| c.is_ascii_digit()) => name,
         _ => host,
@@ -196,10 +196,19 @@ pub(super) fn local(to: &str) -> &str {
 #[serde(default)]
 pub struct NextQuery {
     next: String,
+    /// Do not go on to the other service by itself.
+    stay: String,
 }
 
-pub(super) async fn login_page(Query(q): Query<NextQuery>) -> Response {
-    html(ui::access::login(local(&q.next), false))
+pub(super) async fn login_page(
+    State(app): State<Arc<App>>,
+    Query(q): Query<NextQuery>,
+) -> Response {
+    let next = local(&q.next);
+    if q.stay.is_empty() && app.login.oidc().is_some_and(|o| o.auto) {
+        return Redirect::to(&oidc::start_url(next)).into_response();
+    }
+    html(ui::access::login(&app, next, None, !q.stay.is_empty()))
 }
 
 pub(super) async fn login(State(app): State<Arc<App>>, headers: HeaderMap, body: Bytes) -> Reply {
@@ -209,32 +218,40 @@ pub(super) async fn login(State(app): State<Arc<App>>, headers: HeaderMap, body:
     if app.login.busy() {
         return Ok(busy());
     }
+    let again = app.clone();
     let token = blocking(move || match app.login.is_right(&password) {
         true => app.login.open_session().map(Some),
         false => Ok(None),
     });
     let Some(token) = token.await? else {
-        let page = html(ui::access::login(&next, true));
+        let wrong = t!("This password is wrong.");
+        let page = html(ui::access::login(&again, &next, Some(wrong), false));
         return Ok((StatusCode::UNAUTHORIZED, page).into_response());
     };
-    let cookie = cookie_for(&token, &headers);
+    let cookie = cookie_for(&token, from_https(&headers), false);
     Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&next)).into_response())
 }
 
-fn cookie_for(token: &str, headers: &HeaderMap) -> String {
-    // a cookie marked as secure would be lost without HTTPS
-    let https = headers
-        .get(header::ORIGIN)
-        .is_some_and(|o| o.as_bytes().starts_with(b"https://"));
+fn from_https(headers: &HeaderMap) -> bool {
+    let origin = headers.get(header::ORIGIN);
+    origin.is_some_and(|o| o.as_bytes().starts_with(b"https://"))
+}
+
+/// A cookie marked as secure would be lost without HTTPS.
+pub(super) fn cookie_for(token: &str, https: bool, guest: bool) -> String {
     let secure = if https { "; Secure" } else { "" };
-    let age = DAYS * 86_400;
+    let age = if guest { GUEST_SECONDS } else { DAYS * 86_400 };
     format!("{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={age}{secure}")
 }
 
 /// Whoever has just set the password need not enter it again.
 pub(super) fn cookie(app: &App, headers: &HeaderMap) -> Result<HeaderValue> {
     let token = app.login.open_session()?;
-    Ok(HeaderValue::from_str(&cookie_for(&token, headers))?)
+    Ok(HeaderValue::from_str(&cookie_for(
+        &token,
+        from_https(headers),
+        false,
+    ))?)
 }
 
 pub(super) async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply {
@@ -242,18 +259,22 @@ pub(super) async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> R
         blocking(move || app.login.close_session(&token)).await?;
     }
     let cookie = format!("{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
-    Ok(([(header::SET_COOKIE, cookie)], Redirect::to("/")).into_response())
+    Ok((
+        [(header::SET_COOKIE, cookie)],
+        Redirect::to("/login?stay=1"),
+    )
+        .into_response())
 }
 
-pub(super) async fn page(State(app): State<Arc<App>>) -> Reply {
-    let page = blocking(move || Ok(ui::access::settings(&app, &*app.fresh_view()?)));
+pub(super) async fn page(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply {
+    let page = blocking(move || oidc::settings(&app, &headers, None));
     Ok(html(page.await?))
 }
 
 /// What is wrong with the form, if anything.
 pub(super) fn change_password(app: &App, form: &[(String, String)]) -> Result<Option<String>> {
     let get = |name: &str| field(form, name).unwrap_or_default();
-    if app.login.needed() && !app.login.is_right(get("old")) {
+    if app.login.has_password() && !app.login.is_right(get("old")) {
         return Ok(Some(t!("The present password is wrong.").to_owned()));
     }
     if !get("remove").is_empty() {

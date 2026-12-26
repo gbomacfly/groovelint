@@ -496,20 +496,29 @@ pub(super) async fn page(State(app): State<Arc<App>>, headers: HeaderMap) -> Rep
     blocking(move || {
         let view = app.fresh_view()?;
         let results = lock(&app.asked).clone();
-        let at = address(&view.config, &headers);
+        let at = address(&view.config, &headers, &app.base);
         Ok(html(ui::programs::page(&app, &view, &results, &at, None)))
     })
     .await
 }
 
 /// How others may reach this server.
-pub(super) fn address(config: &Config, headers: &HeaderMap) -> String {
+pub(super) fn address(config: &Config, headers: &HeaderMap, base: &str) -> String {
     let own = config.notify.address.trim_end_matches('/');
     if !own.is_empty() {
         return own.to_owned();
     }
-    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
-    format!("http://{}", host.unwrap_or("groovelint:3230"))
+    format!("{}{base}", origin(headers))
+}
+
+/// Such as `https://example.org`, as the browser sees it.
+fn origin(headers: &HeaderMap) -> String {
+    let text = |name: &str| headers.get(name).and_then(|h| h.to_str().ok());
+    let host = text("host").unwrap_or("groovelint:3230");
+    // a proxy speaks HTTP with us; the browser tells the page it comes from
+    let https = text("x-forwarded-proto").is_some_and(|p| p.starts_with("https"))
+        || text("referer").is_some_and(|r| r.starts_with(&format!("https://{host}")));
+    format!("{}://{host}", if https { "https" } else { "http" })
 }
 
 /// `old`: what is saved already, for the fields that are never shown.
@@ -609,7 +618,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, headers: HeaderMap, body: 
         }
         if let Err(e) = change(&form, &mut new, at) {
             let results = lock(&app.asked).clone();
-            let at = address(&view.config, &headers);
+            let at = address(&view.config, &headers, &app.base);
             let page = ui::programs::page(&app, &view, &results, &at, Some(&e));
             return Ok((StatusCode::BAD_REQUEST, html(page)).into_response());
         }

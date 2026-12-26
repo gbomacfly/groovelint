@@ -338,7 +338,13 @@
       },
       {
         "title": "OIDC and reverse proxy under a subpath",
-        "body": ""
+        "body": "",
+        "done": true
+      },
+      {
+        "title": "Fix for hidden characters in file and folder names",
+        "body": "They are found, but there is no button to rename them.",
+        "done": true
       }
     ]
   }

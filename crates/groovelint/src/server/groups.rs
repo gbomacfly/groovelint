@@ -265,6 +265,15 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 continue;
             }
             allowed = true;
+            if rule == "filename-hidden" {
+                let files = lock(&app.db).files(lib.id)?;
+                let kept = sort::exceptions(rule, config, lib, &files);
+                let only = library.map(|_| Path::new(folder));
+                let found = fixes::hidden_names(&lib.path, &files, only, |p| kept.contains(p));
+                plans.extend(found.0);
+                left_out.extend(found.1);
+                continue;
+            }
             let files = lock(&app.db).files_below(lib.id, Path::new(folder))?;
             let albums = group(&files);
             // with a library, only the albums on that page, not everything below
@@ -325,6 +334,7 @@ fn fix_title(rule: &str) -> Option<&'static str> {
         "genre-merged" => t!("Genres merged before"),
         "disc-missing" => t!("Fill in disc numbers"),
         "track-duplicate" => t!("Track numbers from the file names"),
+        "filename-hidden" => t!("Rename without hidden characters"),
         "cue-wrong" => t!("Right file names in cue sheets"),
         _ => return None,
     })

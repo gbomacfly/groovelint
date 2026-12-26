@@ -9,12 +9,14 @@ use crate::edit::{self, Field, Fields};
 use crate::journal::{Plan, Values};
 use crate::steps::{self, Case, Planned, Step};
 use crate::t;
+use crate::text::visible;
 use crate::{cue, filename, genre, Track};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Rules with a fix.
-pub const RULES: [&str; 9] = [
+pub const RULES: [&str; 10] = [
+    "filename-hidden",
     "tag-missing",
     "tag-inconsistent",
     "tag-case",
@@ -39,10 +41,119 @@ fn want<'a>(out: &mut Wanted<'a>, file: &'a File, field: Field, value: &str) {
 pub fn possible(album: &Album<'_>, finding: &Finding, config: &Config) -> bool {
     match finding.rule {
         "whitespace" | "html-entity" | "genre-merged" | "tag-case" | "cue-wrong" => true,
+        "filename-hidden" => album.files.iter().any(|f| clean_path(&f.path).is_some()),
         rule => wanted(album, rule, config, false)
             .keys()
             .any(|p| edit::supported(p)),
     }
+}
+
+/// A name as people see it: what stands for a forbidden character becomes something that
+/// is allowed everywhere, what nobody can see goes. `None`: nothing to do, or a letter is
+/// lost that only people can know.
+fn clean_name(name: &str) -> Option<String> {
+    crate::text::hidden_char(name)?;
+    if name.contains('\u{fffd}') {
+        return None;
+    }
+    let mut out = String::new();
+    for c in name.chars() {
+        match c {
+            // how macOS and Samba store what Windows shares do not allow
+            '\u{f020}' => out.push('\''),
+            '\u{f022}' | '\u{f026}' | '\u{f027}' => out.push('-'),
+            c if c.is_whitespace() || c == '\u{f028}' => out.push(' '),
+            '\u{200d}' => out.push(c),
+            c if crate::text::hidden_char(c.encode_utf8(&mut [0; 4])).is_some() => {}
+            c => out.push(c),
+        }
+    }
+    let out = out.replace("- ", " - ");
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let path = Path::new(&out);
+    let ending = path.extension().and_then(|e| e.to_str());
+    // "Vol. 1" has none
+    let ending = ending.filter(|e| !e.contains(' '));
+    let new = match (path.file_stem().and_then(|s| s.to_str()), ending) {
+        (Some(stem), Some(e)) if !e.is_empty() => format!("{}.{e}", words(stem)),
+        _ => words(&out),
+    };
+    Some(match new.as_str() {
+        "" | "." | ".." => "_".to_owned(),
+        // it must not vanish from the scan
+        n if n.starts_with('.') && !name.starts_with('.') => format!("_{n}"),
+        _ => new,
+    })
+}
+
+/// The path with clean names, if that changes anything.
+fn clean_path(path: &Path) -> Option<PathBuf> {
+    let mut changed = false;
+    let mut out = PathBuf::new();
+    for part in path {
+        let name = part.to_str()?;
+        match clean_name(name) {
+            Some(new) => {
+                changed = true;
+                out.push(new);
+            }
+            None if crate::text::hidden_char(name).is_some() => return None,
+            None => out.push(name),
+        }
+    }
+    changed.then_some(out)
+}
+
+/// Renames files and folders with hidden characters. `files` are all of the library.
+/// `only`: this folder; with everything else in a folder that gets a new name, so that
+/// it does not fall apart. `kept`: what must stay where it is.
+pub fn hidden_names(
+    library: &Path,
+    files: &[File],
+    only: Option<&Path>,
+    kept: impl Fn(&Path) -> bool,
+) -> Planned {
+    let bad = |p: &Path| crate::text::hidden_char(&p.to_string_lossy()).is_some();
+    let below = only.map(|folder| {
+        let parts: Vec<_> = folder.iter().collect();
+        let first = parts.iter().position(|p| bad(Path::new(p)));
+        let end = first.map_or(parts.len(), |i| i + 1);
+        (parts[..end].iter().collect::<PathBuf>(), first.is_some())
+    });
+    let here = |p: &Path| match &below {
+        None => true,
+        Some((folder, true)) => p.starts_with(folder),
+        Some((folder, false)) => p.parent() == Some(folder),
+    };
+    let mut left_out = Vec::new();
+    let mut moves = Vec::new();
+    for f in files.iter().filter(|f| bad(&f.path) && here(&f.path)) {
+        let name = visible(&f.path.to_string_lossy());
+        if kept(&f.path) {
+            left_out.push(format!(
+                "{name}: {}",
+                t!("this folder stays as it is, see the settings")
+            ));
+        } else if let Some(to) = clean_path(&f.path) {
+            moves.push((f.path.clone(), to));
+        } else {
+            left_out.push(format!(
+                "{name}: {}",
+                t!("a letter is lost, only you can know which")
+            ));
+        }
+    }
+    let plans = crate::sort::relocate(library, files, moves.clone());
+    let planned: BTreeSet<&Path> = plans.iter().map(|p| p.path.as_path()).collect();
+    for (from, to) in moves
+        .iter()
+        .filter(|(from, _)| !planned.contains(from.as_path()))
+    {
+        let name = visible(&from.to_string_lossy());
+        let why = t!("there is already {}", to.display());
+        left_out.push(format!("{name}: {why}"));
+    }
+    (plans, left_out)
 }
 
 /// Changes for all problems of one rule in these albums. `careful`: without looking at
@@ -505,5 +616,28 @@ mod tests {
         assert!(!test(["All of It", "LOUD", "Quiet"]));
         // names and numbers are no words
         assert!(!test(["DNA", "XTC", "1999"]));
+    }
+
+    #[test]
+    fn names_without_hidden_characters() {
+        for (name, wanted) in [
+            ("Top 02\u{f022}2015", Some("Top 02-2015")),
+            ("Live\u{f022} Berlin.mp3", Some("Live - Berlin.mp3")),
+            ("Why\u{f025}.mp3", Some("Why.mp3")),
+            ("\u{f020}Hey\u{f020} \u{f021}.flac", Some("'Hey'.flac")),
+            ("Vol. 1\u{f029}", Some("Vol. 1")),
+            ("End\u{f028}", Some("End")),
+            ("A\u{a0}B\u{200b}.mp3", Some("A B.mp3")),
+            ("a\nb.mp3", Some("a b.mp3")),
+            ("\u{f025}", Some("_")),
+            ("\u{f025}.mp3", Some("_.mp3")),
+            ("Bj\u{fffd}rk", None),
+            ("Fine - name.mp3", None),
+        ] {
+            assert_eq!(clean_name(name).as_deref(), wanted, "{name:?}");
+        }
+        let path = Path::new("x\u{f022}y/CD 1/a\u{f025}.mp3");
+        assert_eq!(clean_path(path).unwrap(), Path::new("x-y/CD 1/a.mp3"));
+        assert!(clean_path(Path::new("x\u{f022}y/Bj\u{fffd}rk")).is_none());
     }
 }

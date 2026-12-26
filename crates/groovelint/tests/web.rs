@@ -24,6 +24,8 @@ impl Drop for Server {
 }
 
 struct Answer {
+    /// As sent; `head` is in lower case.
+    raw: String,
     status: u16,
     head: String,
     body: String,
@@ -47,11 +49,17 @@ impl Server {
 
     /// `wiki`: a server that plays Wikipedia.
     fn start_with(dir: tempfile::TempDir, wiki: &str) -> Self {
+        Self::start_under(dir, wiki, "")
+    }
+
+    /// `base`: the path in front of all addresses.
+    fn start_under(dir: tempfile::TempDir, wiki: &str, base: &str) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_groovelint"))
             .args(["serve", "--listen", "127.0.0.1:0", "--scan-hours", "0"])
             .arg(dir.path().join("music"))
             .env("GROOVELINT_DB", dir.path().join("g.db"))
             .env("GROOVELINT_TEST_WIKI", wiki)
+            .env("GROOVELINT_BASE_PATH", base)
             .env("GROOVELINT_SETTLE_SECONDS", "1")
             .env("GROOVELINT_TEST_TDARR", "200")
             .stderr(Stdio::piped())
@@ -94,6 +102,7 @@ impl Server {
         let (head, body) = raw.split_once("\r\n\r\n").unwrap();
         Answer {
             status: head[9..12].parse().unwrap(),
+            raw: head.to_owned(),
             head: head.to_lowercase(),
             body: body.to_owned(),
         }
@@ -6201,4 +6210,571 @@ fn themes_and_own_colours() {
     assert!(s.get("/login").body.contains("/static/colors.css"));
     assert!(css().contains("--accent:#aa0044"));
     assert_eq!(s.post("/look/colors", &form).status, 401);
+}
+
+/// A service such as Authentik, but only as much as groovelint needs of it.
+struct Service {
+    address: String,
+    /// What the next login gets: claims of the token, and of the other address.
+    says: std::sync::Arc<std::sync::Mutex<(serde_json::Value, serde_json::Value)>>,
+}
+
+impl Service {
+    fn start() -> Self {
+        use aws_lc_rs::signature::KeyPair;
+        use base64::prelude::{Engine, BASE64_STANDARD, BASE64_URL_SAFE_NO_PAD as URL};
+        use serde_json::json;
+        use sha2::{Digest, Sha256};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let way = &aws_lc_rs::signature::ECDSA_P256_SHA256_FIXED_SIGNING;
+        let pair = aws_lc_rs::signature::EcdsaKeyPair::generate(way).unwrap();
+        let point = pair.public_key().as_ref()[1..].to_vec();
+        let keys = json!({"keys": [{"kty": "EC", "crv": "P-256", "kid": "1", "alg": "ES256",
+            "x": URL.encode(&point[..32]), "y": URL.encode(&point[32..])}]});
+        let says = std::sync::Arc::new(std::sync::Mutex::new((json!({}), json!({}))));
+        let (own, at) = (says.clone(), address.clone());
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                let mut s = s.unwrap();
+                let mut reader = BufReader::new(s.try_clone().unwrap());
+                let mut head = String::new();
+                while reader.read_line(&mut head).unwrap_or(0) > 2 {}
+                let line = head.lines().next().unwrap_or_default().to_owned();
+                let find = |name: &str| {
+                    let mut lines = head.lines();
+                    lines.find_map(|l| {
+                        let (n, v) = l.split_once(": ")?;
+                        n.eq_ignore_ascii_case(name).then(|| v.to_owned())
+                    })
+                };
+                let length = find("content-length").map_or(0, |l| l.parse().unwrap());
+                let mut form = vec![0; length];
+                reader.read_exact(&mut form).unwrap();
+                let form: std::collections::HashMap<String, String> =
+                    form_urlencoded::parse(&form).into_owned().collect();
+                let said = own.lock().unwrap().clone();
+                let answer = if line.starts_with("GET /app/.well-known/openid-configuration ") {
+                    json!({
+                        "issuer": format!("{at}/app/"),
+                        "authorization_endpoint": format!("{at}/authorize"),
+                        "token_endpoint": format!("{at}/token"),
+                        "jwks_uri": format!("{at}/keys"),
+                        "userinfo_endpoint": format!("{at}/userinfo"),
+                        "end_session_endpoint": format!("{at}/end"),
+                        "scopes_supported": ["openid", "profile", "groups"],
+                    })
+                } else if line.starts_with("GET /keys ") {
+                    keys.clone()
+                } else if line.starts_with("GET /userinfo ") {
+                    assert_eq!(find("authorization").as_deref(), Some("Bearer access"));
+                    said.1
+                } else if line.starts_with("POST /token ") {
+                    let basic = format!("Basic {}", BASE64_STANDARD.encode("us:s%2Bcret"));
+                    // the code of this service holds nonce and challenge
+                    let (nonce, challenge) = form["code"].split_once('.').unwrap();
+                    let verifier = URL.encode(Sha256::digest(&form["code_verifier"]));
+                    if find("authorization") != Some(basic) || verifier != challenge {
+                        json!({"error": "invalid_client"})
+                    } else {
+                        assert!(form["redirect_uri"].ends_with("/login/oidc/back"));
+                        let now = std::time::SystemTime::now();
+                        let now = now.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+                        let mut claims = json!({"iss": format!("{at}/app/"), "aud": "us",
+                            "sub": "7", "nonce": nonce, "exp": now + 300, "iat": now});
+                        for (k, v) in said.0.as_object().unwrap() {
+                            claims[k] = v.clone();
+                        }
+                        let head = json!({"alg": "ES256", "kid": "1"}).to_string();
+                        let text = [head, claims.to_string()].map(|p| URL.encode(p)).join(".");
+                        let random = aws_lc_rs::rand::SystemRandom::new();
+                        let sign = pair.sign(&random, text.as_bytes()).unwrap();
+                        let token = format!("{text}.{}", URL.encode(sign));
+                        json!({"access_token": "access", "token_type": "Bearer", "id_token": token})
+                    }
+                } else {
+                    json!({"error": "not_found"})
+                };
+                let status = match answer["error"].is_null() {
+                    true => "200 OK",
+                    false => "400 Bad Request",
+                };
+                let body = answer.to_string();
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+                     Connection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        Self { address, says }
+    }
+
+    fn says(&self, token: serde_json::Value, more: serde_json::Value) {
+        *self.says.lock().unwrap() = (token, more);
+    }
+}
+
+fn head_of(a: &Answer, name: &str) -> Option<String> {
+    let mut lines = a.raw.lines();
+    let found = lines.find_map(|l| {
+        let (n, v) = l.split_once(": ")?;
+        n.eq_ignore_ascii_case(name).then(|| v.to_owned())
+    });
+    found
+}
+
+/// Goes to the service and comes back, as a browser does. `path`: where it starts.
+/// Returns the answer of groovelint to the one who has come back.
+fn round_trip(s: &Server, path: &str, cookies: &str, change: impl Fn(&mut String)) -> Answer {
+    let a = s.request("GET", path, cookies, "");
+    assert_eq!(a.status, 303, "{path}: {}", a.body);
+    let to = head_of(&a, "location").unwrap();
+    let (_, query) = to.split_once("/authorize?").expect(&to);
+    let sent: std::collections::HashMap<String, String> = form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect();
+    assert_eq!(sent["response_type"], "code");
+    assert_eq!(sent["code_challenge_method"], "S256");
+    let cookie = head_of(&a, "set-cookie").unwrap();
+    let cookie = cookie.split(';').next().unwrap();
+    let code = format!("{}.{}", sent["nonce"], sent["code_challenge"]);
+    let mut query = encode(&[("state", &sent["state"]), ("code", &code)]);
+    change(&mut query);
+    let head = format!("Cookie: {cookie}\r\n");
+    s.request("GET", &format!("/login/oidc/back?{query}"), &head, "")
+}
+
+fn session_of(a: &Answer) -> String {
+    let cookie = head_of(a, "set-cookie").expect(&a.body);
+    assert!(cookie.contains("HttpOnly; SameSite=Lax"), "{cookie}");
+    format!("Cookie: {}\r\n", cookie.split(';').next().unwrap())
+}
+
+#[test]
+fn login_through_another_service() {
+    use serde_json::json;
+    let service = Service::start();
+    let s = Server::start(20);
+    s.allow_changes();
+    let form = |more: &[(&str, &str)]| {
+        let issuer = format!("{}/app/", service.address);
+        let address = format!("http://{}", s.address);
+        let mut all = vec![
+            ("action", "save"),
+            ("name", "Authentik"),
+            ("issuer", issuer.as_str()),
+            ("client_id", "us"),
+            ("client_secret", "s+cret"),
+            ("address", address.as_str()),
+            ("groups", "music"),
+        ];
+        for (k, v) in more {
+            all.retain(|(n, _)| n != k);
+            all.push((k, v));
+        }
+        encode(&all)
+    };
+    let nothing = |_: &mut String| ();
+
+    // saved is not switched on: nobody can lock themselves out
+    for (k, v) in [
+        ("issuer", "auth"),
+        ("client_id", ""),
+        ("client_secret", ""),
+        ("address", "x"),
+    ] {
+        assert_eq!(s.post("/access/oidc", &form(&[(k, v)])).status, 400, "{k}");
+    }
+    assert_eq!(s.post("/access/oidc", &form(&[])).status, 303);
+    let page = s.get("/access").body;
+    assert!(page.contains("not in use yet") && !page.contains("s+cret"));
+    assert!(page.contains(&format!("http://{}/login/oidc/back", s.address)));
+    assert_eq!(s.get("/").status, 200, "still open");
+    assert_eq!(
+        head_of(&s.get("/login/oidc"), "location").unwrap(),
+        "/login"
+    );
+
+    // a try that fails changes nothing
+    service.says(
+        json!({"preferred_username": "bob", "groups": ["other"]}),
+        json!({}),
+    );
+    let a = round_trip(&s, "/access/oidc/try", "", nothing);
+    assert_eq!(a.status, 400);
+    assert!(
+        a.body
+            .contains("bob may not log in here. The groups are: other."),
+        "{}",
+        a.body
+    );
+    assert_eq!(s.get("/").status, 200);
+    s.post("/access/oidc", &form(&[("client_secret", "wrong")]));
+    let a = round_trip(&s, "/access/oidc/try", "", nothing);
+    assert!(
+        a.body.contains("does not accept the client ID"),
+        "{}",
+        a.body
+    );
+
+    // one that works switches it on; Authelia tells the groups only when asked
+    s.post("/access/oidc", &form(&[]));
+    service.says(
+        json!({}),
+        json!({"sub": "7", "preferred_username": "ann", "groups": ["music"]}),
+    );
+    let a = round_trip(&s, "/access/oidc/try", "", nothing);
+    assert_eq!(a.status, 303, "{}", a.body);
+    let ann = session_of(&a);
+    assert_eq!(s.request("GET", "/", &ann, "").status, 200);
+    let page = s.request("GET", "/access", &ann, "").body;
+    assert!(
+        page.contains("You are logged in as ann with Authentik."),
+        "{page}"
+    );
+    let a = s.get("/files?lib=1");
+    assert_eq!(
+        head_of(&a, "location").unwrap(),
+        "/login?next=%2Ffiles%3Flib%3D1"
+    );
+    assert_eq!(s.get("/api/v1/summary").status, 401);
+    let page = s.get("/login?next=%2Ffiles").body;
+    assert!(page.contains("Log in with Authentik") && !page.contains("type=\"password\""));
+    assert_eq!(s.post("/login", "password=").status, 401);
+
+    // back to where somebody wanted to go
+    let a = round_trip(&s, "/login/oidc?next=%2Ffiles%3Flib%3D1", "", nothing);
+    assert_eq!(head_of(&a, "location").unwrap(), "/files?lib=1");
+    let a = round_trip(
+        &s,
+        "/login/oidc?next=https%3A%2F%2Fevil.example",
+        "",
+        nothing,
+    );
+    assert_eq!(head_of(&a, "location").unwrap(), "/");
+    let again = session_of(&a);
+
+    // tokens for others, old ones, and answers that do not fit together
+    for (token, more) in [
+        (json!({"aud": "them"}), json!({})),
+        (json!({"nonce": "x"}), json!({})),
+        (json!({"exp": 5}), json!({})),
+        (json!({"iss": "https://evil.example"}), json!({})),
+        (json!({}), json!({"sub": "8", "groups": ["music"]})),
+        (json!({"preferred_username": "bob"}), json!({"sub": "7"})),
+    ] {
+        service.says(token.clone(), more);
+        let a = round_trip(&s, "/login/oidc", "", nothing);
+        assert_eq!(a.status, 401, "{token}");
+        assert!(head_of(&a, "set-cookie").is_none(), "{token}");
+    }
+
+    // nobody can finish what another browser has started, nor use it twice
+    service.says(
+        json!({"preferred_username": "ann", "groups": ["music"]}),
+        json!({}),
+    );
+    let a = round_trip(&s, "/login/oidc", "", |q| q.insert_str(0, "state=x&x"));
+    assert_eq!(a.status, 401);
+    let kept = std::cell::RefCell::new(String::new());
+    let a = round_trip(&s, "/login/oidc", "", |q| kept.borrow_mut().clone_from(q));
+    assert_eq!(a.status, 303);
+    let url = format!("/login/oidc/back?{}", kept.borrow());
+    assert_eq!(s.get(&url).status, 401);
+    let a = round_trip(&s, "/login/oidc", "", |q| {
+        let other = s.get(&format!("/login/oidc/back?{q}"));
+        assert_eq!(other.status, 401, "without the cookie");
+    });
+    assert_eq!(a.status, 303, "the right one can still finish");
+    let a = round_trip(&s, "/login/oidc", "", |q| {
+        *q = q.replace("code=", "error=%3Cscript%3E&c=");
+    });
+    assert!(
+        a.status == 401 && !a.body.contains("<script>"),
+        "{}",
+        a.body
+    );
+
+    // other settings need another try; until then, the old ones count
+    let a = s.request(
+        "POST",
+        "/access/oidc",
+        &ann,
+        &form(&[("groups", "nobody"), ("client_secret", "")]),
+    );
+    assert_eq!(a.status, 303, "{}", a.body);
+    assert_eq!(s.request("GET", "/", &ann, "").status, 200);
+    let a = round_trip(&s, "/access/oidc/try", &ann, nothing);
+    assert_eq!(a.status, 400);
+    assert_eq!(round_trip(&s, "/login/oidc", "", nothing).status, 303);
+    // the secret is not for another service
+    let other = form(&[("issuer", "http://127.0.0.1:9/"), ("client_secret", "")]);
+    assert_eq!(s.request("POST", "/access/oidc", &ann, &other).status, 400);
+    // the button does not work from other websites
+    let head = format!("{ann}Sec-Fetch-Site: cross-site\r\n");
+    let a = s.request("GET", "/access/oidc/try", &head, "");
+    assert_eq!(head_of(&a, "location").unwrap(), "/access");
+
+    // straight on, but not right after leaving
+    let auto = form(&[("auto", "1")]);
+    assert_eq!(s.request("POST", "/access/oidc", &ann, &auto).status, 303);
+    let a = round_trip(&s, "/access/oidc/try", &ann, nothing);
+    let ann = session_of(&a);
+    assert_eq!(
+        s.request("GET", "/", &again, "").status,
+        303,
+        "all others start again"
+    );
+    assert_eq!(
+        head_of(&s.get("/login?next=%2Fx"), "location").unwrap(),
+        "/login/oidc?next=%2Fx"
+    );
+    let a = s.request("POST", "/logout", &ann, "");
+    assert_eq!(head_of(&a, "location").unwrap(), "/login?stay=1");
+    let page = s.get("/login?stay=1");
+    assert!(
+        page.status == 200 && page.body.contains("/end\""),
+        "{}",
+        page.body
+    );
+    assert_eq!(s.request("GET", "/", &ann, "").status, 303);
+
+    // it only works under the address that the service knows
+    let port = s.address.rsplit(':').next().unwrap();
+    let other = format!("http://localhost:{port}");
+    let ann = session_of(&round_trip(&s, "/login/oidc", "", nothing));
+    let a = s.request("POST", "/access/oidc", &ann, &form(&[("address", &other)]));
+    assert_eq!(a.status, 303);
+    let a = s.request("GET", "/access/oidc/try", &ann, "");
+    assert!(a.status == 400 && a.body.contains(&other), "{}", a.body);
+    let a = s.request("POST", "/access/oidc", &ann, "action=drop");
+    assert_eq!(a.status, 303);
+
+    // with a password beside it, that is asked for before anything changes
+    let ann = session_of(&round_trip(&s, "/login/oidc", "", nothing));
+    let new = encode(&[("new", "long enough"), ("again", "long enough")]);
+    assert_eq!(s.request("POST", "/access", &ann, &new).status, 303);
+    assert_eq!(s.request("GET", "/", &ann, "").status, 303);
+    let page = s.get("/login?stay=1").body;
+    assert!(page.contains("type=\"password\"") && page.contains("Log in with Authentik"));
+    let ann = session_of(&round_trip(&s, "/login/oidc", "", nothing));
+    assert_eq!(
+        s.request("POST", "/access/oidc", &ann, "action=stop")
+            .status,
+        400
+    );
+    let a = s.request("POST", "/access/oidc", &ann, "action=stop&old=long+enough");
+    assert_eq!(a.status, 303);
+    assert_eq!(s.request("GET", "/", &ann, "").status, 303);
+    assert!(!s.get("/login").body.contains("Authentik"));
+    let text = fs::read_to_string(s.dir.path().join("login.json")).unwrap();
+    assert!(text.contains("s+cret"));
+    let mode = fs::metadata(s.dir.path().join("login.json")).unwrap();
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777,
+        0o600
+    );
+}
+
+/// All addresses in a page that lead to this server.
+fn local_links(page: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for name in ["href", "src", "action", "formaction", "data-src"] {
+        for part in page.split(&format!(" {name}=\"")).skip(1) {
+            let to = part.split('"').next().unwrap();
+            if to.starts_with('/') && !to.starts_with("//") {
+                found.push(to.replace("&amp;", "&"));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn under_a_path_of_another_website() {
+    let dir = tempfile::tempdir().unwrap();
+    let opts = Options {
+        tracks: 60,
+        seed: 5,
+        defect_percent: 60,
+    };
+    generate(&dir.path().join("music"), &opts).unwrap();
+    // the harness asks for the state without the path, as a proxy that takes it away does
+    let s = Server::start_under(dir, "", "/tools/groovelint/");
+    s.allow_changes();
+    let base = "/tools/groovelint";
+    let text = s.get(&format!("{base}/static/texts.js")).body;
+    assert!(text.contains("const base = \"/tools/groovelint\";"));
+
+    // from page to page, as somebody clicks: every address has the path, and works
+    let mut open = vec![base.to_owned()];
+    let mut seen = std::collections::BTreeSet::new();
+    let mut pages = 0;
+    while let Some(url) = open.pop() {
+        let short = url.split(['?', '#']).next().unwrap().to_owned();
+        let one_of_many = seen
+            .iter()
+            .filter(|s: &&String| s.starts_with(&short))
+            .count();
+        let skip = ["/listen", "/backup/file", "/setup", "/thumb", "/picture"];
+        if one_of_many >= 4 || skip.iter().any(|p| short.contains(p)) || !seen.insert(url.clone()) {
+            continue;
+        }
+        let a = s.get(url.split('#').next().unwrap());
+        assert!(
+            matches!(a.status, 200 | 303 | 400 | 404 | 405),
+            "{url}: {}",
+            a.status
+        );
+        if a.status == 303 {
+            assert!(head_of(&a, "location").unwrap().starts_with(base), "{url}");
+        }
+        if !a.head.contains("content-type: text/html") {
+            continue;
+        }
+        pages += 1;
+        for to in local_links(&a.body) {
+            assert!(to.starts_with(&format!("{base}/")), "{to} in {url}");
+            assert!(!to[1..].contains(base), "twice in {url}: {to}");
+            open.push(to);
+        }
+    }
+    assert!(pages > 40, "{pages}");
+    for must in [
+        "/settings",
+        "/files",
+        "/genres",
+        "/playlists",
+        "/help",
+        "/access",
+        "/look",
+    ] {
+        assert!(
+            seen.iter().any(|u| u.starts_with(&format!("{base}{must}"))),
+            "{must}"
+        );
+    }
+    // the same without the path
+    assert_eq!(s.get("/settings").status, 200);
+    assert_eq!(s.get(&format!("{base}x/settings")).status, 404);
+
+    let a = s.post(
+        &format!("{base}/look"),
+        "theme=dark&language=de&back=%2Fsettings",
+    );
+    assert_eq!(head_of(&a, "location").unwrap(), format!("{base}/settings"));
+    assert!(
+        a.raw
+            .contains("groovelint_theme=dark; Path=/tools/groovelint;"),
+        "{}",
+        a.raw
+    );
+    let run = s.plan(&[("genre", "Pop"), ("target", "Dance Pop")]);
+    assert!(run.starts_with(base) || run.is_empty(), "{run}");
+    let a = s.post(&format!("{base}/api/v1/scan"), "");
+    assert!(
+        a.body
+            .contains("\"see\":\"/tools/groovelint/api/v1/status\""),
+        "{}",
+        a.body
+    );
+    let text = s.get(&format!("{base}/api/v1/openapi.json")).body;
+    assert!(text.contains("\"url\": \"/tools/groovelint/api/v1\""));
+    let page = s.request(
+        "GET",
+        &format!("{base}/api"),
+        "X-Forwarded-Proto: https\r\n",
+        "",
+    );
+    let wanted = format!("https://{}{base}/api/v1/summary", s.address);
+    assert!(page.body.contains(&wanted));
+
+    // the login leads back to where somebody wanted to go
+    let form = [("new", "long enough"), ("again", "long enough")];
+    assert_eq!(
+        s.post(&format!("{base}/access"), &encode(&form)).status,
+        303
+    );
+    let a = s.get(&format!("{base}/files?lib=1"));
+    let to = head_of(&a, "location").unwrap();
+    assert_eq!(to, format!("{base}/login?next=%2Ffiles%3Flib%3D1"));
+    let a = s.post(
+        &format!("{base}/login"),
+        "password=long+enough&next=%2Ffiles%3Flib%3D1",
+    );
+    assert_eq!(
+        head_of(&a, "location").unwrap(),
+        format!("{base}/files?lib=1")
+    );
+    assert!(session_of(&a).contains("groovelint_session="));
+    assert!(a.raw.contains("; Path=/tools/groovelint;"));
+}
+
+#[test]
+fn hidden_characters_can_be_fixed() {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    let sound = include_bytes!("../../testlib/fixtures/silence.flac");
+    let put = |path: &str, data: &[u8]| {
+        let path = music.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, data).unwrap();
+    };
+    // as in the wild: a chart from Beatport whose only file cannot be read
+    put("Beatport/Top 02\u{f022}2015/95. The Avener.mp3", b"broken");
+    put("Beatport/Top 02\u{f022}2015/cover.jpg", b"x");
+    put("Beatport/Top 02\u{f022}2015/CD 1/Why\u{f025}.flac", sound);
+    put("Beatport/Fine/a.flac", sound);
+    put("Other/B\u{200b}.flac", sound);
+    put("Other/C\u{f025}.flac", sound);
+    put("Other/C.flac", b"there already");
+    put(
+        "list.m3u8",
+        "Beatport/Top 02\u{f022}2015/CD 1/Why\u{f025}.flac\n".as_bytes(),
+    );
+    let s = Server::start_in(dir);
+    let before = contents(&s.music());
+    let folder = "Beatport/Top 02\u{f022}2015";
+    let query = encode(&[("lib", "1"), ("folder", folder)]);
+    let page = s.get(&format!("/folder?{query}")).body;
+    assert!(page.contains("value=\"filename-hidden\""), "{page}");
+    s.allow_changes();
+
+    let form = encode(&[
+        ("lib", "1"),
+        ("folder", folder),
+        ("rule", "filename-hidden"),
+    ]);
+    let a = s.post("/fix", &form);
+    assert_eq!(a.status, 303, "{}", a.body);
+    let run = head_of(&a, "location").unwrap();
+    assert!(contents(&s.music()) == before, "only a preview");
+    assert_eq!(s.post(&run, "action=apply").status, 303);
+    s.wait_until_idle();
+    let there = |p: &str| s.music().join(p).exists();
+    assert!(there("Beatport/Top 02-2015/95. The Avener.mp3"));
+    assert!(there("Beatport/Top 02-2015/cover.jpg"));
+    assert!(there("Beatport/Top 02-2015/CD 1/Why.flac"));
+    assert!(!there(folder), "nothing is left behind");
+    assert!(there("Other/B\u{200b}.flac"), "that is another album");
+    let list = fs::read_to_string(s.music().join("list.m3u8")).unwrap();
+    assert_eq!(list, "Beatport/Top 02-2015/CD 1/Why.flac\n");
+
+    assert_eq!(s.post(&run, "action=undo").status, 303);
+    s.wait_until_idle();
+    assert!(contents(&s.music()) == before, "everything is as it was");
+
+    // everywhere at once, but never over something else
+    let a = s.post("/fix", "rule=filename-hidden");
+    let run = head_of(&a, "location").unwrap();
+    assert!(s.get(&run).body.contains("left out)"));
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    assert!(there("Other/B.flac") && there("Other/C\u{f025}.flac"));
+    assert_eq!(
+        fs::read(s.music().join("Other/C.flac")).unwrap(),
+        b"there already"
+    );
 }

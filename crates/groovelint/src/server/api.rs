@@ -188,8 +188,10 @@ pub(super) async fn only_json(r: Response) -> Response {
     )
 }
 
-async fn description() -> Response {
-    ([(header::CONTENT_TYPE, "application/json")], DESCRIPTION).into_response()
+async fn description(State(app): State<Arc<App>>) -> Response {
+    let here = format!("\"url\": \"{}{ROOT}\"", app.base);
+    let text = DESCRIPTION.replace(&format!("\"url\": \"{ROOT}\""), &here);
+    ([(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 
 fn as_json(v: &Value) -> Response {
@@ -490,8 +492,8 @@ async fn change_files(
 }
 
 /// The caller asks again under this address until it is done.
-fn accepted(look_at: &str) -> Reply {
-    let body = json!({ "accepted": true, "see": format!("{ROOT}{look_at}") });
+fn accepted(app: &App, look_at: &str) -> Reply {
+    let body = json!({ "accepted": true, "see": format!("{}{ROOT}{look_at}", app.base) });
     Ok((StatusCode::ACCEPTED, as_json(&body)).into_response())
 }
 
@@ -504,11 +506,13 @@ fn request(app: &App, task: Task) {
 async fn scan(State(app): State<Arc<App>>) -> Reply {
     eprintln!("groovelint: a scan was asked for through the API");
     request(&app, Task::Scan);
-    accepted("/status")
+    accepted(&app, "/status")
 }
 
 async fn backup(State(app): State<Arc<App>>) -> Reply {
+    let own = app.clone();
     if !blocking(move || {
+        let app = own;
         let on = app.fresh_view()?.config.has(Feature::Backup);
         if on {
             backups::start_now(&app);
@@ -520,7 +524,7 @@ async fn backup(State(app): State<Arc<App>>) -> Reply {
         let text = "this feature is switched off";
         return Ok(problem(StatusCode::NOT_FOUND, text));
     }
-    accepted("/status")
+    accepted(&app, "/status")
 }
 
 /// Why a change cannot be applied or undone right now.
@@ -554,7 +558,9 @@ fn hindered(app: &App, id: i64, undo: bool) -> Result<Option<Response>> {
 }
 
 async fn start(app: Arc<App>, id: i64, undo: bool) -> Reply {
+    let own = app.clone();
     let refused = blocking(move || {
+        let app = own;
         // two requests at the same time must not both be accepted
         let _one = lock(&app.api);
         let refused = hindered(&app, id, undo)?;
@@ -570,7 +576,7 @@ async fn start(app: Arc<App>, id: i64, undo: bool) -> Reply {
     });
     match refused.await? {
         Some(r) => Ok(r),
-        None => accepted(&format!("/changes/{id}")),
+        None => accepted(&app, &format!("/changes/{id}")),
     }
 }
 
@@ -585,7 +591,7 @@ async fn undo_run(State(app): State<Arc<App>>, UrlPath(id): UrlPath<i64>) -> Rep
 pub(super) async fn page(State(app): State<Arc<App>>, headers: HeaderMap) -> Reply {
     blocking(move || {
         let view = app.fresh_view()?;
-        let at = programs::address(&view.config, &headers);
+        let at = programs::address(&view.config, &headers, &app.base);
         Ok(html(page_of::page(&app, &view, &at, None)))
     })
     .await
@@ -608,7 +614,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, headers: HeaderMap, body: 
             Err(_) => StatusCode::BAD_REQUEST,
         };
         let view = app.fresh_view()?;
-        let at = programs::address(&view.config, &headers);
+        let at = programs::address(&view.config, &headers, &app.base);
         let page = html(page_of::page(&app, &view, &at, Some(&new)));
         // the key must not stay in the memory of the browser
         let keep = [(header::CACHE_CONTROL, "no-store")];

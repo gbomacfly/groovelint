@@ -146,7 +146,12 @@ fn with_new_tags(app: &App, run: i64) -> Result<BTreeMap<i64, HashSet<PathBuf>>>
 }
 
 /// Files in places that the user wants to keep as they are.
-fn exceptions(config: &Config, lib: &Library, files: &[File]) -> HashSet<PathBuf> {
+pub(super) fn exceptions(
+    rule: &str,
+    config: &Config,
+    lib: &Library,
+    files: &[File],
+) -> HashSet<PathBuf> {
     let fixed = files.iter().map(|f| &f.path);
     let fixed = fixed.filter(|p| config.is_fixed(&lib.path, p)).cloned();
     let mut kept: HashSet<PathBuf> = fixed.collect();
@@ -154,7 +159,7 @@ fn exceptions(config: &Config, lib: &Library, files: &[File]) -> HashSet<PathBuf
         let albums = group(files);
         let albums = albums
             .iter()
-            .filter(|a| config.ignore.iter().any(|i| i.matches("path-wrong", a)));
+            .filter(|a| config.ignore.iter().any(|i| i.matches(rule, a)));
         kept.extend(albums.flat_map(|a| a.files.iter().map(|f| f.path.clone())));
     }
     kept
@@ -176,7 +181,7 @@ pub(super) fn elsewhere(app: &App, config: &Config, run: &Run) -> Result<usize> 
             continue;
         };
         let files = lock(&app.db).files(id)?;
-        let kept = exceptions(config, lib, &files);
+        let kept = exceptions("path-wrong", config, lib, &files);
         changed.retain(|p| !kept.contains(p));
         let wrong = core::misplaced(&files, &config.sort);
         n += changed.iter().filter(|p| wrong.contains_key(*p)).count();
@@ -197,7 +202,7 @@ pub(super) fn after(app: &App, run: i64) -> Result<()> {
             continue;
         };
         let files = lock(&app.db).files(id)?;
-        let kept = exceptions(&config, lib, &files);
+        let kept = exceptions("path-wrong", &config, lib, &files);
         changed.retain(|p| !kept.contains(p) && !inbox::is_in(&config, p));
         let sorted = core::plan_but(
             &lib.path,
@@ -284,7 +289,7 @@ pub(super) fn arrivals(app: &App, settle: Duration, scanned: bool) -> Result<Nex
             continue;
         }
         let files = lock(&app.db).files(lib.id)?;
-        let kept = exceptions(config, lib, &files);
+        let kept = exceptions("path-wrong", config, lib, &files);
         let some: HashSet<PathBuf> = ready
             .iter()
             .filter(|p| !kept.contains(**p))

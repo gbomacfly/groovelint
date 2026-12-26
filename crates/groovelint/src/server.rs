@@ -19,8 +19,10 @@ mod listen;
 mod mapping;
 pub mod matching;
 pub mod notify;
+mod oidc;
 mod online_covers;
 mod pack;
+pub mod place;
 pub mod playlists;
 pub mod programs;
 pub mod quality;
@@ -68,6 +70,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tower::ServiceExt;
 
 pub struct Options {
     pub db: Db,
@@ -82,6 +85,8 @@ pub struct Options {
     pub inbox_poll: Duration,
     /// Names under which it may be opened without a password.
     pub hosts: Vec<String>,
+    /// The path in front of all addresses, such as `/groovelint`, or empty.
+    pub base: String,
 }
 
 /// Everything the pages show. Replaced as a whole, never changed.
@@ -150,6 +155,7 @@ pub struct App {
     changes: Mutex<()>,
     pub login: Login,
     pub keys: Keys,
+    pub oidc: crate::oidc::Client,
     /// One request to change files at a time.
     api: Mutex<()>,
     paths: Paths,
@@ -158,6 +164,7 @@ pub struct App {
     /// The wizard was skipped, even if that could not be written down.
     welcomed: AtomicBool,
     hosts: Vec<String>,
+    pub base: String,
 }
 
 /// Scans and changes run one after the other in a single thread, so a scan never
@@ -336,6 +343,7 @@ pub fn serve(o: Options) -> Result<()> {
     let app = Arc::new(App {
         login,
         keys,
+        oidc: crate::oidc::Client::new()?,
         api: Mutex::new(()),
         backups: Mutex::new(backups::Backups {
             running: false,
@@ -376,6 +384,7 @@ pub fn serve(o: Options) -> Result<()> {
         changes: Mutex::new(()),
         welcomed: AtomicBool::new(false),
         hosts: o.hosts,
+        base: o.base,
     });
     // its own connection, so that pages stay available during a scan
     let scan_db = Db::open(&o.db_file)?;
@@ -432,7 +441,7 @@ pub fn serve(o: Options) -> Result<()> {
                 .with_context(|| format!("listening on {}", o.listen))?;
             eprintln!("groovelint: ready on http://{}", listener.local_addr()?);
             tokio::select! {
-                r = async { axum::serve(listener, router(app)).await } => r?,
+                r = async { axum::serve(listener, outer(app)).await } => r?,
                 () = stop_signal() => {}
             }
             Ok(())
@@ -516,11 +525,15 @@ fn introduce(o: &Options, config: &Config, login: &Login, paths: &Paths) -> Resu
     if !backup.remotes.is_empty() && !crate::backup::has_rclone() {
         say("rclone is missing for external backups, use the image with \"-rclone\"".to_owned());
     }
-    say(if login.needed() {
-        "login with password".to_owned()
-    } else {
-        "no password set, everybody who reaches the port has access".to_owned()
-    });
+    if let Some(o) = login.oidc() {
+        say(format!("login through {}", o.title()));
+    }
+    if login.has_password() {
+        say("login with password".to_owned());
+    }
+    if !login.needed() {
+        say("no password set, everybody who reaches the port has access".to_owned());
+    }
     Ok(())
 }
 
@@ -758,6 +771,19 @@ fn remember_genres(app: &App, db: &Db, run: i64, applied: bool) -> Result<()> {
     })
 }
 
+/// Under a path, that has to be gone before the routes are looked up.
+fn outer(app: Arc<App>) -> Router {
+    let base = app.base.clone();
+    let inner = router(app);
+    if base.is_empty() {
+        return inner;
+    }
+    Router::new().fallback(move |request: Request| {
+        let (inner, request) = (inner.clone(), place::enter(request, &base));
+        async move { inner.oneshot(request).await }
+    })
+}
+
 fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(index))
@@ -849,6 +875,10 @@ fn router(app: Arc<App>) -> Router {
         .route("/activity", get(activity::page).post(activity::drop))
         .route("/look", get(colors::page).post(change_look))
         .route("/login", get(access::login_page).post(access::login))
+        .route("/login/oidc", get(oidc::start))
+        .route("/login/oidc/back", get(oidc::back))
+        .route("/access/oidc", post(oidc::save))
+        .route("/access/oidc/try", get(oidc::attempt))
         .route("/logout", post(access::logout))
         .route("/access", get(access::page).post(access::set_password))
         .route("/backup", get(backups::page).post(backups::save))
@@ -874,6 +904,7 @@ fn router(app: Arc<App>) -> Router {
         // before everything else but packing
         .layer(middleware::from_fn_with_state(app.clone(), access::protect))
         .layer(middleware::from_fn(look::choose))
+        .layer(middleware::from_fn_with_state(app.clone(), place::leave))
         .layer(middleware::from_fn(pack::pack))
         .with_state(app)
 }
@@ -1556,12 +1587,14 @@ async fn api_report(State(app): State<Arc<App>>) -> Reply {
 }
 
 /// The texts the scripts need, with a function to get them.
-fn script_texts() -> String {
+fn script_texts(base: &str) -> String {
     let scripts = SCRIPTS.iter().flat_map(|(_, s)| s.split("_(\"").skip(1));
     let keys: BTreeSet<&str> = scripts.filter_map(|s| Some(s.split_once('"')?.0)).collect();
     let texts: BTreeMap<&str, &str> = keys.into_iter().map(|k| (k, i18n::tr(k))).collect();
     let texts = serde_json::to_string(&texts).unwrap_or_else(|_| "{}".to_owned());
-    include_str!("texts.js").replace("{}/*texts*/", &texts)
+    include_str!("texts.js")
+        .replace("\"\"/*base*/", &format!("\"{base}\""))
+        .replace("{}/*texts*/", &texts)
 }
 
 async fn change_look(body: Bytes) -> Response {
@@ -1590,13 +1623,13 @@ const SCRIPTS: [(&str, &str); 5] = [
     ("player.js", include_str!("player.js")),
 ];
 
-async fn static_file(UrlPath(file): UrlPath<String>) -> Response {
+async fn static_file(State(app): State<Arc<App>>, UrlPath(file): UrlPath<String>) -> Response {
     let script = SCRIPTS.iter().find(|(name, _)| *name == file);
     let texts;
     let (kind, text) = match file.as_str() {
         "style.css" => ("text/css", include_str!("style.css")),
         "texts.js" => {
-            texts = script_texts();
+            texts = script_texts(&app.base);
             ("text/javascript", texts.as_str())
         }
         _ if script.is_some() => ("text/javascript", script.map_or("", |s| s.1)),

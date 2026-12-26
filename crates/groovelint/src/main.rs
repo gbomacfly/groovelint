@@ -2,6 +2,7 @@ mod backup;
 mod keys;
 mod login;
 mod look;
+mod oidc;
 mod online;
 mod report;
 mod server;
@@ -105,6 +106,14 @@ enum Command {
             value_name = "NAME"
         )]
         hosts: Vec<String>,
+        /// Path under which a reverse proxy offers it, such as /groovelint
+        #[arg(
+            long,
+            env = "GROOVELINT_BASE_PATH",
+            default_value = "",
+            value_name = "PATH"
+        )]
+        base_path: String,
     },
     /// Check whether the web UI answers (for the container health check)
     #[command(hide = true)]
@@ -251,7 +260,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             settle_seconds,
             inbox_seconds,
             hosts,
+            base_path,
         } => {
+            let base = server::place::base(&base_path).with_context(|| {
+                format!("GROOVELINT_BASE_PATH is {base_path:?}, but has to be like /groovelint")
+            })?;
             let libraries = select(&db, &dirs)?;
             drop(out);
             // for making the database smaller; the container has no /tmp
@@ -271,6 +284,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 settle: Duration::from_secs(settle_seconds.into()),
                 inbox_poll: Duration::from_secs(inbox_seconds.into()),
                 hosts: hosts.iter().map(|h| h.trim().to_owned()).collect(),
+                base,
             })?;
             return Ok(ExitCode::SUCCESS);
         }

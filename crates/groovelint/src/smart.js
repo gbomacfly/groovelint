@@ -51,7 +51,7 @@
       q.set("part", "1");
       found.classList.add("busy");
       try {
-        const answer = await fetch("/playlists/smart?" + q, { signal: request.signal });
+        const answer = await fetch(base + "/playlists/smart?" + q, { signal: request.signal });
         if (answer.redirected || !answer.ok) throw new Error("no answer");
         found.innerHTML = await answer.text();
       } catch (e) {

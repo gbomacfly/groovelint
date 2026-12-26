@@ -22,7 +22,7 @@ keinen Code davon.
 
 > [!NOTE]
 > **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
-> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: v1.0 mit OIDC. Plan: [Roadmap](docs/ROADMAP.de.md).
+> Änderung hat eine Vorschau und lässt sich zurücknehmen. Plan: [Roadmap](docs/ROADMAP.de.md).
 
 <details>
 <summary>Mehr Bilder</summary>
@@ -208,7 +208,8 @@ gehören zu den Einstellungen.
 
 ## Login
 
-Optional, ein Passwort, unter *Einstellungen → Anmeldung*. Es kann auch von außen kommen:
+Optional, unter *Einstellungen → Anmeldung*: ein Passwort oder ein Dienst mit OpenID Connect wie
+[Authentik, Authelia oder Keycloak](docs/GUIDE.de.md#anmeldung-mit-openid-connect). Das Passwort kann auch von außen kommen:
 `GROOVELINT_PASSWORD_FILE` oder `GROOVELINT_PASSWORD`. Vergessen? `login.json` neben der Datenbank
 löschen und neu starten.
 
@@ -405,6 +406,8 @@ Für `docker-compose.yaml`. Auf der Kommandozeile gibt es die meisten auch als O
 |---|---|---|
 | `GROOVELINT_HOSTS` | Namen, unter denen es ohne Passwort geöffnet werden darf, z. B. `music.example.org`; mehrere mit Komma, siehe [Anleitung](docs/GUIDE.de.md#hinter-einem-reverse-proxy) | – |
 | `GROOVELINT_PASSWORD`, `GROOVELINT_PASSWORD_FILE` | Passwort fürs Login; in der Web-UI ist es dann nicht änderbar | – |
+| `GROOVELINT_BASE_PATH` | Pfad, unter dem ein Reverse Proxy es anbietet, z. B. `/groovelint` | – |
+| `GROOVELINT_OIDC_CA_FILE` | Zertifikate deiner eigenen CA, für die [Anmeldung mit OpenID Connect](docs/GUIDE.de.md#anmeldung-mit-openid-connect) | – |
 | `GROOVELINT_SCAN_HOURS` | Stunden zwischen zwei Scans, 0: nur auf Wunsch | `6` |
 | `GROOVELINT_SETTLE_SECONDS` | wie lange eine neue Datei unverändert sein muss, bevor sie sortiert wird | `60` |
 | `GROOVELINT_INBOX_SECONDS` | wie oft in den Eingängen nachgesehen wird, für Netzlaufwerke, die Änderungen nicht melden; 0: nie | `300` |

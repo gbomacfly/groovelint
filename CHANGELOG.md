@@ -3,6 +3,24 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-26
+
+### Added
+- Login through another service with OpenID Connect, such as Authentik, Authelia or Keycloak, with or without a password
+  beside it. Groups or user names decide who may log in. New settings only count after a login with them has worked, so
+  nobody locks themselves out. The guide has a chapter for each service. (#36)
+- `GROOVELINT_BASE_PATH` runs groovelint under a path such as `https://example.org/groovelint`. (#36)
+- *Fix* for hidden characters in file and folder names, for one album or everywhere. It also works for files that cannot be
+  read, takes covers and playlists along, has a preview and can be undone. (#64)
+
+### Changed
+- After logging out, groovelint shows the login page. (#36)
+- Addresses in examples start with `https` if the page was opened that way. (#36)
+
+### Note
+- Older versions do not know the login with OpenID Connect. Set a password before you go back to one, or groovelint is
+  open. (#36)
+
 ## [0.8.1] - 2026-12-26
 
 ### Added

@@ -100,7 +100,7 @@ fn login(app: &App) -> Html {
         @if app.login.fixed() {
             p { (t!("The password comes from the environment of the container. There is nothing to do here.")) }
         } @else if app.login.needed() {
-            p { (t!("A password is set. You can change it under")) " " strong { (t!("Settings → Login")) } "." }
+            p { (t!("The login is set up. You can change it under")) " " strong { (t!("Settings → Login")) } "." }
         } @else {
             p { (t!("Without a password, everybody who can reach this page can use groovelint. Leave it empty if you do not want one.")) }
             fieldset {
@@ -129,7 +129,7 @@ fn done(app: &App, c: &Config, s: &Shown) -> Html {
                     @match &s.next_backup { Some(n) => (n), None => (t!("none")) }
                 } }
             }
-            li { span { (t!("Login")) } span { @if app.login.needed() { (t!("with password")) } @else { (t!("without password")) } } }
+            li { span { (t!("Login")) } span { @if app.login.has_password() { (t!("with password")) } @else if let Some(o) = app.login.oidc() { (visible(o.title())) } @else { (t!("without password")) } } }
         }
         p { (t!("Whatever groovelint changes can be undone under")) " " strong { (t!("Changes")) } "." }
     }

@@ -149,7 +149,7 @@
     if (!navigator.mediaSession || !window.MediaMetadata) return;
     const at = file.indexOf(":");
     const q = new URLSearchParams({ lib: file.slice(0, at), path: file.slice(at + 1) });
-    const artwork = [{ src: `/thumb?${q}&large=1`, type: "image/jpeg" }];
+    const artwork = [{ src: `${base}/thumb?${q}&large=1`, type: "image/jpeg" }];
     navigator.mediaSession.metadata = new MediaMetadata({ title, artist, artwork });
   }
   function play(b) {
@@ -170,7 +170,7 @@
     song = undefined;
     start = Number(from || 0);
     show(b.dataset);
-    audio.src = "/listen?" + q;
+    audio.src = base + "/listen?" + q;
     audio.play().catch(() => {});
     marks();
   }

@@ -20,7 +20,7 @@ Only the latest version gets fixes.
 
 - **Set a password** under *Settings → Login*. Without one, everybody who can reach the port can
   read your library and, where you have allowed it, change files.
-- Do not expose it directly to the internet. There is one password without a second factor, and
+- Do not expose it directly to the internet. The password has no second factor (a service with OpenID Connect can), and
   no HTTPS. For access from outside, use a VPN or a reverse proxy with HTTPS.
 - Changing files is off until you allow it for a music folder. If you only want checks, mount
   the music read-only (`:ro`).
@@ -38,6 +38,9 @@ Only the latest version gets fixes.
 - Every program gets its own key for the API, with as few rights as possible: reading, starting scans and backups, or
   changing files. `api.json` next to the database holds only hashes of the keys, and is not part of the backups. A new
   password does not end keys, delete them under *Settings → API*. Without a password, the API needs no key either.
+- Login with OpenID Connect uses the code flow with PKCE, state and nonce, bound to the browser. Signature, issuer, audience and
+  time of the ID token are checked. The client secret is in `login.json`, readable only for the user of the container, and
+  never shown. Such a login lasts one day.
 - Without a password, groovelint only answers to addresses and names of home networks, so that no website
   can pretend to be your server (DNS rebinding). `GROOVELINT_HOSTS` allows further names; use it only if
   something else in front of it asks for a login.

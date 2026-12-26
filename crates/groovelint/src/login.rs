@@ -1,6 +1,7 @@
 //! The optional login: one password, sessions in cookies.
 
 use crate::backup::write_private;
+use crate::oidc::Oidc;
 use anyhow::{ensure, Context, Result};
 use argon2::Argon2;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub const COOKIE: &str = "groovelint_session";
 pub const DAYS: u64 = 30;
+/// The other service may have locked somebody out in the meantime.
+pub const GUEST_SECONDS: u64 = 86_400;
 const SHORTEST: usize = 8;
 const MOST_SESSIONS: usize = 50;
 const MOST_WAITING: usize = 10;
@@ -26,6 +29,19 @@ struct Stored {
     hash: String,
     /// Hash of the token and when it expires.
     sessions: Vec<(String, u64)>,
+    /// Whoever came through the other service.
+    guests: Vec<Guest>,
+    /// In use: it has let somebody in already.
+    oidc: Option<Oidc>,
+    /// Not tried yet, so nobody can lock themselves out.
+    draft: Option<Oidc>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Guest {
+    hash: String,
+    until: u64,
+    name: String,
 }
 
 pub struct Login {
@@ -93,7 +109,7 @@ impl Login {
         if let Some(p) = &given {
             check_length(p)?;
             if stored.salt.is_empty() || !same(&hash(p, &stored.salt)?, &stored.hash) {
-                stored = new_password(p)?;
+                stored = stored.with(new_password(p)?);
             }
         }
         let login = Self {
@@ -119,7 +135,57 @@ impl Login {
     }
 
     pub fn needed(&self) -> bool {
+        let s = self.lock();
+        !s.hash.is_empty() || s.oidc.is_some()
+    }
+
+    pub fn has_password(&self) -> bool {
         !self.lock().hash.is_empty()
+    }
+
+    /// The service in use.
+    pub fn oidc(&self) -> Option<Oidc> {
+        self.lock().oidc.clone()
+    }
+
+    /// Settings that still have to prove themselves.
+    pub fn draft(&self) -> Option<Oidc> {
+        self.lock().draft.clone()
+    }
+
+    pub fn set_draft(&self, draft: Option<Oidc>) -> Result<()> {
+        let mut s = self.lock();
+        let mut new = s.clone();
+        new.draft = draft;
+        self.store(&new)?;
+        *s = new;
+        Ok(())
+    }
+
+    /// The draft has let somebody in. All others have to come again.
+    /// `false`: it has been changed in the meantime.
+    pub fn use_draft(&self, tried: &Oidc) -> Result<bool> {
+        let mut s = self.lock();
+        if s.draft.as_ref() != Some(tried) {
+            return Ok(false);
+        }
+        let mut new = s.clone();
+        new.oidc = new.draft.take();
+        new.guests.clear();
+        self.store(&new)?;
+        *s = new;
+        Ok(true)
+    }
+
+    /// The settings stay as a draft.
+    pub fn stop_oidc(&self) -> Result<()> {
+        let mut s = self.lock();
+        let mut new = s.clone();
+        new.draft = new.oidc.take().or(new.draft);
+        new.guests.clear();
+        self.store(&new)?;
+        *s = new;
+        Ok(())
     }
 
     pub fn fixed(&self) -> bool {
@@ -165,22 +231,50 @@ impl Login {
         Ok(token)
     }
 
+    /// For somebody whom the other service knows.
+    pub fn open_guest(&self, name: &str) -> Result<String> {
+        let token = random()?;
+        let mut s = self.lock();
+        s.guests.retain(|g| g.until > now());
+        if s.guests.len() >= MOST_SESSIONS {
+            s.guests.remove(0);
+        }
+        s.guests.push(Guest {
+            hash: hex(&Sha256::digest(&token)),
+            until: now() + GUEST_SECONDS,
+            name: name.to_owned(),
+        });
+        self.store(&s)?;
+        Ok(token)
+    }
+
+    /// Their name.
+    pub fn guest(&self, token: &str) -> Option<String> {
+        let hash = hex(&Sha256::digest(token));
+        let s = self.lock();
+        let mut all = s.guests.iter();
+        let found = all.find(|g| same(&g.hash, &hash) && g.until > now());
+        found.map(|g| g.name.clone())
+    }
+
     pub fn knows(&self, token: &str) -> bool {
         let hash = hex(&Sha256::digest(token));
         let s = self.lock();
-        s.sessions
-            .iter()
-            .any(|(h, until)| same(h, &hash) && *until > now())
+        let mut all = s.sessions.iter().map(|(h, until)| (h, *until));
+        let mut guests = s.guests.iter().map(|g| (&g.hash, g.until));
+        let good = |(h, until): (&String, u64)| same(h, &hash) && until > now();
+        all.any(good) || guests.any(good)
     }
 
     pub fn close_session(&self, token: &str) -> Result<()> {
         let hash = hex(&Sha256::digest(token));
         let mut s = self.lock();
         s.sessions.retain(|(h, _)| *h != hash);
+        s.guests.retain(|g| g.hash != hash);
         self.store(&s)
     }
 
-    /// An empty password switches the login off. Ends all sessions.
+    /// Without a password, only the other service is left, if there is one. Ends all sessions.
     pub fn set(&self, password: &str) -> Result<()> {
         ensure!(!self.fixed, "the password is set from outside");
         let new = match password {
@@ -191,9 +285,21 @@ impl Login {
             }
         };
         let mut s = self.lock();
+        let new = s.with(new);
         self.store(&new)?;
         *s = new;
         Ok(())
+    }
+}
+
+impl Stored {
+    /// Another password; the other service stays as it is.
+    fn with(&self, password: Self) -> Self {
+        Self {
+            oidc: self.oidc.clone(),
+            draft: self.draft.clone(),
+            ..password
+        }
     }
 }
 
@@ -210,7 +316,7 @@ fn new_password(password: &str) -> Result<Stored> {
     Ok(Stored {
         hash: hash(password, &salt)?,
         salt,
-        sessions: Vec::new(),
+        ..Stored::default()
     })
 }
 
@@ -242,6 +348,32 @@ mod tests {
         assert!(!login.knows(&token), "a new password ends all sessions");
         login.set("").unwrap();
         assert!(!login.needed());
+
+        // through another service
+        let one = Oidc {
+            client_id: "one".to_owned(),
+            ..Oidc::default()
+        };
+        login.set_draft(Some(one.clone())).unwrap();
+        assert!(!login.needed(), "a draft locks nobody out");
+        assert!(!login.use_draft(&Oidc::default()).unwrap());
+        assert!(login.use_draft(&one).unwrap() && login.draft().is_none());
+        let token = login.open_guest("Ann").unwrap();
+        let login = Login::load(&db).unwrap();
+        assert!(login.needed() && !login.has_password() && login.knows(&token));
+        assert_eq!(login.guest(&token).as_deref(), Some("Ann"));
+        assert!(!login.is_right(""), "there is no password at all");
+        login.set("one more").unwrap();
+        assert!(!login.knows(&token));
+        login.set("").unwrap();
+        assert_eq!(
+            login.oidc(),
+            Some(one.clone()),
+            "a password changes nothing here"
+        );
+        assert!(login.needed());
+        login.stop_oidc().unwrap();
+        assert!(!login.needed() && login.draft() == Some(one));
 
         std::fs::write(dir.path().join("login.json"), "{").unwrap();
         assert!(Login::load(&db).is_err());

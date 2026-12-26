@@ -12,7 +12,7 @@ let running = status?.dataset.running === "true" || !!document.getElementById("b
 
 async function poll() {
   try {
-    const answer = await fetch("/status");
+    const answer = await fetch(base + "/status");
     if (answer.status === 401) return location.reload();
     const s = await answer.json();
     if (document.getElementById("backup-running") && !s.backup) return location.reload();
@@ -95,7 +95,7 @@ if (activity) {
     // a button must not vanish under the finger, and the keyboard keeps its place
     if (document.hidden || activity.querySelector(":active, :focus")) return;
     try {
-      const answer = await fetch("/activity?part=1");
+      const answer = await fetch(base + "/activity?part=1");
       if (answer.status === 401) return location.reload();
       const page = new DOMParser().parseFromString(await answer.text(), "text/html");
       activity.replaceChildren(...page.body.childNodes);
@@ -117,7 +117,7 @@ document.addEventListener("keydown", (e) => {
   open.querySelector("summary").focus();
 });
 // colours and language apply at once
-for (const select of document.querySelectorAll('form[action="/look"] select')) {
+for (const select of document.querySelectorAll(`form[action="${base}/look"] select`)) {
   select.form.querySelector("button").hidden = true;
   select.addEventListener("change", () => select.form.submit());
 }
@@ -164,7 +164,7 @@ if (help) {
   });
   close.addEventListener("click", hide);
   panel.addEventListener("click", (e) => {
-    const link = e.target.closest('a[href^="/help/"]');
+    const link = e.target.closest(`a[href^="${base}/help/"]`);
     if (!link || !plain(e)) return;
     e.preventDefault();
     show(link.getAttribute("href"));
@@ -217,7 +217,7 @@ if (lookColors) {
   const show = () => {
     clearTimeout(waiting);
     // a colour field reports every step of the mouse
-    waiting = setTimeout(() => (sheet.href = "/static/colors.css?" + new URLSearchParams(new FormData(lookColors))), 60);
+    waiting = setTimeout(() => (sheet.href = base + "/static/colors.css?" + new URLSearchParams(new FormData(lookColors))), 60);
   };
   lookColors.addEventListener("input", (e) => {
     if (e.target.type === "color") own.checked = true;

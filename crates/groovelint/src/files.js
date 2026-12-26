@@ -96,7 +96,7 @@ function submitSearch(form, now) {
     const typedIn = document.activeElement;
     const name = typedIn?.name;
     guarded(async () => {
-      await go("/files?" + new URLSearchParams(new FormData(form)));
+      await go(base + "/files?" + new URLSearchParams(new FormData(form)));
       const input = name && $(`form[data-go] input[name="${name}"]:not([type=hidden])`);
       if (!input || input === typedIn) return;
       input.focus();
@@ -174,7 +174,7 @@ async function load(files) {
   const mine = ++asked;
   const body = new URLSearchParams(files.map((f) => ["file", f]));
   try {
-    const text = await (await fetch("/files/show", { method: "POST", body })).text();
+    const text = await (await fetch(base + "/files/show", { method: "POST", body })).text();
     if (mine !== asked) return;
     const open = $$("#panel details[open] > summary").map((s) => s.textContent.replace(/[\d:]+/g, ""));
     const page = new DOMParser().parseFromString(text, "text/html");
@@ -313,7 +313,7 @@ async function suggest(input) {
   const field = input.name.slice(2);
   const q = part(input);
   if (!suggesting.includes(field) || !q) return closeSuggestions();
-  const found = await (await fetch("/files/suggest?" + new URLSearchParams({ field, q }))).json();
+  const found = await (await fetch(base + "/files/suggest?" + new URLSearchParams({ field, q }))).json();
   if (document.activeElement !== input || part(input) !== q) return;
   const list = found.filter((v) => v !== q);
   if (!list.length) return closeSuggestions();
@@ -380,7 +380,7 @@ const post = async (url, form) => {
 };
 async function finished(run) {
   for (let i = 0; ; i++) {
-    const o = await (await fetch("/files/outcome?run=" + run)).json();
+    const o = await (await fetch(base + "/files/outcome?run=" + run)).json();
     if (!o.busy) return o;
     if (i === 8) toast(_("Saving. This can take a moment for large files or during a scan."), [], true);
     await new Promise((r) => setTimeout(r, i < 10 ? 60 : 400));
@@ -410,13 +410,13 @@ async function save(then) {
   try {
     const data = new FormData(form);
     data.set("action", "save");
-    const answer = await post("/files/change", data);
+    const answer = await post(base + "/files/change", data);
     if (answer.error) return toast(answer.error);
     dirty = false;
     const o = await finished(answer.run);
     await refresh();
     const undo = [_("Undo"), async () => {
-      await post("/changes/" + answer.run, { action: "undo" }).catch(() => {});
+      await post(base + "/changes/" + answer.run, { action: "undo" }).catch(() => {});
       const back = await finished(answer.run);
       await refresh();
       toast(back.done ? _("Not everything could be restored: {}", back.messages.join(" ")) : _("Restored."));
@@ -442,7 +442,7 @@ browser.addEventListener("submit", async (e) => {
   if (action === "save" || !e.submitter) return save();
   const data = new FormData(e.target);
   if (e.submitter.hasAttribute("data-fill")) {
-    const answer = await post("/files/name", data);
+    const answer = await post(base + "/files/name", data);
     if (answer.error) return toast(answer.error);
     for (const [name, values] of Object.entries(answer.values)) {
       const input = document.getElementById("f-" + name);
@@ -453,7 +453,7 @@ browser.addEventListener("submit", async (e) => {
     return toast(_("Filled in, not saved yet."));
   }
   data.set("action", action);
-  const answer = await post("/files/change", data);
+  const answer = await post(base + "/files/change", data);
   if (answer.error) return toast(answer.error);
   if (answer.applied) {
     // added to a playlist: nothing here changes
@@ -461,14 +461,14 @@ browser.addEventListener("submit", async (e) => {
     if (o.failed) return toast(o.messages.join(" "), [], true);
     await load(ids());
     const undo = async () => {
-      await post("/changes/" + answer.run, { action: "undo" }).catch(() => {});
+      await post(base + "/changes/" + answer.run, { action: "undo" }).catch(() => {});
       await finished(answer.run);
       toast(_("Undone."));
     };
-    return toast(_("Added to the playlist."), [[_("Undo"), undo], [_("Show playlists"), () => (location.href = "/playlists")]]);
+    return toast(_("Added to the playlist."), [[_("Undo"), undo], [_("Show playlists"), () => (location.href = base + "/playlists")]]);
   }
   dirty = false;
-  location.href = "/changes/" + answer.run;
+  location.href = base + "/changes/" + answer.run;
 });
 
 // ---- columns

@@ -1,4 +1,6 @@
 // The texts of the other scripts in the language of the page.
+// the path under which groovelint runs, often empty
+const base = ""/*base*/;
 const texts = {}/*texts*/;
 const _ = (key, ...values) => {
   let text = texts[key] ?? key;
