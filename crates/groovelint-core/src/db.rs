@@ -630,6 +630,7 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Keeps the preview that there may be.
     pub fn save_match(
         &self,
         library: i64,
@@ -637,7 +638,10 @@ impl Db {
         album: &str,
         m: &MatchResult,
     ) -> Result<()> {
-        let sql = "INSERT OR REPLACE INTO match_result VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+        let sql = "INSERT INTO match_result VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                   ON CONFLICT DO UPDATE SET release = excluded.release, about = excluded.about,
+                     score = excluded.score, sure = excluded.sure, editions = excluded.editions,
+                     run = iif(excluded.run = 0, run, excluded.run)";
         let mut q = self.conn.prepare_cached(sql)?;
         q.execute(params![
             library, folder, album, m.release, m.about, m.score, m.sure, m.editions, m.run

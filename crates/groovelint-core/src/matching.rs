@@ -777,6 +777,8 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
     }
 
     let score = (100.0 * sum / weight).round() as u32;
+    // with a gap, it cannot be perfect
+    let score = score.min(if missing + left > 0 { 99 } else { 100 });
     let whole = largest.is_some_and(|l| l <= NEAR_LENGTH_MS)
         && title.map_or(sound, |t| t > 0.8)
         && artist.map_or(sound, |a| a > 0.8);

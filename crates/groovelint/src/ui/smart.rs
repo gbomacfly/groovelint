@@ -12,13 +12,13 @@ const MORE: usize = 2;
 /// To start with: title, what it is, and the address.
 const IDEAS: [(&str, &str, &str); 4] = [
     ("New in the library", "Added in the last 30 days, newest first",
-     "name=New in the library&field=added&is=at_most&value=30&sort=added&descending=1"),
+     "name=New+in+the+library&field=added&is=at_most&value=30&sort=added&descending=1"),
     ("Mix for two hours", "Another one every day, at most 2 tracks by an artist",
-     "name=Mix for two hours&field=genre&is=equal&value=Techno; House&sort=random&minutes=120&per_artist=2"),
+     "name=Mix+for+two+hours&field=genre&is=equal&value=Techno%3B+House&sort=random&minutes=120&per_artist=2"),
     ("A decade", "Here the nineties, in order",
      "name=Nineties&field=year&is=at_least&value=1990&field=year&is=at_most&value=1999&sort=date"),
     ("Full stick", "As much as fits on 16 GB, in random order",
-     "name=Full stick&field=minutes&is=at_most&value=10&sort=random&megabytes=15000"),
+     "name=Full+stick&field=minutes&is=at_most&value=10&sort=random&megabytes=15000"),
 ];
 
 pub fn url(name: &str) -> String {

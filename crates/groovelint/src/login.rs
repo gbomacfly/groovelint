@@ -6,6 +6,7 @@ use argon2::Argon2;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -13,6 +14,7 @@ pub const COOKIE: &str = "groovelint_session";
 pub const DAYS: u64 = 30;
 const SHORTEST: usize = 8;
 const MOST_SESSIONS: usize = 50;
+const MOST_WAITING: usize = 10;
 /// Makes guessing slow. One attempt at a time, whoever asks.
 const PENALTY: Duration = Duration::from_secs(1);
 
@@ -32,6 +34,8 @@ pub struct Login {
     /// Set from outside, so it cannot be changed in the web UI.
     fixed: bool,
     attempt: Mutex<()>,
+    /// Attempts that wait for their turn.
+    waiting: AtomicUsize,
 }
 
 fn now() -> u64 {
@@ -97,6 +101,7 @@ impl Login {
             fixed: given.is_some(),
             stored: Mutex::new(stored),
             attempt: Mutex::new(()),
+            waiting: AtomicUsize::new(0),
         };
         if login.fixed {
             login.store(&login.lock())?;
@@ -121,7 +126,19 @@ impl Login {
         self.fixed
     }
 
+    /// So many wrong attempts must not keep all pages waiting.
+    pub fn busy(&self) -> bool {
+        self.waiting.load(Ordering::Relaxed) >= MOST_WAITING
+    }
+
     pub fn is_right(&self, password: &str) -> bool {
+        self.waiting.fetch_add(1, Ordering::Relaxed);
+        let right = self.compare(password);
+        self.waiting.fetch_sub(1, Ordering::Relaxed);
+        right
+    }
+
+    fn compare(&self, password: &str) -> bool {
         let _one = self.attempt.lock().unwrap_or_else(PoisonError::into_inner);
         let (salt, wanted) = {
             let s = self.lock();

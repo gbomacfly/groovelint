@@ -3,6 +3,33 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.5] - 2026-12-26
+
+After a review of the whole program: safety, bugs, speed and documentation.
+
+### Security
+- Without a password, groovelint now answers only to addresses, names without a dot and names of home
+  networks such as `nas.local`. Before, a website could give its own name the address of your server and
+  change files through your browser (DNS rebinding). **If you open it under a name of your own, such as
+  `music.example.org`, set a password or `GROOVELINT_HOSTS`.** With a password, nothing changes. (#6)
+- Many wrong passwords at once can no longer keep all pages waiting. (#6)
+- If the configuration file holds keys for AcoustID, only its owner may read it. (#25)
+
+### Added
+- The menu shows where you are, and the README has pictures, all commands and all environment variables.
+  The guide has new chapters about what goes to the internet and about reverse proxies. (#37)
+
+### Changed
+- Pages are packed on the way to the browser, long lists to about a tenth. That helps on the phone and over
+  a VPN. (#46)
+
+### Fixed
+- Pages with a running search reloaded every five seconds and threw away what you had chosen. (#25)
+- *Recognize by sound* offered to listen to files again and again that are too short or cannot be read. (#25)
+- Looking up countries and refreshing could not be started again after an internal error. (#46)
+- Comparing all albums got slower with each one, because it read all results every time. (#46)
+- An incomplete album can no longer reach 100 %. (#24)
+
 ## [0.5.4] - 2026-12-26
 
 ### Added

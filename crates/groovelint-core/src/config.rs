@@ -12,6 +12,7 @@ use crate::steps::Group;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::Write;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -510,6 +511,14 @@ impl Config {
         let temp = PathBuf::from(temp);
         let write = || -> std::io::Result<()> {
             let mut f = std::fs::File::create(&temp)?;
+            // as it was; but keys are nobody else's business
+            let mut mode = file
+                .metadata()
+                .map_or(0o644, |m| m.permissions().mode() & 0o777);
+            if !self.online.acoustid_key.is_empty() || !self.online.acoustid_user.is_empty() {
+                mode &= 0o700;
+            }
+            f.set_permissions(std::fs::Permissions::from_mode(mode | 0o600))?;
             f.write_all(HEADER.as_bytes())?;
             f.write_all(text.as_bytes())?;
             f.sync_all()?;

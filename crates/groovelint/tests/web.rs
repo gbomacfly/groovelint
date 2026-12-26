@@ -3037,6 +3037,83 @@ fn imagesize(data: &[u8]) -> u32 {
     image::load_from_memory(data).unwrap().width()
 }
 
+/// A website can point its own name to this server (DNS rebinding).
+#[test]
+fn unknown_names_need_a_password() {
+    let s = Server::start(30);
+    let ask = |method: &str, host: &str, more: &str| {
+        let mut c = TcpStream::connect(&s.address).unwrap();
+        let body = "back=/";
+        write!(c, "{method} / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n{more}Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        let mut raw = Vec::new();
+        c.read_to_end(&mut raw).unwrap();
+        String::from_utf8_lossy(&raw).into_owned()
+    };
+    for host in [
+        "192.168.1.5:3230",
+        "[fe80::1]:3230",
+        "localhost:3230",
+        "nas",
+        "nas.local",
+        "NAS.fritz.box:80",
+    ] {
+        assert!(!ask("GET", host, "").starts_with("HTTP/1.1 403"), "{host}");
+    }
+    for host in [
+        "evil.example.com",
+        "evil.example.com:3230",
+        "192.168.1.5.nip.io",
+        "local",
+        "x.lan.example.com",
+    ] {
+        let refused = ask("GET", host, "").starts_with("HTTP/1.1 403");
+        assert_eq!(refused, host.contains('.'), "{host}");
+    }
+    let page = ask("GET", "evil.example.com", "");
+    assert!(
+        page.contains("GROOVELINT_HOSTS: evil.example.com"),
+        "{page}"
+    );
+    let origin = "Origin: http://evil.example.com\r\n";
+    assert!(ask("POST", "evil.example.com", origin).starts_with("HTTP/1.1 403"));
+    // with a password, the cookie belongs to the right name only
+    assert_eq!(
+        s.post("/access", "new=correct+horse&again=correct+horse")
+            .status,
+        303
+    );
+    assert!(ask("GET", "music.example.com", "").starts_with("HTTP/1.1 303"));
+}
+
+#[test]
+fn pages_are_packed() {
+    let s = Server::start(60);
+    let plain = s.get("/files?sub=1");
+    assert!(
+        !plain.head.contains("content-encoding") && plain.head.contains("vary: accept-encoding")
+    );
+    let mut c = TcpStream::connect(&s.address).unwrap();
+    write!(c, "GET /files?sub=1 HTTP/1.1\r\nHost: {}\r\nAccept-Encoding: gzip, br\r\nConnection: close\r\n\r\n", s.address).unwrap();
+    let mut raw = Vec::new();
+    c.read_to_end(&mut raw).unwrap();
+    let at = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    let head = String::from_utf8_lossy(&raw[..at]).to_lowercase();
+    assert!(
+        head.contains("content-encoding: gzip") && head.contains("content-security-policy"),
+        "{head}"
+    );
+    assert!(
+        head.contains(&format!("content-length: {}", raw.len() - at)),
+        "{head}"
+    );
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(&raw[at..])
+        .read_to_string(&mut text)
+        .unwrap();
+    assert_eq!(text.len(), plain.body.len());
+    assert!(raw.len() * 4 < text.len());
+}
+
 /// A Russian album: with Latin names if somebody wants them.
 #[test]
 fn names_in_my_script() {
@@ -3240,6 +3317,11 @@ fn recognized_by_sound() {
     s.post("/sound", &format!("{here}&action=listen"));
     wait();
     assert!(page().contains("invalid API key"), "{}", page());
+    // saving the settings keeps the keys, and hides them from others
+    s.post("/ignore", "folder=nothing");
+    let mode =
+        std::os::unix::fs::PermissionsExt::mode(&fs::metadata(&config).unwrap().permissions());
+    assert_eq!(mode & 0o077, 0, "{mode:o}");
     let settings = s.get("/settings").body;
     assert!(settings.contains("acoustid_user") && !settings.contains("wrong-key"));
     set("mine");
@@ -3250,7 +3332,7 @@ fn recognized_by_sound() {
         found.contains("Ann – Sun &lt;b&gt; (97 %, 30 people)"),
         "{found}"
     );
-    assert!(found.contains("short.wav: too short"), "{found}");
+    assert!(found.contains("too short, or a kind of file"), "{found}");
     assert!(found.contains("3 of 4 files are on"), "{found}");
     let asked = net.count();
     page();

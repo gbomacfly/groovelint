@@ -46,6 +46,7 @@ fn line(p: &SoundPage, r: &Row) -> Html {
             }
             td .heard {
                 @match r.heard.as_deref() {
+                    None if !r.can => span .muted { "too short, or a kind of file that cannot be read" },
                     None => span .muted { "not yet" },
                     Some([]) => span .muted { "AcoustID does not know it" },
                     Some(all) => {
@@ -66,7 +67,7 @@ pub fn show(app: &App, view: &View, p: &SoundPage) -> Html {
     let job = &p.job;
     let here = job.place == (p.library, p.folder.clone());
     let running = job.progress.running;
-    let new = p.rows.iter().filter(|r| r.heard.is_none()).count();
+    let new = p.rows.iter().filter(|r| r.can && r.heard.is_none()).count();
     let some = p
         .rows
         .iter()

@@ -22,6 +22,8 @@ services:
     environment:
       TZ: Europe/Berlin # for the time of the backups
       GROOVELINT_SCAN_HOURS: 6 # 0 = only on request
+      # behind a reverse proxy without a password in groovelint: the name it is opened with
+      # GROOVELINT_HOSTS: music.example.org
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

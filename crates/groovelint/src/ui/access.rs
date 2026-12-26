@@ -71,3 +71,21 @@ pub fn settings(app: &App, view: &View) -> Html {
         },
     )
 }
+
+/// Opened under a name that others could have given to this server.
+pub fn unknown_host(host: &str) -> Html {
+    page(
+        "Set a password",
+        html! {
+            main {
+                h1 { "Set a password first" }
+                p { "groovelint has no password and does not know the name “" (visible(host)) "”. Without a password, any website could pretend to be this server and change your files." }
+                p { "One of these helps:" }
+                ul {
+                    li { strong { "Set a password. " } "Open groovelint by its address, such as http://192.168.1.10:3230, and set one under Settings → Login. Or set GROOVELINT_PASSWORD in docker-compose.yaml." }
+                    li { strong { "Allow this name. " } "Add this to docker-compose.yaml under “environment”, and run “docker compose up -d”:" pre { "GROOVELINT_HOSTS: " (visible(host)) } }
+                }
+            }
+        },
+    )
+}

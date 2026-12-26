@@ -12,6 +12,7 @@ mod listen;
 mod mapping;
 pub mod matching;
 mod online_covers;
+mod pack;
 pub mod playlists;
 pub mod setup;
 pub mod smart;
@@ -60,6 +61,8 @@ pub struct Options {
     pub scan_hours: u32,
     /// How long a new file must be unchanged before it is sorted.
     pub settle: Duration,
+    /// Names under which it may be opened without a password.
+    pub hosts: Vec<String>,
 }
 
 /// Everything the pages show. Replaced as a whole, never changed.
@@ -108,6 +111,7 @@ pub struct App {
     backup_now: Sender<()>,
     /// The wizard was skipped, even if that could not be written down.
     welcomed: AtomicBool,
+    hosts: Vec<String>,
 }
 
 /// Scans and changes run one after the other in a single thread, so a scan never
@@ -267,6 +271,7 @@ pub fn serve(o: Options) -> Result<()> {
         scan_queued: AtomicBool::new(false),
         changes: Mutex::new(()),
         welcomed: AtomicBool::new(false),
+        hosts: o.hosts,
     });
     // its own connection, so that pages stay available during a scan
     let scan_db = Db::open(&o.db_file)?;
@@ -661,8 +666,9 @@ fn router(app: Arc<App>) -> Router {
             app.clone(),
             setup::only_wanted,
         ))
-        // outermost, so that it comes first
+        // before everything else but packing
         .layer(middleware::from_fn_with_state(app.clone(), access::protect))
+        .layer(middleware::from_fn(pack::pack))
         .with_state(app)
 }
 
@@ -1004,6 +1010,9 @@ fn back(form: &[(String, String)]) -> Response {
 async fn ignore(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let form = fields(&body);
     let entry = exception(&form);
+    if entry.folder.is_none() && entry.artist.is_none() {
+        return Ok(StatusCode::BAD_REQUEST.into_response());
+    }
     blocking(move || {
         app.change_config(|c| {
             if !c.ignore.contains(&entry) {

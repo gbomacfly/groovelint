@@ -129,12 +129,12 @@ pub struct Found<'a> {
     pub new: usize,
 }
 
-fn heard_count(app: &App, album: &Album<'_>) -> usize {
-    let known = |f: &&&File| {
+fn not_heard(app: &App, album: &Album<'_>) -> usize {
+    let unknown = |f: &&&File| {
         let length = f.track.as_ref().map_or(0, |t| t.duration_ms);
-        app.online.heard(f.uid, length).is_some()
+        sound::can_hear(f) && app.online.heard(f.uid, length).is_none()
     };
-    album.files.iter().filter(known).count()
+    album.files.iter().filter(unknown).count()
 }
 
 fn about(r: &Release, m: &Match) -> String {
@@ -245,20 +245,14 @@ pub(super) async fn part(State(app): State<Arc<App>>, Query(s): Query<Subject>) 
             locked: !config.may_write(&all.library.path),
             take: config.matching,
             can_listen: config.online.can_listen(),
-            new: album.files.len() - heard_count(&app, &album),
+            new: not_heard(&app, &album),
         }))
     });
     Ok(html(part.await?))
 }
 
-/// Keeps the preview that there may be.
 fn remember(app: &App, s: &Subject, new: &MatchResult) -> Result<()> {
-    let db = lock(&app.db);
-    let key = (s.lib, s.folder.clone(), s.album.clone());
-    let run = db.match_results()?.get(&key).map_or(0, |r| r.run);
-    let run = if new.run == 0 { run } else { new.run };
-    let new = MatchResult { run, ..new.clone() };
-    Ok(db.save_match(s.lib, &s.folder, &s.album, &new)?)
+    Ok(lock(&app.db).save_match(s.lib, &s.folder, &s.album, new)?)
 }
 
 fn take_from(form: &[(String, String)]) -> Take {

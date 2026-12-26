@@ -77,4 +77,7 @@ if (online && !online.querySelector("form")) {
 }
 
 // artists are being looked up in the background
-if (document.getElementById("lookup")) setTimeout(() => location.reload(), 5000);
+if (document.getElementById("lookup")) {
+  // never throw away something typed or chosen
+  setInterval(() => !edited && !document.activeElement?.matches("select, textarea") && location.reload(), 5000);
+}

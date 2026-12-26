@@ -107,6 +107,15 @@ pub(super) async fn countries(State(app): State<Arc<App>>) -> Reply {
     Ok(html(page.await?))
 }
 
+/// Also after a panic: or nobody could ever start it again.
+struct End<'a>(&'a Mutex<Progress>);
+
+impl Drop for End<'_> {
+    fn drop(&mut self) {
+        lock(self.0).running = false;
+    }
+}
+
 /// Starts or stops looking up all artists in the background.
 pub(super) async fn look_up(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     let form = fields(&body);
@@ -136,6 +145,7 @@ pub(super) async fn look_up(State(app): State<Arc<App>>, body: Bytes) -> Reply {
 }
 
 fn look_up_all(app: &App, artists: &[String]) {
+    let _end = End(&app.online.progress);
     // a server that is down would be asked in vain for every single artist
     const FAILURES: usize = 5;
     let mut failures = 0;
@@ -162,7 +172,6 @@ fn look_up_all(app: &App, artists: &[String]) {
             break;
         }
     }
-    lock(&app.online.progress).running = false;
 }
 
 fn files(app: &App, s: &Subject) -> Result<Vec<(i64, File)>> {
@@ -329,6 +338,7 @@ pub(super) fn keep_fresh(app: &Arc<App>) {
 }
 
 fn renew(app: &App, all: &[(String, String)]) {
+    let _end = End(&app.online.refresh);
     let mut failed = 0;
     for (kind, name) in all {
         let config = app.view().config.online.clone();
@@ -349,7 +359,6 @@ fn renew(app: &App, all: &[(String, String)]) {
             failed = 0;
         }
     }
-    lock(&app.online.refresh).running = false;
 }
 
 fn renew_one(

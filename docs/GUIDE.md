@@ -21,6 +21,8 @@ GitHub.
 - [ID3v1 and ID3v2](#id3v1-and-id3v2)
 - [Preview and undo](#preview-and-undo)
 - [Backup and moving to another server](#backup-and-moving-to-another-server)
+- [What goes to the internet](#what-goes-to-the-internet)
+- [Behind a reverse proxy](#behind-a-reverse-proxy)
 - [Switching features off](#switching-features-off)
 - [Questions and problems](#questions-and-problems)
 
@@ -538,6 +540,40 @@ After an update that changes the database, an older version can no longer open i
 [changelog](../CHANGELOG.md) says when. Make a backup before the update if you may want to go back:
 `docker exec groovelint /groovelint backup`.
 
+## What goes to the internet
+
+Nothing, until you switch it on. Each service has its own switch under *Settings*. Whoever is asked also sees
+your IP address.
+
+| Service | Used for | What is sent |
+|---|---|---|
+| MusicBrainz | library pages, matching, countries, covers | names of artists, albums and tracks, IDs from tags |
+| Wikipedia, Wikidata, Wikimedia Commons | texts and pictures of the library pages | the entry that MusicBrainz names |
+| Cover Art Archive | covers | the ID of the album at MusicBrainz |
+| Deezer, iTunes | covers | artist and title |
+| AcoustID | recognizing music by its sound | fingerprint and length of the file, your two keys |
+| Targets of rclone | backups | the backup file |
+
+Your music itself is never sent. There are no statistics, and groovelint does not look for updates. Your
+browser loads everything from groovelint alone, pictures from the internet as well.
+
+## Behind a reverse proxy
+
+groovelint has no HTTPS of its own; a reverse proxy such as Nginx Proxy Manager, Traefik or Caddy adds it.
+Forward the name to port 3230 with plain HTTP and leave the name (`Host`) as it is. It needs a name of its
+own, a path such as `/groovelint` does not work yet. For uploads of covers, allow 16 MB (Nginx:
+`client_max_body_size 16m;`).
+
+**Set a password.** Without one, groovelint only answers to addresses, names without a dot, and names of home
+networks such as `nas.local`, `nas.lan` or `nas.fritz.box`. Otherwise any website could give its own name the
+address of your server and change your files through your browser. If your proxy takes care of the login,
+allow its name instead:
+
+```yaml
+    environment:
+      GROOVELINT_HOSTS: music.example.org
+```
+
 ## Switching features off
 
 Under *Settings → Features* you choose what you need. What is switched off disappears from the menu.
@@ -563,6 +599,22 @@ torrent; an MP3 with ID3v2.2, which has to be converted first; a damaged tag or 
 from iTunes, belong to other programs and are listed under *Other data*.
 
 **A new file does not show up.** Press *Scan now*. Automatic watching is planned.
+
+**The page says “Set a password first”.** You have opened groovelint under a name it does not know, see
+[Behind a reverse proxy](#behind-a-reverse-proxy).
+
+**I forgot the password.** Delete `login.json` in the folder `config` and restart the container.
+
+**MusicBrainz cannot be reached, or is busy.** It allows one question per second and is sometimes overloaded.
+What is known already stays. Try again later; searches in the background go on where they stopped.
+
+**Matching finds nothing, or the wrong album.** Correct artist and title under *Look for something else*, or
+paste the address from MusicBrainz. *Not this album* keeps a wrong one away.
+
+**AcoustID says “invalid API key”.** One key belongs to the application, the other one to you. They are
+easily mixed up. See [Recognize by sound](#recognize-by-sound).
+
+**The database is large.** Old covers are kept for undoing. *Discard* previews you do not need.
 
 **Something is wrong.** Please open an [issue](https://github.com/gbomacfly/groovelint/issues) with the
 version from the top bar and the lines from `docker compose logs groovelint`. For security problems,

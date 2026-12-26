@@ -86,6 +86,15 @@ enum Command {
             value_name = "SECONDS"
         )]
         settle_seconds: u32,
+        /// Names such as music.example.org under which it may be opened without a password;
+        /// addresses, names without a dot and names such as nas.local always work
+        #[arg(
+            long = "host",
+            env = "GROOVELINT_HOSTS",
+            value_delimiter = ',',
+            value_name = "NAME"
+        )]
+        hosts: Vec<String>,
     },
     /// Check whether the web UI answers (for the container health check)
     #[command(hide = true)]
@@ -218,6 +227,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             listen,
             scan_hours,
             settle_seconds,
+            hosts,
         } => {
             let libraries = select(&db, &dirs)?;
             drop(out);
@@ -229,6 +239,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 listen,
                 scan_hours,
                 settle: Duration::from_secs(settle_seconds.into()),
+                hosts: hosts.iter().map(|h| h.trim().to_owned()).collect(),
             })?;
             return Ok(ExitCode::SUCCESS);
         }

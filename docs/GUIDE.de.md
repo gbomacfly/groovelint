@@ -21,6 +21,8 @@ deren Tag.
 - [ID3v1 und ID3v2](#id3v1-und-id3v2)
 - [Vorschau und Undo](#vorschau-und-undo)
 - [Backup und Umzug](#backup-und-umzug)
+- [Was ins Internet geht](#was-ins-internet-geht)
+- [Hinter einem Reverse Proxy](#hinter-einem-reverse-proxy)
 - [Funktionen abschalten](#funktionen-abschalten)
 - [Fragen und Probleme](#fragen-und-probleme)
 
@@ -555,6 +557,40 @@ denselben Pfad hat; lass also die rechte Seite des Volumes gleich, z. B. `:/musi
 [Changelog](../CHANGELOG.md). Willst du zurückkönnen, mach vorher ein Backup:
 `docker exec groovelint /groovelint backup`.
 
+## Was ins Internet geht
+
+Nichts, bis du es einschaltest. Jeder Dienst hat unter *Settings* einen eigenen Schalter. Wer gefragt wird,
+sieht auch deine IP-Adresse.
+
+| Dienst | Wofür | Was gesendet wird |
+|---|---|---|
+| MusicBrainz | Bibliotheksseiten, Matching, Länder, Cover | Namen von Künstlern, Alben und Tracks, IDs aus Tags |
+| Wikipedia, Wikidata, Wikimedia Commons | Texte und Bilder der Bibliotheksseiten | der Eintrag, den MusicBrainz nennt |
+| Cover Art Archive | Cover | die ID des Albums bei MusicBrainz |
+| Deezer, iTunes | Cover | Künstler und Titel |
+| AcoustID | Erkennen am Klang | Fingerabdruck und Länge der Datei, deine beiden Keys |
+| Ziele von rclone | Backups | die Backup-Datei |
+
+Deine Musik selbst wird nie gesendet. Es gibt keine Statistiken, und groovelint sucht nicht nach Updates. Dein
+Browser lädt alles nur von groovelint, auch Bilder aus dem Netz.
+
+## Hinter einem Reverse Proxy
+
+groovelint kann selbst kein HTTPS, das übernimmt ein Reverse Proxy wie Nginx Proxy Manager, Traefik oder
+Caddy. Leite den Namen per HTTP an Port 3230 weiter und lass den Namen (`Host`) unverändert. groovelint braucht
+einen eigenen Namen, ein Pfad wie `/groovelint` geht noch nicht. Erlaube 16 MB für hochgeladene Cover (Nginx:
+`client_max_body_size 16m;`).
+
+**Setz ein Passwort.** Ohne antwortet groovelint nur auf Adressen, Namen ohne Punkt und Namen aus Heimnetzen
+wie `nas.local`, `nas.lan` oder `nas.fritz.box`. Sonst könnte jede Webseite ihrem eigenen Namen die Adresse
+deines Servers geben und über deinen Browser Dateien ändern. Kümmert sich dein Proxy um die Anmeldung, erlaub
+stattdessen seinen Namen:
+
+```yaml
+    environment:
+      GROOVELINT_HOSTS: music.example.org
+```
+
 ## Funktionen abschalten
 
 Unter *Settings → Features* wählst du, was du brauchst. Abgeschaltetes verschwindet aus dem Menü.
@@ -582,6 +618,24 @@ ist.
 `iTunNORM` von iTunes, gehören anderen Programmen und stehen unter *Other data*.
 
 **Eine neue Datei taucht nicht auf.** Drück *Scan now*. Die automatische Überwachung ist geplant.
+
+**Die Seite sagt „Set a password first“.** Du hast groovelint unter einem Namen geöffnet, den es nicht kennt,
+siehe [Hinter einem Reverse Proxy](#hinter-einem-reverse-proxy).
+
+**Ich habe das Passwort vergessen.** Lösch `login.json` im Ordner `config` und starte den Container neu.
+
+**MusicBrainz ist nicht erreichbar oder überlastet.** Es erlaubt eine Frage pro Sekunde und ist manchmal
+überlastet. Was schon bekannt ist, bleibt. Versuch es später noch einmal; Läufe im Hintergrund machen dort
+weiter, wo sie aufgehört haben.
+
+**Das Matching findet nichts oder das falsche Album.** Korrigier Künstler und Titel unter *Look for something
+else* oder füg die Adresse von MusicBrainz ein. *Not this album* hält ein falsches fern.
+
+**AcoustID meldet „invalid API key“.** Ein Key gehört zur Anwendung, der andere dir. Sie sind leicht
+verwechselt. Siehe [Am Klang erkennen](#am-klang-erkennen).
+
+**Die Datenbank ist groß.** Alte Cover bleiben fürs Undo erhalten. Verwirf mit *Discard* Vorschauen, die du
+nicht brauchst.
 
 **Etwas stimmt nicht.** Eröffne bitte ein [Issue](https://github.com/gbomacfly/groovelint/issues) mit der
 Version aus der oberen Leiste und den Zeilen aus `docker compose logs groovelint`. Sicherheitsprobleme:

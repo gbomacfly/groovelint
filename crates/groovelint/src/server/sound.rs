@@ -26,6 +26,8 @@ pub struct Place {
 
 /// A file and what it sounds like.
 pub struct Row {
+    /// Whether listening makes sense.
+    pub can: bool,
     pub file: File,
     /// `None`: nobody has listened to it yet.
     pub heard: Option<Vec<Recording>>,
@@ -51,6 +53,12 @@ pub struct SoundPage {
 
 fn duration_of(f: &File) -> i64 {
     f.track.as_ref().map_or(0, |t| t.duration_ms)
+}
+
+/// Not every kind of file, and not what is too short to be recognized.
+pub(super) fn can_hear(f: &File) -> bool {
+    let length = duration_of(f);
+    supported(&f.path) && (length == 0 || length >= 10_000)
 }
 
 fn heard_of(app: &App, f: &File) -> Option<Vec<Recording>> {
@@ -87,6 +95,7 @@ fn row(app: &App, file: File) -> Row {
     let clear = all.first().is_some_and(|r| r.score >= CLEAR);
     let choice = (!agrees && empty && clear).then_some(0);
     Row {
+        can: can_hear(&file),
         file,
         heard,
         choice,
@@ -157,7 +166,7 @@ pub(super) async fn change(State(app): State<Arc<App>>, body: Bytes) -> Reply {
             "stop" => lock(&app.online.sound_job).progress.stop = true,
             "listen" => {
                 let again = field(&form, "again").is_some();
-                files.retain(|f| again || heard_of(&app, f).is_none());
+                files.retain(|f| can_hear(f) && (again || heard_of(&app, f).is_none()));
                 start(&app, (lib, folder), &all.library.path, files)?;
             }
             "plan" => {
@@ -282,7 +291,7 @@ pub(super) fn listen_now(
     album: &Album<'_>,
 ) -> std::result::Result<(), String> {
     let config = app.view().config.online.clone();
-    for f in album.files.iter().filter(|f| supported(&f.path)) {
+    for f in album.files.iter().filter(|f| can_hear(f)) {
         if lock(&app.online.match_job).stop {
             break;
         }

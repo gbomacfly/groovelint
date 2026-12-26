@@ -26,10 +26,46 @@ pub(super) async fn protect(State(app): State<Arc<App>>, request: Request, next:
         ),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "same-origin"),
+        // no other website may embed pictures or music
+        (
+            header::HeaderName::from_static("cross-origin-resource-policy"),
+            "same-origin",
+        ),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
     }
     response
+}
+
+/// Without a password, a website could give its own name the address of this server and
+/// would then be allowed everything. So only names count that nobody on the internet can have.
+pub(super) fn trusted_host(headers: &HeaderMap, allowed: &[String]) -> bool {
+    const PRIVATE: [&str; 9] = [
+        ".local",
+        ".lan",
+        ".home",
+        ".internal",
+        ".intranet",
+        ".localhost",
+        ".home.arpa",
+        ".test",
+        ".fritz.box",
+    ];
+    let Some(host) = headers.get(header::HOST) else {
+        // browsers always send it
+        return true;
+    };
+    let Ok(host) = host.to_str() else {
+        return false;
+    };
+    let name = host_name(host).trim_end_matches('.').to_ascii_lowercase();
+    let address = name.trim_start_matches('[').trim_end_matches(']');
+    address.parse::<std::net::IpAddr>().is_ok()
+        || !name.contains('.')
+        || PRIVATE.iter().any(|p| name.ends_with(p))
+        || allowed
+            .iter()
+            .any(|a| a == "*" || a.eq_ignore_ascii_case(&name))
 }
 
 /// The answer if a login is needed first.
@@ -41,13 +77,26 @@ async fn refused(
 ) -> Option<Response> {
     let path = uri.path();
     let open = matches!(path, "/login" | "/health") || path.starts_with("/static/");
-    if open || !app.login.needed() {
+    if open {
         return None;
+    }
+    if !app.login.needed() {
+        if trusted_host(&headers, &app.hosts) {
+            return None;
+        }
+        let host = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+        let page = html(ui::access::unknown_host(host_name(
+            host.unwrap_or_default(),
+        )));
+        return Some((StatusCode::FORBIDDEN, page).into_response());
     }
     if session(&headers).is_some_and(|t| app.login.knows(t)) {
         return None;
     }
     if let Some(password) = basic(&headers) {
+        if app.login.busy() {
+            return Some(busy());
+        }
         let app = app.clone();
         let right = tokio::task::spawn_blocking(move || app.login.is_right(&password));
         if right.await.unwrap_or(false) {
@@ -69,6 +118,11 @@ async fn refused(
         .append_pair("next", next)
         .finish();
     Some(Redirect::to(&format!("/login?{query}")).into_response())
+}
+
+fn busy() -> Response {
+    let text = "too many attempts, try again in a few seconds";
+    (StatusCode::TOO_MANY_REQUESTS, text).into_response()
 }
 
 fn session(headers: &HeaderMap) -> Option<&str> {
@@ -140,6 +194,9 @@ pub(super) async fn login(State(app): State<Arc<App>>, headers: HeaderMap, body:
     let form = fields(&body);
     let password = field(&form, "password").unwrap_or_default().to_owned();
     let next = local(field(&form, "next").unwrap_or("/")).to_owned();
+    if app.login.busy() {
+        return Ok(busy());
+    }
     let token = blocking(move || match app.login.is_right(&password) {
         true => app.login.open_session().map(Some),
         false => Ok(None),

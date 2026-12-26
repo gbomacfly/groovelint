@@ -10,11 +10,35 @@ preview. Self-hosted, written in Rust, built for speed. The idea comes from
 [bliss](https://www.blisshq.com/); groovelint is an independent project and shares no
 code with it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/problems-dark.png">
+  <img src="docs/images/problems-light.png" alt="List of albums with problems such as missing covers, gaps in the track numbers and different spellings">
+</picture>
+
+- **Check:** missing tags and covers, gaps, different spellings and more, with rules you can switch off
+- **Fix:** edit tags of many files, merge genres, change covers, sort files into folders
+- **Complete:** compare albums with MusicBrainz, find covers online, recognize files by their sound
+- **Use:** playlists, smart playlists, a player, copies for DJ software and USB sticks
+
 > [!NOTE]
-> **Read-only until you allow changes.** So far groovelint can edit tags, merge genres, fill in
-> tags from file names, change covers and sort files into folders, with preview and undo. Next come
-> playlists and export (v0.4) and matching (v0.5). Plan:
-> [Roadmap (German)](docs/ROADMAP.de.md).
+> **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
+> change has a preview and can be undone. Next: watching folders and working with Lidarr, Jellyfin and
+> others (v0.6). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
+
+<details>
+<summary>More pictures</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.png">
+  <img src="docs/images/files-light.png" alt="File browser with a list of tracks, the cover and fields for the tags">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/matching-dark.png">
+  <img src="docs/images/matching-light.png" alt="Comparison of an album with MusicBrainz, with a score and the reasons">
+</picture>
+
+</details>
 
 > [!WARNING]
 > **Fully "vibe-coded".** All code, tests and this README were written by an AI
@@ -49,12 +73,15 @@ The web UI is explained in the **[user guide](docs/GUIDE.md)**. On the command l
 
 ```sh
 groovelint serve /path/to/music          # web UI on http://127.0.0.1:3230
+groovelint scan /path/to/music           # only read new and changed files
 groovelint check /path/to/music          # scan and list all problems
 groovelint check                         # again, reads only what has changed
 groovelint check --json > report.json
 groovelint check --no-scan | less        # result of the last scan
 groovelint libraries                     # known music folders
 groovelint forget /path/to/music         # remove one from the database
+groovelint export "USB stick" --dry-run  # see the guide
+groovelint backup                        # now; "restore FILE" puts one back
 ```
 
 Exit codes: `0` no problems, `1` problems found, `2` error. The database is
@@ -123,7 +150,10 @@ the new paths. See the [guide](docs/GUIDE.md#sorting-files).
 fill themselves by rules. **Export** makes lists as CSV, web page or JSON, and keeps copies for DJ software,
 USB sticks and car radios up to date. Copies for DJ software keep their place and cue points. See the [guide](docs/GUIDE.md#playlists).
 
-**Covers** copies a cover from the same or another album, or takes an uploaded picture, for
+**Matching** compares whole albums with MusicBrainz, shows the reasons, and takes over what you choose.
+**Recognize by sound** does it for files without tags. See the [guide](docs/GUIDE.md#matching).
+
+**Covers** finds covers online, copies a cover from the same or another album, or takes an uploaded picture, for
 the cover file and the tags. Old covers stay in the database for undoing, so it grows with
 every changed cover.
 
@@ -147,7 +177,8 @@ docker compose up -d
 
 Restoring keeps the present files under another name. With rclone, a file can also be fetched
 directly: `restore target:folder/file`. The backup contains neither your music nor passwords
-nor the access data of external targets (`rclone.conf`).
+nor the access data of external targets (`rclone.conf`). Keys for AcoustID are in it, as they belong to
+the settings.
 
 ## Login
 
@@ -244,6 +275,22 @@ folder = "Techno/My Mixes"
 artist = "The Hacker"
 rule = "cover-missing"
 ```
+
+### Environment variables
+
+For `docker-compose.yaml`. On the command line, most of them are also options, see `groovelint serve --help`.
+
+| Variable | Meaning | In the image |
+|---|---|---|
+| `GROOVELINT_HOSTS` | names under which it may be opened without a password, such as `music.example.org`; several with commas, see the [guide](docs/GUIDE.md#behind-a-reverse-proxy) | – |
+| `GROOVELINT_PASSWORD`, `GROOVELINT_PASSWORD_FILE` | password for the login; then it cannot be changed in the web UI | – |
+| `GROOVELINT_SCAN_HOURS` | hours between two scans, 0: only on request | `6` |
+| `GROOVELINT_SETTLE_SECONDS` | how long a new file must be unchanged before it is sorted | `60` |
+| `GROOVELINT_BACKUP` | folder for backups | `/backup` |
+| `GROOVELINT_DB` | database; everything else lies next to it | `/config/groovelint.db` |
+| `GROOVELINT_CONFIG` | configuration file | `/config/groovelint.toml` |
+| `GROOVELINT_LISTEN` | address and port | `0.0.0.0:3230` |
+| `TZ` | time zone for the backups | UTC |
 
 ## Security
 

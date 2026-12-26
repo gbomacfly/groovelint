@@ -10,10 +10,35 @@ reparieren. Selbst gehostet, in Rust, auf Geschwindigkeit ausgelegt. Die Idee st
 [bliss](https://www.blisshq.com/); groovelint ist ein eigenständiges Projekt und enthält
 keinen Code davon.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/problems-dark.png">
+  <img src="docs/images/problems-light.png" alt="Liste von Alben mit Problemen wie fehlenden Covern, Lücken in der Nummerierung und verschiedenen Schreibweisen">
+</picture>
+
+- **Prüfen:** fehlende Tags und Cover, Lücken, verschiedene Schreibweisen und mehr, jede Regel abschaltbar
+- **Reparieren:** Tags vieler Dateien ändern, Genres zusammenführen, Cover tauschen, Dateien in Ordner sortieren
+- **Ergänzen:** Alben mit MusicBrainz vergleichen, Cover online finden, Dateien am Klang erkennen
+- **Nutzen:** Playlists, Smart Playlists, Player, Kopien für DJ-Software und USB-Sticks
+
 > [!NOTE]
-> **Liest nur, bis du Änderungen erlaubst.** Bisher kann groovelint Tags bearbeiten,
-> Genres zusammenführen, Tags aus Dateinamen ergänzen, Cover ändern und Dateien in Ordner
-> sortieren, mit Vorschau und Undo. Es folgen Playlists und Export (v0.4) und Abgleich im Netz (v0.5). Plan: [Roadmap](docs/ROADMAP.de.md).
+> **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
+> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: Ordner überwachen und das
+> Zusammenspiel mit Lidarr, Jellyfin und anderen (v0.6). Plan: [Roadmap](docs/ROADMAP.de.md).
+
+<details>
+<summary>Mehr Bilder</summary>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.png">
+  <img src="docs/images/files-light.png" alt="Dateibrowser mit Trackliste, Cover und Feldern für die Tags">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/matching-dark.png">
+  <img src="docs/images/matching-light.png" alt="Vergleich eines Albums mit MusicBrainz, mit Bewertung und Gründen">
+</picture>
+
+</details>
 
 > [!WARNING]
 > **Komplett „vibe-gecoded“.** Code, Tests und dieses README stammen von einer KI
@@ -48,12 +73,15 @@ Die Web-UI erklärt die **[Anleitung](docs/GUIDE.de.md)**. Auf der Kommandozeile
 
 ```sh
 groovelint serve /pfad/zur/musik         # Web-UI auf http://127.0.0.1:3230
+groovelint scan /pfad/zur/musik          # nur neue und geänderte Dateien lesen
 groovelint check /pfad/zur/musik         # scannen und alle Probleme auflisten
 groovelint check                         # noch einmal, liest nur Geändertes
 groovelint check --json > bericht.json
 groovelint check --no-scan | less        # Ergebnis des letzten Scans
 groovelint libraries                     # bekannte Musikordner
 groovelint forget /pfad/zur/musik        # einen aus der Datenbank entfernen
+groovelint export "USB stick" --dry-run  # siehe Anleitung
+groovelint backup                        # sofort; "restore DATEI" spielt eins zurück
 ```
 
 Exit-Codes: `0` keine Probleme, `1` Probleme gefunden, `2` Fehler. Die Datenbank ist
@@ -126,7 +154,10 @@ Cue-Sheets bekommen die neuen Pfade. Mehr in der [Anleitung](docs/GUIDE.de.md#da
 Playlists, die sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
 für DJ-Software, USB-Sticks und Autoradios aktuell. Kopien für DJ-Software behalten Platz und Cue-Punkte. Mehr in der [Anleitung](docs/GUIDE.de.md#playlists).
 
-**Covers** übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
+**Matching** vergleicht ganze Alben mit MusicBrainz, nennt die Gründe und übernimmt, was du auswählst.
+**Recognize by sound** macht das für Dateien ohne Tags. Siehe [Anleitung](docs/GUIDE.de.md#matching).
+
+**Covers** findet Cover online, übernimmt ein Cover aus demselben oder einem anderen Album oder ein hochgeladenes
 Bild, für die Bilddatei im Ordner und für die Tags. Alte Cover bleiben fürs Undo in der
 Datenbank, sie wächst also mit jedem geänderten Cover.
 
@@ -151,7 +182,8 @@ docker compose up -d
 
 Beim Wiederherstellen bleiben die bisherigen Dateien unter anderem Namen erhalten. Mit rclone
 geht es auch direkt vom Ziel: `restore ziel:ordner/datei`. Nicht im Backup sind deine Musik,
-Passwörter und die Zugangsdaten externer Ziele (`rclone.conf`).
+Passwörter und die Zugangsdaten externer Ziele (`rclone.conf`). Keys für AcoustID sind drin, denn sie
+gehören zu den Einstellungen.
 
 ## Login
 
@@ -248,6 +280,23 @@ folder = "Techno/Meine Mixe"
 artist = "The Hacker"
 rule = "cover-missing"
 ```
+
+### Umgebungsvariablen
+
+Für `docker-compose.yaml`. Auf der Kommandozeile gibt es die meisten auch als Option, siehe
+`groovelint serve --help`.
+
+| Variable | Bedeutung | Im Image |
+|---|---|---|
+| `GROOVELINT_HOSTS` | Namen, unter denen es ohne Passwort geöffnet werden darf, z. B. `music.example.org`; mehrere mit Komma, siehe [Anleitung](docs/GUIDE.de.md#hinter-einem-reverse-proxy) | – |
+| `GROOVELINT_PASSWORD`, `GROOVELINT_PASSWORD_FILE` | Passwort fürs Login; in der Web-UI ist es dann nicht änderbar | – |
+| `GROOVELINT_SCAN_HOURS` | Stunden zwischen zwei Scans, 0: nur auf Wunsch | `6` |
+| `GROOVELINT_SETTLE_SECONDS` | wie lange eine neue Datei unverändert sein muss, bevor sie sortiert wird | `60` |
+| `GROOVELINT_BACKUP` | Ordner für Backups | `/backup` |
+| `GROOVELINT_DB` | Datenbank; alles andere liegt daneben | `/config/groovelint.db` |
+| `GROOVELINT_CONFIG` | Konfigurationsdatei | `/config/groovelint.toml` |
+| `GROOVELINT_LISTEN` | Adresse und Port | `0.0.0.0:3230` |
+| `TZ` | Zeitzone für die Backups | UTC |
 
 ## Sicherheit
 

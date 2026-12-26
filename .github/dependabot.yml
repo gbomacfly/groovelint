@@ -13,3 +13,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  # rclone in the larger image
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly

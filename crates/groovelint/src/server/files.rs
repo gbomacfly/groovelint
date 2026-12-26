@@ -135,7 +135,7 @@ fn list(app: &App, mut place: Place) -> Result<Listing> {
         search: place.q.clone(),
         sort: place.sort,
         descending: place.desc.is_some(),
-        offset: place.page.saturating_mul(ROWS),
+        offset: place.page.min(1 << 32) * ROWS,
         limit: ROWS,
     };
     // without a choice on the left, everything would be listed

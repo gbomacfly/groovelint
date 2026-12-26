@@ -122,6 +122,15 @@ pub fn scan_text(s: &ScanState) -> String {
 
 fn header(app: &App, view: &View, back: &str) -> Html {
     let scan = app.scan_state();
+    // where the page belongs in the menu
+    let place = back.split(['/', '?']).nth(1).unwrap_or_default();
+    let place = match place {
+        "folder" => "",
+        "cover" => "covers",
+        "backup" | "access" => "settings",
+        p => p,
+    };
+    let here = |url: &str| (url[1..] == *place).then_some("page");
     html! {
         header .top {
             a .brand href="/" { img src="/static/icon.svg" alt="" width="24" height="24"; "groovelint" }
@@ -132,7 +141,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                 button disabled[scan.running] { "Scan now" }
             }
             nav {
-                a href="/" { "Problems" }
+                a href="/" aria-current=[here("/")] { "Problems" }
                 @for (feature, url, title) in [
                     (Feature::Library, "/library", "Library"),
                     (Feature::Files, "/files", "Files"),
@@ -145,10 +154,10 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                     (Feature::Export, "/export", "Export"),
                     (Feature::Actions, "/groups", "Actions"),
                 ] {
-                    @if view.config.has(feature) { a href=(url) { (title) } }
+                    @if view.config.has(feature) { a href=(url) aria-current=[here(url)] { (title) } }
                 }
-                a href="/changes" { "Changes" }
-                a href="/settings" { "Settings" }
+                a href="/changes" aria-current=[here("/changes")] { "Changes" }
+                a href="/settings" aria-current=[here("/settings")] { "Settings" }
                 a href={ (GUIDE) "v" (VERSION) "/docs/GUIDE.md" } rel="noreferrer" { "Help" }
             }
         }
