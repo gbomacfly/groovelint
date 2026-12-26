@@ -214,6 +214,7 @@ fn feature_of(path: &str) -> Option<Feature> {
         "match" | "sound" => Some(Feature::Matching),
         "covers" => Some(Feature::Covers),
         "analysis" => Some(Feature::Analysis),
+        "duplicates" => Some(Feature::Duplicates),
         "sort" => Some(Feature::Sort),
         "playlists" => Some(Feature::Playlists),
         "export" => Some(Feature::Export),

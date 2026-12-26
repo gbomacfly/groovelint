@@ -15,6 +15,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Recognize by sound](#recognize-by-sound)
 - [Covers](#covers)
 - [BPM and key](#bpm-and-key)
+- [Duplicates](#duplicates)
 - [Sorting files](#sorting-files)
 - [Playlists](#playlists)
 - [Export](#export)
@@ -353,6 +354,45 @@ tracks made for the test. Live music, classical music and very
 quiet pieces often have no result, or an unsure one.
 
 MP3, FLAC, Ogg Vorbis, WAV, AIFF, AAC and M4A can be listened to, Opus, APE, Musepack, WavPack and DSD cannot yet.
+
+## Duplicates
+
+*Tidy up → Duplicates* finds the same recording twice by comparing the sound, whatever names and tags say: as FLAC and MP3 in
+one folder, as a copy in *Downloads*, or as a whole second album. All of it happens on your server.
+
+1. Press *Listen to … files*. groovelint listens to one minute of every file, and to all of it where something could be the
+   same.
+2. Look at the lists and tick what should go.
+3. Press *Preview: ticked files to the trash* and apply it.
+
+| List | What is in it | Ticked at first |
+|---|---|---|
+| Twice the same | the same recording at the same place of an album, or a file without an album | everything but the best |
+| Better have a look | almost the same: a muted word, another ending, or a title that names another version | nothing |
+| On several albums | the same recording on an album and a compilation, or on two editions | nothing |
+
+Remixes, live recordings and longer versions are other recordings, so they do not appear at all. *Keep all, no duplicates*
+removes a group from the lists for good.
+
+**What stays:** files in folders of your choice first, then file types of your choice, both in the settings of the page.
+Otherwise lossless before lossy, then the higher quality, then the file with more tags, then the older one. Files that
+Lidarr or another program manages (*Settings → Other programs*) always stay. groovelint does not notice yet whether a FLAC was made
+from an MP3; that comes with the check of quality.
+
+### Trash
+
+Nothing is deleted at once. Files go to the hidden folder `.groovelint-trash` in the same music folder, so they still take up space.
+Lyrics go along, and covers too if no music is left in the folder. Playlists and cue sheets then name the file that stays.
+
+- **Bring back:** *Duplicates → Open the trash*, or *Undo* under *Changes*. The files go back to where they were, and are known as
+  before.
+- **Delete for good:** by hand on the same page, after a question. Or by itself after as many days as you set, at least 7. That is
+  off by default.
+- As long as something is in the trash, the data for undoing it is not tidied up either.
+
+For safety, one file of each group always stays, and groovelint checks right before every move that it is really there.
+
+MP3, FLAC, Ogg Vorbis, WAV, AIFF, AAC and M4A can be compared, from 10 seconds of length. Opus, APE, Musepack, WavPack and DSD cannot yet.
 
 ## Sorting files
 

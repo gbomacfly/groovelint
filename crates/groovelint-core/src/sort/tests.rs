@@ -222,7 +222,7 @@ fn companions_come_along() {
         .plans
         .iter()
         .filter_map(|p| match &p.after {
-            Values::Place { place } => Some(format!("{} -> {place}", p.path.display())),
+            Values::Place { place, .. } => Some(format!("{} -> {place}", p.path.display())),
             _ => None,
         })
         .filter(|m| !m.contains(".mp3"))

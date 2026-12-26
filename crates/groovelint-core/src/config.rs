@@ -4,6 +4,7 @@ use crate::album::{key, Album};
 use crate::analysis::Analysis;
 use crate::check::{REQUIRED, RULES};
 use crate::connect::Connect;
+use crate::duplicates::Duplicates;
 use crate::edit::id3v1::Sync;
 use crate::export::Profile;
 use crate::inbox::Inbox;
@@ -59,6 +60,7 @@ pub struct Config {
     pub tdarr: Tdarr,
     pub tidy: Tidy,
     pub analysis: Analysis,
+    pub duplicates: Duplicates,
     pub ignore: Vec<Ignore>,
 }
 
@@ -88,6 +90,7 @@ impl Default for Config {
             tdarr: Tdarr::default(),
             tidy: Tidy::default(),
             analysis: Analysis::default(),
+            duplicates: Duplicates::default(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -106,6 +109,7 @@ pub enum Feature {
     Matching,
     Covers,
     Analysis,
+    Duplicates,
     Sort,
     Playlists,
     Export,
@@ -116,7 +120,7 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Library,
         Self::Files,
         Self::Listen,
@@ -125,6 +129,7 @@ impl Feature {
         Self::Matching,
         Self::Covers,
         Self::Analysis,
+        Self::Duplicates,
         Self::Sort,
         Self::Playlists,
         Self::Export,
@@ -145,6 +150,7 @@ impl Feature {
             Self::Matching => "matching",
             Self::Covers => "covers",
             Self::Analysis => "analysis",
+            Self::Duplicates => "duplicates",
             Self::Sort => "sort",
             Self::Playlists => "playlists",
             Self::Export => "export",
@@ -165,6 +171,7 @@ impl Feature {
             Self::Matching => t!("Matching"),
             Self::Covers => t!("Covers"),
             Self::Analysis => t!("BPM and key"),
+            Self::Duplicates => t!("Duplicates"),
             Self::Sort => t!("Sort"),
             Self::Playlists => t!("Playlists"),
             Self::Export => t!("Export"),
@@ -184,6 +191,9 @@ impl Feature {
             Self::FileNames => t!("Fill in tags from the names of files and folders"),
             Self::Matching => t!("Compare albums with MusicBrainz and take over its tags"),
             Self::Covers => t!("Choose, embed and save covers"),
+            Self::Duplicates => {
+                t!("Find the same recording twice, by its sound, and move it to a trash")
+            }
             Self::Analysis => t!("Find tempo and key in the sound and write them for DJ software"),
             Self::Sort => t!("Move files to folders built from their tags"),
             Self::Playlists => t!("Create and repair playlists, also by rules"),
@@ -531,6 +541,7 @@ impl Config {
         self.tdarr.check_all()?;
         self.tidy.check()?;
         self.analysis.check()?;
+        self.duplicates.check()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {
                 return Err(t!("every action group needs its own name").to_owned());

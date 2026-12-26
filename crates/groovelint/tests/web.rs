@@ -5608,3 +5608,147 @@ fn a_database_from_before_bpm() {
     assert_eq!(uid(&s), known);
     assert!(s.get("/analysis?show=all").body.contains("125"));
 }
+
+#[test]
+fn duplicates_go_to_the_trash_and_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    let put = |path: &str, data: &[u8], album: &str| {
+        let path = music.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, data).unwrap();
+        if !album.is_empty() {
+            let new: Fields = [
+                (Field::Album, vec![album.to_owned()]),
+                (Field::Title, vec!["One".to_owned()]),
+            ]
+            .into();
+            edit::write(&path, 1, &new).unwrap();
+        }
+    };
+    let track = club_track(40);
+    // the same samples from behind are another recording
+    let mut other = track.clone();
+    other[44..].reverse();
+    put("Aura/1.wav", &track, "Aura");
+    put("Downloads/copy.wav", &track, "");
+    put("Hits/7.wav", &track, "Hits");
+    put("Else/x.wav", &other, "Else");
+    fs::write(music.join("Downloads/cover.jpg"), "x").unwrap();
+    fs::write(music.join("mix.m3u8"), "Downloads/copy.wav\nElse/x.wav\n").unwrap();
+    let s = Server::start_in(dir);
+    let there = |p: &str| s.music().join(p).exists();
+    let list = || fs::read_to_string(s.music().join("mix.m3u8")).unwrap();
+    let listen = || {
+        assert_eq!(s.post("/duplicates", "action=listen").status, 303);
+        wait_for("listened", || {
+            !s.get("/duplicates").body.contains("id=\"lookup\"")
+        });
+    };
+    listen();
+    let page = s.get("/duplicates").body;
+    assert!(page.contains("4 of 4 files listened to"), "{page}");
+    assert!(page.contains("Aura/1.wav") && page.contains("Downloads/copy.wav"));
+    assert!(!page.contains("Hits/7.wav") && !page.contains("Else/x.wav"));
+    let albums = s.get("/duplicates?show=albums").body;
+    assert!(albums.contains("Hits/7.wav") && !albums.contains(" checked"));
+    assert!(s.get("/activity").body.contains("Find duplicates"));
+
+    // without permission, nothing can be ticked
+    let uid = |page: &str, path: &str| -> String {
+        let at = page.find(&format!(">{path}</a>")).unwrap();
+        let start = page[..at].rfind("name=\"f\" value=\"").unwrap() + 16;
+        page[start..].split('"').next().unwrap().to_owned()
+    };
+    let copy = uid(&page, "Downloads/copy.wav");
+    let first = uid(&page, "Aura/1.wav");
+    let chosen = format!("action=chosen&show=same&f={copy}");
+    assert_eq!(s.post("/duplicates", &chosen).status, 400);
+    s.allow_changes();
+    let both = s.post("/duplicates", &format!("{chosen}&f={first}"));
+    assert!(
+        both.body.contains("one of them has to stay"),
+        "{}",
+        both.body
+    );
+
+    let preview = |form: &str| {
+        let a = s.post("/duplicates", form);
+        let to = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        to.unwrap_or_else(|| panic!("{}", a.body)).to_owned()
+    };
+    let run = preview(&chosen);
+    assert!(there("Downloads/copy.wav"), "only a preview");
+    assert!(s.get(&run).body.contains("These files go to the trash"));
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    assert!(!there("Downloads") && there("Aura/1.wav") && there("Hits/7.wav"));
+    assert_eq!(list(), "Aura/1.wav\nElse/x.wav\n");
+    let trash = s.get("/duplicates/trash").body;
+    assert!(trash.contains("Downloads/copy.wav") && trash.contains("Downloads/cover.jpg"));
+    assert!(trash.contains("stayed: Aura/1.wav"));
+    s.post("/scan", "");
+    s.wait_until_idle();
+    assert!(!s.get("/files?view=genre&value=").body.contains("copy.wav"));
+    // the data for it may not go, however old it is
+    {
+        let db = rusqlite::Connection::open(s.dir.path().join("g.db")).unwrap();
+        db.busy_timeout(Duration::from_secs(10)).unwrap();
+        let sql = "UPDATE run SET created = created - 9000000, applied = applied - 9000000";
+        db.execute(sql, []).unwrap();
+    }
+    assert!(s.get("/database").body.contains("no data for undoing"));
+
+    let item = |path: &str| -> String {
+        let trash = s.get("/duplicates/trash").body;
+        let at = trash.find(&format!("Choose {path}")).unwrap();
+        let start = trash[..at].rfind("value=\"").unwrap() + 7;
+        trash[start..].split('"').next().unwrap().to_owned()
+    };
+    let back = format!("action=restore&c={}", item("Downloads/copy.wav"));
+    assert_eq!(s.post("/duplicates/trash", &back).status, 303);
+    s.wait_until_idle();
+    assert!(there("Downloads/copy.wav"));
+    let page = s.get("/duplicates").body;
+    assert!(page.contains("4 of 4 files listened to"), "known as before");
+    assert!(page.contains("Downloads/copy.wav"));
+
+    // away with it for good
+    s.post(&preview(&chosen), "action=apply");
+    s.wait_until_idle();
+    let gone = item("Downloads/copy.wav");
+    let asked = s.post("/duplicates/trash", &format!("action=delete&c={gone}"));
+    assert!(asked.body.contains("Delete 1 file for good?"));
+    let in_trash = || {
+        let all = walkdir::WalkDir::new(s.music().join(".groovelint-trash"));
+        let all = all.into_iter().flatten();
+        all.filter(|e| e.file_name() == "copy.wav").count()
+    };
+    assert_eq!(in_trash(), 1, "asks first");
+    let sure = s.post("/duplicates/trash", &format!("action=sure&c={gone}"));
+    assert_eq!(sure.status, 303);
+    assert_eq!(in_trash(), 0);
+    assert!(there("Aura/1.wav") && there("Hits/7.wav") && there("Else/x.wav"));
+
+    // somebody wants both
+    fs::create_dir_all(s.music().join("Downloads")).unwrap();
+    fs::write(s.music().join("Downloads/again.wav"), &track).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    listen();
+    let page = s.get("/duplicates").body;
+    let (a, b) = (uid(&page, "Downloads/again.wav"), uid(&page, "Aura/1.wav"));
+    s.post("/duplicates", &format!("show=same&apart={a},{b}"));
+    let page = s.get("/duplicates").body;
+    assert!(!page.contains("Downloads/again.wav") || !page.contains("Aura/1.wav"));
+
+    let set = "action=settings&formats=.AIFF,+flac&folders=DJ/&trash_days=30";
+    assert_eq!(s.post("/duplicates", set).status, 303);
+    let config = fs::read_to_string(s.dir.path().join("groovelint.toml")).unwrap();
+    assert!(
+        config.contains("trash_days = 30") && config.contains("\"aiff\""),
+        "{config}"
+    );
+    let short = s.post("/duplicates", "action=settings&trash_days=2");
+    assert_eq!(short.status, 400);
+}

@@ -344,7 +344,7 @@ pub(super) fn after_scan(app: &Arc<App>) {
 }
 
 /// Everything else should stay fast, so only half of the processors.
-fn threads() -> usize {
+pub(super) fn threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1))
 }
 
@@ -431,7 +431,7 @@ fn start(app: &Arc<App>, place: Option<&(i64, String)>, again: bool) -> Result<(
 }
 
 /// Others go first. On Linux, this is about the thread and not about the whole program.
-fn calm() {
+pub(super) fn calm() {
     #[cfg(target_os = "linux")]
     let _ = rustix::process::nice(10);
 }

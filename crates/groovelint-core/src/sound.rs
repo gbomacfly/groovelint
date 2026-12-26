@@ -10,7 +10,8 @@ use std::io::Read;
 use std::path::Path;
 use symphonia::core::audio::GenericAudioBufferRef;
 use symphonia::core::codecs::audio::well_known::{
-    CODEC_ID_PCM_S16BE, CODEC_ID_PCM_S16LE, CODEC_ID_PCM_S24BE, CODEC_ID_PCM_S24LE,
+    CODEC_ID_AAC, CODEC_ID_MP1, CODEC_ID_MP2, CODEC_ID_MP3, CODEC_ID_OPUS, CODEC_ID_PCM_S16BE,
+    CODEC_ID_PCM_S16LE, CODEC_ID_PCM_S24BE, CODEC_ID_PCM_S24LE, CODEC_ID_VORBIS,
 };
 use symphonia::core::codecs::audio::AudioDecoderOptions;
 use symphonia::core::errors::Error;
@@ -108,6 +109,22 @@ fn decode(
 }
 
 fn read(path: &Path) -> Result<String, String> {
+    let print = raw_print(path, SECONDS)?;
+    let packed = FingerprintCompressor::from(&Configuration::preset_test2()).compress(&print);
+    Ok(URL_SAFE_NO_PAD.encode(packed))
+}
+
+/// The fingerprint of so many seconds from the beginning, one number for each eighth of a
+/// second.
+pub(crate) fn raw_print(path: &Path, seconds: u64) -> Result<Vec<u32>, String> {
+    if !supported(path) {
+        return Err(n!("the sound of this file type cannot be read yet").to_owned());
+    }
+    std::panic::catch_unwind(|| numbers(path, seconds))
+        .unwrap_or_else(|_| Err(n!("the sound cannot be read").to_owned()))
+}
+
+fn numbers(path: &Path, seconds: u64) -> Result<Vec<u32>, String> {
     let config = Configuration::preset_test2();
     let mut printer = Fingerprinter::new(&config);
     let (mut rate, mut frames) = (0, 0u64);
@@ -124,7 +141,7 @@ fn read(path: &Path) -> Result<String, String> {
             }
         }
         sound.copy_to_vec_interleaved(&mut samples);
-        let left = (u64::from(rate) * SECONDS - frames) as usize;
+        let left = (u64::from(rate) * seconds - frames) as usize;
         let now = (samples.len() / channels).min(left);
         printer.consume(&samples[..now * channels]);
         frames += now as u64;
@@ -137,8 +154,49 @@ fn read(path: &Path) -> Result<String, String> {
         return Err("too short to be recognized".to_owned());
     }
     printer.finish();
-    let packed = FingerprintCompressor::from(&config).compress(printer.fingerprint());
-    Ok(URL_SAFE_NO_PAD.encode(packed))
+    Ok(printer.fingerprint().to_vec())
+}
+
+/// How good the sound can be at all.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Quality {
+    pub lossless: bool,
+    pub rate: u32,
+    /// Per sample; 0 where that says nothing.
+    pub bits: u32,
+}
+
+pub fn quality(path: &Path) -> Option<Quality> {
+    let read = || {
+        let source = MediaSourceStream::new(
+            Box::new(File::open(path).ok()?),
+            MediaSourceStreamOptions::default(),
+        );
+        let mut hint = Hint::new();
+        if let Some(e) = path.extension() {
+            hint.with_extension(&e.to_string_lossy().to_lowercase());
+        }
+        let (format, meta) = (FormatOptions::default(), MetadataOptions::default());
+        let format = symphonia::default::get_probe().probe(&hint, source, format, meta);
+        let format = format.ok()?;
+        let track = format.default_track(TrackType::Audio)?;
+        let codec = track.codec_params.as_ref()?.audio()?;
+        let lossy = [
+            CODEC_ID_MP1,
+            CODEC_ID_MP2,
+            CODEC_ID_MP3,
+            CODEC_ID_AAC,
+            CODEC_ID_VORBIS,
+            CODEC_ID_OPUS,
+        ];
+        let lossless = !lossy.contains(&codec.codec);
+        Some(Quality {
+            lossless,
+            rate: codec.sample_rate.unwrap_or(0),
+            bits: codec.bits_per_sample.filter(|_| lossless).unwrap_or(0),
+        })
+    };
+    std::panic::catch_unwind(read).ok().flatten()
 }
 
 /// The whole sound in mono, handed over piece by piece with its rate.

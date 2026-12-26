@@ -5,6 +5,7 @@ pub mod activity;
 pub mod analysis;
 pub mod backups;
 pub mod covers;
+pub mod duplicates;
 pub mod export;
 pub mod files;
 pub mod groups;
@@ -229,6 +230,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                     (Feature::Matching, "/match", t!("Matching")),
                     (Feature::Covers, "/covers", t!("Covers")),
                     (Feature::Analysis, "/analysis", t!("BPM and key")),
+                    (Feature::Duplicates, "/duplicates", t!("Duplicates")),
                     (Feature::Sort, "/sort", t!("Sort")),
                     (Feature::Actions, "/groups", t!("Actions")),
                     (Feature::Inbox, "/inbox", t!("Inbox")),
@@ -1293,7 +1295,9 @@ fn difference(run: i64, c: &Change) -> Html {
         (Values::Version { id3v2: old, .. }, Values::Version { id3v2: new, .. }) => {
             html! { del { "ID3v2." (old) } " → ID3v2." (new) }
         }
-        (Values::Place { .. }, Values::Place { place }) if before != after => sort::place(place),
+        (Values::Place { .. }, Values::Place { place, .. }) if before != after => {
+            sort::place(place)
+        }
         (Values::File { file: old }, Values::File { file: new }) if !is_cover(&c.plan.path) => {
             html! {
                 @match (old, new) {

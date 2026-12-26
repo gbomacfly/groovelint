@@ -10,6 +10,7 @@ pub mod conversion;
 pub mod cover;
 pub mod cue;
 pub mod db;
+pub mod duplicates;
 pub mod edit;
 pub mod export;
 pub mod filename;
@@ -31,6 +32,7 @@ pub mod tdarr;
 pub mod text;
 pub mod tidy;
 mod track;
+pub mod trash;
 mod walk;
 
 pub use track::{cover_size, embedded_cover, read_track, Track};

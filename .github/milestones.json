@@ -311,7 +311,8 @@
       },
       {
         "title": "Find duplicates",
-        "body": "By fingerprint, format and bitrate; with a trash instead of deleting."
+        "body": "By fingerprint, format and bitrate; with a trash instead of deleting.",
+        "done": true
       },
       {
         "title": "Check quality",

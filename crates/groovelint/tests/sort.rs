@@ -156,7 +156,10 @@ fn sorting_loses_nothing_and_can_be_undone() {
 }
 
 fn moving(m: &Music, from: &str, to: &str) -> Plan {
-    let place = |p: &str| Values::Place { place: p.into() };
+    let place = |p: &str| Values::Place {
+        place: p.into(),
+        instead: None,
+    };
     Plan {
         library: m.root.clone(),
         path: from.into(),

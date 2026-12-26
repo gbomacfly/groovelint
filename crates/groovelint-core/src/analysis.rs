@@ -385,7 +385,8 @@ impl Db {
 
     /// Forgets files that are gone.
     pub(crate) fn tidy_heard(&self) -> DbResult<usize> {
-        let sql = "DELETE FROM analysis WHERE uid NOT IN (SELECT uid FROM file)";
+        let sql = "DELETE FROM analysis WHERE uid NOT IN
+            (SELECT uid FROM file UNION SELECT uid FROM trash WHERE deleted = 0)";
         Ok(self.conn.execute(sql, [])?)
     }
 }

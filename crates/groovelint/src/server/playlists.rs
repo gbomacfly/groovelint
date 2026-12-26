@@ -571,7 +571,7 @@ pub(super) fn follow(app: &App, db: &Db, run: i64) -> Result<()> {
         if Format::of(&c.plan.path).is_none() {
             continue;
         }
-        if let Values::Place { place } = &c.plan.after {
+        if let Values::Place { place, .. } = &c.plan.after {
             remember(app, l.id, PathBuf::from(place));
         }
         remember(app, l.id, c.plan.path);

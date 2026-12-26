@@ -15,6 +15,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [Am Klang erkennen](#am-klang-erkennen)
 - [Cover](#cover)
 - [BPM und Tonart](#bpm-und-tonart)
+- [Duplikate](#duplikate)
 - [Dateien sortieren](#dateien-sortieren)
 - [Playlists](#playlists)
 - [Export](#export)
@@ -362,6 +363,46 @@ passen. Gemessen ist das an 70 eigens dafür gebauten Stücken. Livemusik,
 Klassik und sehr leise Stücke haben oft kein oder nur ein unsicheres Ergebnis.
 
 Angehört werden können MP3, FLAC, Ogg Vorbis, WAV, AIFF, AAC und M4A, noch nicht Opus, APE, Musepack, WavPack und DSD.
+
+## Duplikate
+
+*Aufräumen → Duplikate* findet dieselbe Aufnahme, indem es den Klang vergleicht, egal was Namen und Tags sagen: als FLAC und
+MP3 im selben Ordner, als Kopie in *Downloads* oder als ganzes zweites Album. Alles passiert auf deinem Server.
+
+1. Drück *… Dateien anhören*. groovelint hört eine Minute von jeder Datei, und alles, wo etwas gleich sein könnte.
+2. Sieh dir die Listen an und hak an, was weg soll.
+3. Drück *Vorschau: Angehakte in den Papierkorb* und wende sie an.
+
+| Liste | Was darin steht | Am Anfang angehakt |
+|---|---|---|
+| Doppelt | dieselbe Aufnahme an derselben Stelle eines Albums oder eine Datei ohne Album | alles außer der besten |
+| Lieber ansehen | fast gleich: ein stummes Wort, ein anderes Ende oder ein Titel, der eine andere Version nennt | nichts |
+| Auf mehreren Alben | dieselbe Aufnahme auf Album und Sampler oder auf zwei Ausgaben | nichts |
+
+Remixe, Live-Aufnahmen und längere Versionen sind andere Aufnahmen und tauchen gar nicht auf. *Alle behalten, keine Duplikate*
+nimmt eine Gruppe dauerhaft aus den Listen.
+
+**Was bleibt:** zuerst Dateien in Ordnern deiner Wahl, dann Dateitypen deiner Wahl, beides in den Einstellungen der Seite.
+Sonst verlustfrei vor verlustbehaftet, dann die höhere Qualität, dann die Datei mit mehr Tags, dann die ältere. Dateien, die
+Lidarr oder ein anderes Programm verwaltet (*Einstellungen → Andere Programme*), bleiben immer. Ob ein FLAC aus einem MP3
+gemacht wurde, merkt groovelint noch nicht; das kommt mit der Qualitätsprüfung.
+
+### Papierkorb
+
+Nichts wird sofort gelöscht. Dateien kommen in den versteckten Ordner `.groovelint-trash` im selben Musikordner und brauchen
+dort weiter Platz. Songtexte gehen mit, Cover auch, wenn im Ordner keine Musik mehr ist. Playlists und Cue-Sheets nennen
+danach die Datei, die bleibt.
+
+- **Zurückholen:** *Duplikate → Papierkorb öffnen* oder *Zurücknehmen* unter *Änderungen*. Die Dateien kommen an ihren alten
+  Platz und sind bekannt wie zuvor.
+- **Endgültig löschen:** von Hand auf derselben Seite, nach einer Rückfrage. Oder von selbst nach so vielen Tagen, wie du
+  einstellst, mindestens 7. Normalerweise ist das aus.
+- Solange etwas im Papierkorb liegt, werden auch die Undo-Daten dafür nicht aufgeräumt.
+
+Zur Sicherheit bleibt immer eine Datei jeder Gruppe, und groovelint prüft direkt vor jedem Verschieben, dass sie wirklich da ist.
+
+Verglichen werden können MP3, FLAC, Ogg Vorbis, WAV, AIFF, AAC und M4A ab 10 Sekunden Länge, noch nicht Opus, APE, Musepack,
+WavPack und DSD.
 
 ## Dateien sortieren
 

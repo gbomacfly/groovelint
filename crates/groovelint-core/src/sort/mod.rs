@@ -774,8 +774,14 @@ fn place_plans(library: &Path, moves: &[(PathBuf, PathBuf)]) -> Vec<Plan> {
     let plan = |(from, to): &(PathBuf, PathBuf)| Plan {
         library: library.to_path_buf(),
         path: from.clone(),
-        before: Values::Place { place: text(from) },
-        after: Values::Place { place: text(to) },
+        before: Values::Place {
+            place: text(from),
+            instead: None,
+        },
+        after: Values::Place {
+            place: text(to),
+            instead: None,
+        },
     };
     moves.iter().map(plan).collect()
 }

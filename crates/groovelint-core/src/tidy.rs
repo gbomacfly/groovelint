@@ -224,6 +224,7 @@ impl Db {
         )?;
         tx.commit()?;
         self.tidy_heard()?;
+        self.tidy_prints()?;
         Ok(())
     }
 
@@ -414,7 +415,10 @@ mod tests {
         let mut db = Db::open(&file).unwrap();
         let first = run(&mut db, "a", 100, 30 << 20, Status::Done);
         let second = run(&mut db, "b", 1, 10, Status::Done);
-        let place = |p: &str| Values::Place { place: p.into() };
+        let place = |p: &str| Values::Place {
+            place: p.into(),
+            instead: None,
+        };
         let back = Change {
             before: place("a.mp3"),
             after: place("b.mp3"),

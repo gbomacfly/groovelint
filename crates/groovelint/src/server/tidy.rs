@@ -12,6 +12,7 @@ const DAY: i64 = 86_400;
 pub(super) fn work(app: &App) {
     loop {
         std::thread::sleep(PAUSE);
+        duplicates::expire(app);
         let due = lock(&app.db)
             .last_tidy()
             .is_ok_and(|l| l.is_none_or(|l| now() - l >= DAY));
@@ -27,6 +28,8 @@ pub(super) fn work(app: &App) {
 fn needed(app: &App, db: &Db) -> Result<HashSet<i64>> {
     let mut out: HashSet<i64> = lock(&app.pending).iter().copied().collect();
     out.extend(db.conversions()?.iter().map(|c| c.run));
+    // otherwise nothing could come back from there
+    out.extend(db.trash_runs()?);
     let filling = online_covers::filling(app);
     out.extend(filling);
     Ok(out)

@@ -49,7 +49,7 @@ impl App {
             };
             add(&c.plan.path);
             for v in [&c.plan.before, &c.plan.after] {
-                if let Values::Place { place } = v {
+                if let Values::Place { place, .. } = v {
                     add(Path::new(place));
                 }
             }

@@ -119,6 +119,9 @@ pub enum Values {
     /// showing it: the real one, which need not be valid UTF-8, is the path of the plan.
     Place {
         place: String,
+        /// For what goes into the trash: the file that playlists name from then on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instead: Option<String>,
     },
     /// The contents of a cover or playlist; `None`: it does not exist.
     File {
@@ -434,6 +437,7 @@ impl Db {
         for (path, why) in files {
             let place = encode(&Values::Place {
                 place: path.to_string_lossy().into_owned(),
+                instead: None,
             })?;
             tx.prepare_cached(
                 "INSERT INTO change (run_id, library, path, before, after, status, message)
@@ -464,7 +468,7 @@ impl Db {
         let rows = q.query_map([run], |r| decode(&r.get::<_, String>(0)?))?;
         let mut out = BTreeMap::new();
         for values in rows {
-            if let Values::Place { place } = values? {
+            if let Values::Place { place, .. } = values? {
                 let folder = Path::new(&place).parent().unwrap_or(Path::new(""));
                 *out.entry(folder.to_path_buf()).or_default() += 1;
             }
@@ -625,7 +629,7 @@ impl Db {
         let Some((track, run)) = rows.next().transpose()? else {
             return Ok(Vec::new());
         };
-        let Values::Place { place } = &track.plan.after else {
+        let Values::Place { place, .. } = &track.plan.after else {
             return Ok(Vec::new());
         };
         if !is_audio(&track.plan.path) {
@@ -650,6 +654,7 @@ impl Db {
     pub(crate) fn set_source(&self, change: i64, path: &Path) -> Result<()> {
         let before = Values::Place {
             place: path.to_string_lossy().into_owned(),
+            instead: None,
         };
         self.conn.execute(
             "UPDATE change SET path = ?2, before = ?3 WHERE id = ?1",
@@ -692,7 +697,7 @@ impl Db {
 
 /// Whether a cue sheet went along with a file and has its name since.
 fn is_sheet_of(after: &Values, file: &str) -> bool {
-    let Values::Place { place } = after else {
+    let Values::Place { place, .. } = after else {
         return false;
     };
     let (sheet, file) = (Path::new(place), Path::new(file));

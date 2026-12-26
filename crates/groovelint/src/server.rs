@@ -6,6 +6,7 @@ pub mod activity;
 pub mod analysis;
 pub mod backups;
 pub mod covers;
+pub mod duplicates;
 pub mod export;
 pub mod files;
 pub mod groups;
@@ -119,6 +120,7 @@ pub struct App {
     asked: Mutex<programs::Results>,
     pub tdarr: Mutex<tdarr::Now>,
     pub analysis: Mutex<analysis::Job>,
+    pub duplicates: Mutex<analysis::Job>,
     tdarr_wake: Sender<tdarr::Wake>,
     tdarr_pause: Duration,
     told: Mutex<notify::Results>,
@@ -344,6 +346,7 @@ pub fn serve(o: Options) -> Result<()> {
         asked: Mutex::default(),
         tdarr: Mutex::default(),
         analysis: Mutex::default(),
+        duplicates: Mutex::default(),
         tdarr_wake,
         tdarr_pause: test_pause.map_or(tdarr::SOON, Duration::from_millis),
         told: Mutex::default(),
@@ -626,6 +629,7 @@ fn work(
         let _ = app.wake.send(inbox::Wake::Look);
         if scanned {
             analysis::after_scan(app);
+            duplicates::after_scan(app);
         }
         let mut fresh = scanned;
         task = loop {
@@ -792,6 +796,11 @@ fn router(app: Arc<App>) -> Router {
         .route("/groups", get(groups::page).post(groups::save))
         .route("/groups/run", post(groups::run))
         .route("/analysis", get(analysis::page).post(analysis::act))
+        .route("/duplicates", get(duplicates::page).post(duplicates::act))
+        .route(
+            "/duplicates/trash",
+            get(duplicates::trash).post(duplicates::empty),
+        )
         .route("/database", get(tidy::page).post(tidy::save))
         .route("/help", get(help::index))
         .route("/help/{chapter}", get(help::chapter))

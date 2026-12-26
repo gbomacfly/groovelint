@@ -5,6 +5,7 @@ use crate::edit::{self, id3v1, Fields};
 use crate::journal::{Change, Plan, Status, Values};
 use crate::sort::lists;
 use crate::t;
+use crate::trash;
 use crate::walk::{Entry, Stamp};
 use crate::{cover_size, is_cover, read_track};
 use std::collections::{HashMap, HashSet};
@@ -16,6 +17,8 @@ pub struct Outcome {
     pub failed: usize,
     /// Library, old and new place of files that were moved.
     pub moved: Vec<(PathBuf, PathBuf, PathBuf)>,
+    /// Library, old place, and the file that takes its place, for what is in the trash now.
+    pub replaced: Vec<(PathBuf, PathBuf, PathBuf)>,
 }
 
 /// Applies everything that is planned or has failed before.
@@ -86,12 +89,30 @@ fn process(
         };
         let ok = match checked {
             Ok(library) => match &c.plan.after {
-                Values::Place { place } => {
+                Values::Place { place, .. } => {
                     let new = Path::new(place);
                     let went = relocate(db, library, c, new, direction, &mut moves)?;
-                    let moved = went.map(|(from, to)| (library.path.clone(), from, to));
-                    let ok = moved.is_some();
-                    outcome.moved.extend(moved);
+                    let ok = went.is_some();
+                    let bin = trash::is_in(new);
+                    if let (
+                        Some((from, _)),
+                        Values::Place { instead, .. },
+                        true,
+                        Direction::Apply,
+                    ) = (&went, &c.plan.after, bin, direction)
+                    {
+                        // playlists name the file that stays, and never one in the trash
+                        let stays = instead.as_ref().map(PathBuf::from);
+                        let stays = stays.filter(|i| i.is_relative());
+                        let library = || library.path.clone();
+                        outcome
+                            .replaced
+                            .extend(stays.map(|i| (library(), from.clone(), i)));
+                    }
+                    let moved = went.filter(|_| !bin);
+                    outcome
+                        .moved
+                        .extend(moved.map(|(from, to)| (library.path.clone(), from, to)));
                     ok
                 }
                 Values::Version { .. } if direction == Direction::Apply => {
@@ -129,7 +150,8 @@ fn lists_follow(
     outcome: &mut Outcome,
 ) -> Result<()> {
     for library in db.libraries()? {
-        let here = outcome.moved.iter().filter(|m| m.0 == library.path);
+        let all = outcome.moved.iter().chain(&outcome.replaced);
+        let here = all.filter(|m| m.0 == library.path);
         let map: HashMap<PathBuf, PathBuf> = here.map(|(_, a, b)| (a.clone(), b.clone())).collect();
         if map.is_empty() {
             continue;
@@ -261,7 +283,7 @@ impl Moves {
             to: HashMap::new(),
         };
         for c in db.moves()? {
-            if let Values::Place { place } = &c.plan.after {
+            if let Values::Place { place, .. } = &c.plan.after {
                 out.set(&c, &c.plan.path, Path::new(place), c.status == Status::Done);
             }
         }
@@ -344,6 +366,30 @@ fn relocate(
             (from, c.plan.path.clone(), Status::Undoing, Status::Undone)
         }
     };
+    let bin = trash::is_in(new);
+    if bin {
+        let problem = match (direction, &c.plan.after) {
+            (
+                Direction::Apply,
+                Values::Place {
+                    instead: Some(stays),
+                    ..
+                },
+            ) => trash::stays(&library.path.join(stays)).err(),
+            (Direction::Undo, _) if db.is_deleted(c.id)? => {
+                Some(t!("the file was deleted from the trash for good").to_owned())
+            }
+            _ => None,
+        };
+        if let Some(e) = problem {
+            refuse(db, c, direction, &e)?;
+            return Ok(None);
+        }
+        if direction == Direction::Apply {
+            // before the move, so that a crash cannot lose it
+            db.remember_trashed(c.id, library.id, &from)?;
+        }
+    }
     db.set_status(c.id, during, None)?;
     if let Err(e) = edit::move_file(&library.path, &from, &to) {
         refuse(db, c, direction, &e)?;
@@ -354,8 +400,14 @@ fn relocate(
         db.set_source(c.id, &from)?;
     }
     moves.set(c, &from, new, direction == Direction::Apply);
-    if let Ok(stamp) = Stamp::of(&library.path.join(&to)) {
-        db.move_file(library.id, &from, &to, stamp)?;
+    match (bin, direction) {
+        (true, Direction::Apply) => db.forget_file(library.id, &from)?,
+        (true, Direction::Undo) => db.back_from_trash(library, c.id, &to)?,
+        _ => {
+            if let Ok(stamp) = Stamp::of(&library.path.join(&to)) {
+                db.move_file(library.id, &from, &to, stamp)?;
+            }
+        }
     }
     Ok(Some((from, to)))
 }
@@ -377,6 +429,11 @@ fn one(
         ),
     };
     let place = moves.present(c);
+    if trash::is_in(&place) {
+        let message = t!("the file is in the trash; restore it first");
+        refuse(db, c, direction, message)?;
+        return Ok(false);
+    }
     let path = library.path.join(&place);
     let (current, pictures) = match to.read(&path) {
         Ok(c) => c,
@@ -456,7 +513,7 @@ pub fn recover(db: &Db) -> Result<usize> {
     let changes = db.interrupted()?;
     let moves = Moves::new(db)?;
     for c in &changes {
-        if let Values::Place { place } = &c.plan.after {
+        if let Values::Place { place, .. } = &c.plan.after {
             let there = |p: &Path| c.plan.library.join(p).symlink_metadata().is_ok();
             // where it came from; its old name, if nothing else was moved since
             let old = match c.status {

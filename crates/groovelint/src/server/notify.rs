@@ -68,7 +68,7 @@ impl App {
                 (Status::Failed, _) => {
                     failed.push(format!("{from}: {}", c.message.unwrap_or_default()));
                 }
-                (_, Values::Place { place }) => {
+                (_, Values::Place { place, .. }) => {
                     let to = Path::new(place);
                     if is_audio(to) && !aside(to) {
                         sorted.push(place.clone());

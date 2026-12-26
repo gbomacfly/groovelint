@@ -161,6 +161,14 @@ pub fn nothing(c: &Config, stay: &[(i64, &PathBuf, &String)]) -> Html {
 /// The new folders of a run.
 pub fn folders(run: &Run, folders: &BTreeMap<PathBuf, usize>) -> Html {
     const SHOWN: usize = 500;
+    if folders.keys().any(|f| groovelint_core::trash::is_in(f)) {
+        return html! {
+            div .notice {
+                (t!("These files go to the trash and can come back from there. Playlists and cue sheets then name the file that stays.")) " "
+                a href="/duplicates/trash" { (t!("Open the trash")) }
+            }
+        };
+    }
     html! {
         @if !folders.is_empty() {
             @if !run.started {
@@ -185,6 +193,9 @@ pub fn folders(run: &Run, folders: &BTreeMap<PathBuf, usize>) -> Html {
 /// Files and folders that change are easier to see than two long paths.
 pub fn place(new: &str) -> Html {
     let path = Path::new(new);
+    if groovelint_core::trash::is_in(path) {
+        return html! { "→ " strong { (t!("Trash")) } };
+    }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let folder = path.parent().unwrap_or(Path::new("")).to_string_lossy();
     html! {

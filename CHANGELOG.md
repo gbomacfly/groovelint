@@ -3,6 +3,15 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2026-12-26
+
+### Added
+- *Tidy up → Duplicates* finds the same recording twice by its sound, on your server: in several formats, as a copy or as a
+  whole album. The best file stays, by quality or by folders and file types of your choice. The same recording on several
+  albums, and almost the same ones such as clean versions, have lists of their own where nothing is ticked. (#32)
+- A trash: nothing is deleted at once. Files come back to their old place with one click, playlists name the file that stays
+  meanwhile, and files are only deleted for good by hand or after a time that you set. (#32)
+
 ## [0.7.0] - 2026-12-26
 
 ### Added

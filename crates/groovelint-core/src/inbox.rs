@@ -228,7 +228,7 @@ pub fn preview(
     let mut places: HashMap<PathBuf, Result<PathBuf, String>> = HashMap::new();
     if let Some(s) = sorted {
         for p in s.plans {
-            if let Values::Place { place } = p.after {
+            if let Values::Place { place, .. } = p.after {
                 places.insert(p.path, Ok(place.into()));
             }
         }
@@ -338,7 +338,10 @@ mod tests {
         let unclear = [PathBuf::from("New/Techno/noise.mp3")];
         let plans = set_aside(dir.path(), &all, &unclear, &i);
         let to: Vec<_> = plans.iter().map(|p| p.after.clone()).collect();
-        let at = |p: &str| Values::Place { place: p.into() };
+        let at = |p: &str| Values::Place {
+            place: p.into(),
+            instead: None,
+        };
         assert_eq!(
             to,
             [
