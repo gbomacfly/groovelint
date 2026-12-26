@@ -1,7 +1,9 @@
 //! The SQLite database: a cache of all tags, which a scan can restore at any time,
 //! and the journal of changes, which it cannot (see `journal`).
 
+use crate::album::{album_folder, track_order};
 use crate::cue::Sheet;
+use crate::t;
 use crate::walk::{Entry, Stamp};
 use crate::Track;
 use rusqlite::functions::FunctionFlags;
@@ -257,6 +259,18 @@ fn add_functions(conn: &Connection) -> rusqlite::Result<()> {
         let text = c.get_raw(0).as_bytes_or_null().unwrap_or_default();
         Ok(text.map(|t| String::from_utf8_lossy(t).to_lowercase()))
     })?;
+    // folder by folder, and in each of them as on the album
+    conn.create_scalar_function("track_order", 3, flags, |c| {
+        let path = c.get_raw(0).as_bytes_or_null().unwrap_or_default();
+        let path = Path::new(OsStr::from_bytes(path.unwrap_or_default()));
+        let (disc, track): (Option<String>, Option<String>) = (c.get(1)?, c.get(2)?);
+        let (disc, track) = track_order(path, disc.as_deref(), track.as_deref());
+        let mut out = album_folder(path).as_os_str().as_bytes().to_vec();
+        out.push(0);
+        out.extend(disc.to_be_bytes());
+        out.extend(track.to_be_bytes());
+        Ok(out)
+    })?;
     conn.create_scalar_function("has_value", 2, flags, |c| {
         let (all, one): (Option<String>, String) = (c.get(0)?, c.get(1)?);
         Ok(all.is_some_and(|a| a.split('\0').any(|v| v == one)))
@@ -305,7 +319,9 @@ impl Group {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Column {
+    /// Folder by folder, and in each of them by disc and track.
     #[default]
+    Order,
     File,
     Title,
     Artist,
@@ -322,9 +338,12 @@ pub enum Column {
     Key,
 }
 
+const ORDER: &str = "track_order(path, disc_number, track_number)";
+
 impl Column {
     fn sql(self) -> &'static str {
         match self {
+            Self::Order => ORDER,
             Self::File => "path",
             Self::Title => "fold(title)",
             Self::Artist => "fold(artist)",
@@ -454,7 +473,7 @@ impl Db {
         let (sort, order) = (b.sort.sql(), if b.descending { "DESC" } else { "ASC" });
         let mut q = self.conn.prepare(&format!(
             "SELECT {FILE_COLUMNS}, library_id FROM file WHERE {wanted}
-             ORDER BY {sort} IS NULL, {sort} {order}, library_id, path LIMIT {} OFFSET {}",
+             ORDER BY {sort} IS NULL, {sort} {order}, library_id, {ORDER}, path LIMIT {} OFFSET {}",
             b.limit, b.offset
         ))?;
         let rows = q.query_map(rusqlite::params_from_iter(&values), |r| {
@@ -728,6 +747,28 @@ impl Db {
             tx.execute("DELETE FROM inbox WHERE uid = ?1", [uid])?;
         }
         Ok(tx.commit()?)
+    }
+
+    /// Files that were on their way out of an inbox when groovelint was stopped: they
+    /// begin again, instead of looking like put back by somebody.
+    pub fn resume_inbox(&self) -> Result<usize> {
+        let mut q = self.conn.prepare(
+            "SELECT f.uid, c.id FROM change c JOIN run r ON r.id = c.run_id
+             JOIN library l ON l.path = c.library
+             JOIN file f ON f.library_id = l.id AND f.path = c.path
+             JOIN inbox i ON i.uid = f.uid
+             WHERE c.status = 'planned' AND r.started != 0 AND i.stage = ?1",
+        )?;
+        let all = q.query_map([Stage::Done as i64], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let all: Vec<(i64, i64)> = all.collect::<rusqlite::Result<_>>()?;
+        for (uid, change) in &all {
+            self.conn
+                .execute("DELETE FROM inbox WHERE uid = ?1", [uid])?;
+            let sql = "UPDATE change SET status = 'skipped', message = ?2 WHERE id = ?1";
+            let why = t!("interrupted, state checked afterwards");
+            self.conn.execute(sql, params![change, why])?;
+        }
+        Ok(all.len())
     }
 
     /// Forgets those whose files are gone.

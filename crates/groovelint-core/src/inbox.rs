@@ -34,6 +34,8 @@ pub struct Inbox {
     pub group: String,
     /// Take over the tags of MusicBrainz where there is no doubt.
     pub musicbrainz: bool,
+    /// Recognize files without a title or an artist by their sound, where there is no doubt.
+    pub sound: bool,
     pub sort: Target,
     /// Where files go that cannot be sorted; empty: they stay.
     pub unclear: String,
@@ -89,6 +91,7 @@ impl Default for Inbox {
             genre_map: BTreeMap::new(),
             group: String::new(),
             musicbrainz: false,
+            sound: false,
             sort: Target::Own,
             unclear: String::new(),
         }

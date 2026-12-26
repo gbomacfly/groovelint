@@ -151,7 +151,7 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
                     form method="post" action="/quality" {
                         input type="hidden" name="show" value=(s.which.id());
                         div .scroll { table .twins {
-                            thead { tr { th { span .sr { (t!("Choose")) } } th {} th { (t!("File")) } th { (t!("Found")) } th { (t!("Length")) } th { (t!("Size")) } } }
+                            thead { tr { th { span .sr { (t!("Choose")) } } th { span .sr { (t!("Listen")) } } th { (t!("File")) } th { (t!("Found")) } th { (t!("Length")) } th { (t!("Size")) } } }
                             tbody { @for r in &s.rows { (row(view, r)) } }
                         } }
                         @if here > ROWS {

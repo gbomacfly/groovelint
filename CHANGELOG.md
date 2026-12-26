@@ -3,6 +3,34 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.10.0] - 2026-12-27
+
+### Added
+- An *Inbox* can be a consume folder on another drive: mount it into the music folder, throw files in, and they are tagged
+  and sorted. Moving between drives copies the file, and there is a whole one at every moment, also after a power
+  failure. After an interruption, the inbox goes on by itself. The folder is created if it is not there, and stays when it
+  is empty. (#75)
+- An *Inbox* can recognize files without a title or an artist by their sound, where there is no doubt. (#75)
+- Search for everything at the top of every page (key `/` or Ctrl+K): artists, albums, tracks, genres and playlists, but
+  also pages, settings, rules and the guide. Accents do not matter. (#76)
+- *Problems* says how many files in your folders are not music, and of which kinds they are. (#77)
+- *Sort* shows the folders in which nothing is moved, and a typing error in one of them is noticed. (#77)
+
+### Changed
+- Tracks are listed as on the album, by disc and track number, on the page of an album, in the library and in the file
+  browser. Other columns can still be chosen there. (#78)
+- Saved changes are visible: the page of a change says so and leads back to the album, and open pages with files show
+  the new state by themselves, also when you go back in the browser. (#78)
+- *Settings* in the menu also leads to *API*, *Appearance* and *Setup*. (#77)
+- Restoring many files from the trash takes one step instead of one for each file. (#77)
+
+### Fixed
+- Wrong input in the settings, such as an unknown language, is explained instead of ending with "Something went wrong". (#77)
+- Converting a file that has the ID3 version already is skipped, instead of a change that can never be undone. (#77)
+- The health check of the container works if `GROOVELINT_LISTEN` is a single address. (#77)
+- Pages of the guide are no longer wider than a phone, and screen readers understand headings, tables and lists
+  better. (#77)
+
 ## [0.9.1] - 2026-12-26
 
 ### Added

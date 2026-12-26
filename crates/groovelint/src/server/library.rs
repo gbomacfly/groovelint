@@ -3,7 +3,7 @@
 use super::activity::{self, Background};
 use super::*;
 use crate::online::{album_name, cache_name, musicbrainz, Known, Progress};
-use groovelint_core::album::key;
+use groovelint_core::album::{album_folder, key, order_of};
 use groovelint_core::config::Online;
 use groovelint_core::db::File;
 use groovelint_core::i18n::{self, Language};
@@ -185,7 +185,13 @@ fn files(app: &App, s: &Subject) -> Result<Vec<(i64, File)>> {
 pub(super) async fn show(State(app): State<Arc<App>>, Query(s): Query<Subject>) -> Reply {
     blocking(move || {
         let view = app.fresh_view()?;
-        let files = files(&app, &s)?;
+        let mut files = files(&app, &s)?;
+        if s.kind == Kind::Album {
+            files.sort_by_cached_key(|(l, f)| {
+                let folder = album_folder(&f.path).to_path_buf();
+                (*l, folder, order_of(f), f.path.clone())
+            });
+        }
         if files.is_empty() {
             let text = t!("There is nothing of it in your library (any more).");
             let page = ui::message(t!("Not found"), text);

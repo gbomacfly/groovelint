@@ -189,7 +189,7 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
         &s.name,
         html! {
             (header(app, view, "/library"))
-            main .wide {
+            main .wide data-live {
                 p { a href={ "/library?view=" (name_of(s.kind)) } {
                     @match s.kind { Of::Artist => (t!("All artists")), Of::Album => (t!("All albums")), Of::Genre => (t!("All genres")) }
                 } }

@@ -339,14 +339,14 @@ fn order(f: &File, by: Column) -> (bool, String, i64, i64, String) {
     let Ok(t) = &f.track else {
         return (true, String::new(), 0, 0, path);
     };
-    let number = |v: &Option<String>| {
-        v.as_deref()
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0)
-    };
-    let (disc, track) = (number(&t.disc_number), number(&t.track_number));
+    let (disc, track) = crate::album::order_of(f);
+    let (disc, track) = (i64::from(disc), i64::from(track));
     let text = |v: &Option<String>| v.as_deref().unwrap_or_default().to_lowercase();
     let main = match by {
+        Column::Order => {
+            let folder = crate::album::album_folder(&f.path);
+            folder.to_string_lossy().to_lowercase() + "/"
+        }
         Column::File => path.clone(),
         Column::Title => text(&t.title),
         Column::Artist => text(&t.artist) + "\0" + &text(&t.album),

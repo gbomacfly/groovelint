@@ -4,7 +4,7 @@ use crate::walk::{walk, Entry, WalkError};
 use crate::{cover_size, read_track, Track};
 use rayon::prelude::*;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -24,6 +24,9 @@ pub struct Summary {
     pub errors: Vec<String>,
     #[serde(skip)]
     pub playlists: Vec<PathBuf>,
+    /// Files that are not read, by their endings.
+    #[serde(skip)]
+    pub others: BTreeMap<String, usize>,
     /// Files that were not there before; empty at the first scan.
     #[serde(skip)]
     pub new: Vec<PathBuf>,
@@ -154,6 +157,7 @@ pub fn scan(
         removed: removed.len(),
         unreadable,
         playlists: found.playlists,
+        others: found.others,
         new,
         errors: found.errors.into_iter().map(|e| e.message).collect(),
     })

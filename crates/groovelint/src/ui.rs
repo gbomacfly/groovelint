@@ -20,6 +20,7 @@ pub mod notify;
 pub mod playlists;
 pub mod programs;
 pub mod quality;
+pub mod search;
 pub mod setup;
 pub mod smart;
 pub mod sort;
@@ -32,7 +33,7 @@ use crate::look::{self, Theme};
 use crate::report::AlbumReport;
 use crate::server::help as guide;
 use crate::server::{lock, App, Filter, ScanState, View};
-use groovelint_core::album::{key, Album, Kind};
+use groovelint_core::album::{album_folder, key, order_of, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
 use groovelint_core::config::{Config, CoverSource, Feature, Ignore};
 use groovelint_core::cue::{self, Song};
@@ -46,6 +47,7 @@ use groovelint_core::is_cover;
 use groovelint_core::journal::{Change, Hash, Run, Status, Values};
 use groovelint_core::t;
 use groovelint_core::text::visible;
+use groovelint_core::trash;
 use maud::{html, Html, DOCTYPE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -206,7 +208,8 @@ fn header(app: &App, view: &View, back: &str) -> Html {
     let place = match place {
         "folder" => "",
         "cover" => "covers",
-        "backup" | "access" | "notify" | "programs" | "tdarr" | "database" => "settings",
+        "backup" | "access" | "notify" | "programs" | "tdarr" | "database" | "api" | "look"
+        | "setup" => "settings",
         p => p,
     };
     let here = |url: &str| (url[1..] == *place).then_some("page");
@@ -214,7 +217,10 @@ fn header(app: &App, view: &View, back: &str) -> Html {
         header .top {
             a .brand href="/" { img src="/static/icon.svg" alt="" width="24" height="24"; "groovelint" }
             a .version href={ (RELEASES) "v" (VERSION) } rel="noreferrer" title=(t!("Release notes")) { "v" (VERSION) }
-            a #scan .muted href="/activity" data-running=(scan.running) role="status" { (scan_text(&scan)) }
+            form .seek method="get" action="/search" role="search" {
+                input #seek type="search" name="q" maxlength="200" placeholder=(t!("Search everything")) aria-label=(t!("Search everything")) aria-keyshortcuts="/ Control+K" title=(t!("Search everything (key: /)")) autocomplete="off";
+            }
+            a .scan .muted href="/activity" { span #scan data-running=(scan.running) data-generation=(app.generation()) role="status" { (scan_text(&scan)) } }
             form method="post" action="/scan" {
                 input type="hidden" name="back" value=(back);
                 button disabled[scan.running] { (t!("Scan now")) }
@@ -254,6 +260,9 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                         a href="/tdarr" aria-current=[(back == "/tdarr").then_some("page")] { "Tdarr" }
                         a href="/database" aria-current=[(back == "/database").then_some("page")] { (t!("Database")) }
                         a href="/access" aria-current=[(back == "/access").then_some("page")] { (t!("Login")) }
+                        @if view.config.has(Feature::Api) { a href="/api" aria-current=[(back == "/api").then_some("page")] { (t!("API")) } }
+                        a href="/look" aria-current=[(back == "/look").then_some("page")] { (t!("Appearance")) }
+                        a href="/setup" aria-current=[back.starts_with("/setup").then_some("page")] { (t!("Setup")) }
                         a href="/help" aria-current=[(back == "/help").then_some("page")] { (t!("Help")) }
                         (look_form(back))
                     }
@@ -275,6 +284,31 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                 strong { (t!("The last scan had problems.")) }
                 ul { @for e in scan.errors.iter().take(10) { li { (visible(e)) } } }
                 @if scan.errors.len() > 10 { p { (t!("… and {} more", scan.errors.len() - 10)) } }
+            }
+        }
+    }
+}
+
+/// Why there are fewer files than in the folder.
+fn others(app: &App) -> Html {
+    const SHOWN: usize = 12;
+    let mut sum: BTreeMap<String, usize> = BTreeMap::new();
+    for (ending, n) in lock(&app.others).values().flatten() {
+        *sum.entry(ending.clone()).or_default() += n;
+    }
+    let total: usize = sum.values().sum();
+    let mut all: Vec<(String, usize)> = sum.into_iter().collect();
+    all.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    let rest: usize = all.iter().skip(SHOWN).map(|(_, n)| n).sum();
+    html! {
+        @if total > 0 {
+            details .muted {
+                summary { (t!("{} other file is not music, so it is not counted|{} other files are not music, so they are not counted", total)) }
+                ul .chapters {
+                    @for (ending, n) in all.iter().take(SHOWN) { li { (n) " × " @if ending.is_empty() { (t!("without an ending")) } @else { "." (visible(ending)) } } }
+                    @if rest > 0 { li { (t!("{} others", rest)) } }
+                }
+                p { (t!("groovelint reads {}.", groovelint_core::AUDIO_EXTENSIONS.join(", "))) }
             }
         }
     }
@@ -318,13 +352,14 @@ pub fn index(app: &App, view: &View, filter: &Filter) -> Html {
         t!("Problems"),
         html! {
             (header(app, view, "/"))
-            main {
+            main data-live {
                 h1 {
                     @if totals.files == 0 { (t!("No music found yet")) }
                     @else if totals.albums_with_findings == 0 { (t!("Everything is fine")) }
                     @else { (t!("{} of {} albums need attention", totals.albums_with_findings, totals.albums)) }
                 }
                 p .muted { (t!("{} files, {} problems", totals.files, totals.findings)) }
+                (others(app))
                 nav .chips aria-label=(t!("Filter by rule")) {
                     a .on[filter.rule.is_empty()] href=(link("", 0)) { (t!("All")) }
                     @for (rule, about) in RULES {
@@ -463,10 +498,15 @@ pub fn folder(
         &name,
         html! {
             (header(app, view, &here))
-            main {
+            main data-live {
                 p { a href="/" { (t!("All problems")) } }
                 p .path { (visible(&lib.path.join(folder).to_string_lossy())) }
                 @for (i, (album, findings)) in albums.iter().enumerate() {
+                    @let files = {
+                        let mut all = album.files.clone();
+                        all.sort_by_cached_key(|f| (order_of(f), &f.path));
+                        all
+                    };
                     @let affected: BTreeSet<&str> =
                         findings.iter().flat_map(|f| &f.files).map(String::as_str).collect();
                     section .album {
@@ -537,7 +577,7 @@ pub fn folder(
                                 th { (t!("Album artist")) } th { (t!("Genre")) } th { (t!("Date")) } th { (t!("Length")) } th { (t!("File")) }
                             } }
                             tbody {
-                                @for f in &album.files {
+                                @for f in &files {
                                     @let path = f.path.to_string_lossy();
                                     @let short = f.path.strip_prefix(&album.folder).unwrap_or(&f.path);
                                     tr .affected[affected.contains(path.as_ref())] {
@@ -685,7 +725,7 @@ fn tag_fields(c: &Config) -> Html {
 
 fn writable_fields(app: &App, c: &Config) -> Html {
     html! {
-        fieldset {
+        fieldset #writable {
             legend { (t!("Changing files")) }
             p .muted {
                 (t!("Off by default. Leave it off for folders whose tags another program manages, such as Lidarr: it would overwrite the changes."))
@@ -703,7 +743,7 @@ fn writable_fields(app: &App, c: &Config) -> Html {
 
 fn feature_fields(c: &Config) -> Html {
     html! {
-        fieldset {
+        fieldset #features {
             legend { (t!("Features")) }
             @for f in Feature::ALL {
                 label .check {
@@ -754,7 +794,7 @@ pub fn settings(app: &App, view: &View) -> Html {
                                 value=(c.min_cover_pixels);
                         }
                     }
-                    fieldset {
+                    fieldset #genres {
                         legend { (t!("Allowed genres")) }
                         label {
                             (t!("One per line. Empty allows all."))
@@ -814,7 +854,7 @@ pub fn settings(app: &App, view: &View) -> Html {
                         }
                         @if c.online.can_listen() { label .check { input type="checkbox" name="acoustid_off" value="on"; span { (t!("Remove both keys")) } } }
                     }
-                    fieldset {
+                    fieldset #id3v1 {
                         legend { (t!("ID3v1 in MP3 files")) }
                         p .muted {
                             (t!("What happens to the old tag at the end of the file whenever groovelint changes an MP3. To treat files without another change, use “ID3v1 and ID3v2” in the file browser or an action group."))
@@ -1091,6 +1131,23 @@ fn ago(created: i64) -> String {
     }
 }
 
+/// The page of the album, if all of these files are in one.
+fn whereabouts(app: &App, changes: &[Change]) -> Option<String> {
+    let place = |c: &Change| {
+        let lib = app.libraries.iter().find(|l| l.path == c.plan.library)?;
+        let path = match (&c.plan.after, c.status) {
+            (Values::Place { place, .. }, Status::Done) => PathBuf::from(place),
+            _ => c.plan.path.clone(),
+        };
+        let folder = album_folder(&path).to_path_buf();
+        (!trash::is_in(&path)).then_some((lib.id, folder))
+    };
+    let mut all = changes.iter().map(place);
+    let first = all.next()??;
+    all.all(|p| p.as_ref() == Some(&first))
+        .then(|| folder_url(first.0, &first.1.to_string_lossy()))
+}
+
 fn run_state(run: &Run) -> String {
     if run.cleaned > 0 {
         return t!(
@@ -1214,8 +1271,14 @@ pub fn run(
                         }
                         span .muted { (t!("This runs in the background and can take a while for large files. The page updates by itself.")) }
                     }
+                } @else if done > 0 && open == 0 {
+                    div .success role="status" {
+                        strong { "✓ " (t!("Saved")) } " " (run_state(run))
+                        @if let Some(to) = whereabouts(app, changes) { " " a href=(to) { (t!("Back to the album")) } }
+                    }
                 } @else {
                     p { (run_state(run)) }
+                    @if run.started { @if let Some(to) = whereabouts(app, changes) { p { a href=(to) { (t!("Back to the album")) } } } }
                 }
                 @if !locked.is_empty() && (open > 0 || done > 0) {
                     div .notice {
@@ -1249,7 +1312,7 @@ pub fn run(
                 (sort::folders(run, folders))
                 div .scroll.list-of-changes {
                     table {
-                        thead { tr { th { (t!("File")) } th { (t!("Change")) } th { (t!("State")) } th {} } }
+                        thead { tr { th { (t!("File")) } th { (t!("Change")) } th { (t!("State")) } th { span .sr { (t!("Actions")) } } } }
                         tbody {
                             @for c in changes {
                                 tr .affected[c.status == Status::Failed] .off[c.status == Status::Skipped] {

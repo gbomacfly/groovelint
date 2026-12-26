@@ -10,6 +10,20 @@ const jobs = document.getElementById("jobs");
 const exporting = document.getElementById("export-running");
 let running = status?.dataset.running === "true" || !!document.getElementById("backup-running") || !!exporting;
 
+// pages that show files: after a change, also one made in another tab, they show it
+const live = document.querySelector("main[data-live]");
+function outdated(s) {
+  if (!live || s.generation === status.dataset.generation) return;
+  const typing = document.activeElement?.matches("input, textarea, select") || edited;
+  if (!typing && !document.querySelector(".play.on")) location.reload();
+}
+if (live) {
+  const look = () => fetch(base + "/status").then((r) => r.json()).then((s) => s.running || outdated(s)).catch(() => {});
+  // the way back in the browser shows a page as it was
+  addEventListener("pageshow", (e) => (e.persisted || performance.getEntriesByType("navigation")[0]?.type === "back_forward") && look());
+  document.addEventListener("visibilitychange", () => document.hidden || look());
+}
+
 async function poll() {
   try {
     const answer = await fetch(base + "/status");
@@ -37,6 +51,7 @@ async function poll() {
       if (!typing && !document.getElementById("browser")) return location.reload();
     }
     running = s.running || s.backup || !!s.export;
+    if (!s.running) outdated(s);
   } catch {
     status.textContent = _("Server not reachable");
   }
@@ -105,6 +120,18 @@ if (activity) {
   }, 2000);
 }
 
+// the search for everything: "/" or Ctrl+K
+const seek = document.getElementById("seek");
+document.addEventListener("keydown", (e) => {
+  const typing = e.target.matches?.("input, textarea, select, [contenteditable]");
+  const anywhere = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "k";
+  // the file browser has a field of its own for this key
+  const slash = e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !document.getElementById("browser");
+  if (!seek || !(anywhere || slash)) return;
+  e.preventDefault();
+  seek.focus();
+  seek.select();
+});
 // the menus close like all others; without this script only by themselves
 const menus = [...document.querySelectorAll(".top .menu")];
 const closeMenus = (but) => menus.forEach((m) => m !== but && (m.open = false));

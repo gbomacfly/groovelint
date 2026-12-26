@@ -1,8 +1,19 @@
 //! Moves files within a library. Never overwrites anything.
+//!
+//! A part of the library can be on another drive, such as a folder for new music that is
+//! mounted into it. Then the file is copied, and there is always a whole one, whatever
+//! happens on the way:
+//!
+//! 1. The copy gets a hidden name beside its place, and is written to the disk.
+//! 2. The original gets a hidden name: from now on, the copy is complete.
+//! 3. The copy gets its name, and the original is deleted.
+//!
+//! [`repair`] can tell from the hidden files how far that has come.
 
-use super::{context, sync_folder, Result};
+use super::{context, copy_mode, copy_xattrs, sync_folder, Result, TEMP_PREFIX};
 use crate::t;
-use std::fs;
+use std::fs::{self, File};
+use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
@@ -31,16 +42,15 @@ pub fn move_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
         }
     }
     let new = create_folders(root, &source, &target)?;
-    if let Err(e) = fs::rename(&source, &target) {
+    let moved = match fs::rename(&source, &target) {
+        Err(e) if e.kind() == ErrorKind::CrossesDevices => across(&source, &target),
+        r => r.map_err(|e| t!("moving the file: {}", e)),
+    };
+    if let Err(e) = moved {
         for dir in new.iter().rev() {
             let _ = fs::remove_dir(dir);
         }
-        return Err(match e.kind() {
-            std::io::ErrorKind::CrossesDevices => {
-                t!("the new folder is on another drive, which is not possible yet").to_owned()
-            }
-            _ => t!("moving the file: {}", e),
-        });
+        return Err(e);
     }
     sync_folder(&target);
     sync_folder(&source);
@@ -48,11 +58,97 @@ pub fn move_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+/// The name of a file on its way, beside it. Its own name could be too long for more.
+fn hidden(path: &Path, what: &str) -> PathBuf {
+    use std::os::unix::ffi::OsStrExt;
+    let name = path.file_name().unwrap_or_default().as_bytes();
+    // FNV-1a: it has to be the same after an update
+    let hash = name.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    path.with_file_name(format!("{TEMP_PREFIX}{what}-{hash:016x}.tmp"))
+}
+
+fn exists(path: &Path) -> bool {
+    path.symlink_metadata().is_ok()
+}
+
+/// To another drive.
+fn across(source: &Path, target: &Path) -> Result<()> {
+    let (copy, aside) = (hidden(target, "copy"), hidden(source, "moved"));
+    let result = copy_to(source, &copy).and_then(|()| {
+        context(t!("moving the file"), fs::rename(source, &aside))?;
+        sync_folder(source);
+        let named = match exists(target) {
+            true => Err(t!("{} already exists", target.display())),
+            false => context(t!("moving the file"), fs::rename(&copy, target)),
+        };
+        if named.is_err() {
+            // before the copy goes, or it would look as if everything was done
+            context(t!("moving the file"), fs::rename(&aside, source))?;
+        }
+        named
+    });
+    if result.is_err() {
+        if !exists(&aside) {
+            let _ = fs::remove_file(&copy);
+        }
+        return result;
+    }
+    sync_folder(target);
+    // if that fails, the file is there twice, but one of them is hidden
+    let _ = fs::remove_file(&aside);
+    Ok(())
+}
+
+fn copy_to(source: &Path, copy: &Path) -> Result<()> {
+    let mut old = context(t!("reading the file"), File::open(source))?;
+    let was = context(t!("reading the file"), old.metadata())?;
+    let mut new = context(t!("creating the new file"), File::create(copy))?;
+    let size = context(t!("copying the file"), std::io::copy(&mut old, &mut new))?;
+    copy_mode(&was, &new)?;
+    // another drive may know neither owners nor attributes
+    let _ = std::os::unix::fs::fchown(&new, Some(was.uid()), Some(was.gid()));
+    let _ = copy_xattrs(source, &old, &new);
+    if let Ok(time) = was.modified() {
+        let _ = new.set_times(fs::FileTimes::new().set_modified(time));
+    }
+    context(t!("writing to disk"), new.sync_all())?;
+    let is = context(t!("reading the file"), fs::symlink_metadata(source))?;
+    let same = |a: &fs::Metadata| (a.ino(), a.size(), a.mtime(), a.mtime_nsec());
+    if size != was.size() || same(&is) != same(&was) {
+        return Err(t!("another program is changing the file right now").to_owned());
+    }
+    Ok(())
+}
+
+/// After a crash: finishes a move to another drive, or takes it back.
+pub fn repair(root: &Path, from: &Path, to: &Path) {
+    let (source, target) = (root.join(from), root.join(to));
+    let (copy, aside) = (hidden(&target, "copy"), hidden(&source, "moved"));
+    if exists(&aside) {
+        if exists(&target) && !exists(&copy) {
+            let _ = fs::remove_file(&aside);
+        } else if !exists(&source) {
+            let _ = fs::rename(&aside, &source);
+            sync_folder(&source);
+        }
+    }
+    if !exists(&aside) {
+        let _ = fs::remove_file(&copy);
+    }
+}
+
 /// Creates the folder for a new file, like the one above it.
 pub(super) fn folder_for(path: &Path) -> Result<()> {
     let there = path.ancestors().skip(1).find(|d| d.is_dir());
     let there = there.ok_or(t!("there is no folder for it"))?;
     create_folders(there, &there.join("x"), path).map(drop)
+}
+
+/// A folder in the library, with the owner and permissions of `root`.
+pub fn new_folder(root: &Path, folder: &Path) -> Result<()> {
+    create_folders(root, &root.join("x"), &folder.join("x")).map(drop)
 }
 
 /// New folders get the owner and permissions of the one the file comes from.
@@ -100,6 +196,68 @@ fn remove_empty(root: &Path, from: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn to_another_drive() {
+        let dir = tempfile::tempdir().unwrap();
+        // the tests of the CI may have only one drive, so this calls the part itself
+        let path = |p: &str| dir.path().join(p);
+        fs::create_dir_all(path("in")).unwrap();
+        fs::create_dir_all(path("out")).unwrap();
+        let (a, b) = (path("in/a.mp3"), path("out/b.mp3"));
+        let files = || {
+            let all = walkdir::WalkDir::new(dir.path()).into_iter().flatten();
+            all.filter(|e| e.file_type().is_file()).count()
+        };
+        fs::write(&a, "music").unwrap();
+        let old = fs::metadata(&a).unwrap();
+        across(&a, &b).unwrap();
+        let new = fs::metadata(&b).unwrap();
+        assert_eq!(fs::read(&b).unwrap(), b"music");
+        assert_eq!((old.mode(), old.mtime()), (new.mode(), new.mtime()));
+        assert_eq!(files(), 1);
+
+        // never over another file, and then everything is as it was
+        fs::write(&a, "other").unwrap();
+        assert!(across(&a, &b).is_err());
+        assert_eq!(fs::read(&a).unwrap(), b"other");
+        assert_eq!(fs::read(&b).unwrap(), b"music");
+        assert_eq!(files(), 2);
+    }
+
+    /// Wherever it stops, there is one whole file afterwards.
+    #[test]
+    fn interrupted() {
+        let dir = tempfile::tempdir().unwrap();
+        let (root, from, to) = (dir.path(), Path::new("in/a"), Path::new("out/a"));
+        let (source, target) = (root.join(from), root.join(to));
+        let (copy, aside) = (hidden(&target, "copy"), hidden(&source, "moved"));
+        for (there, done) in [
+            (vec![(&source, "whole"), (&copy, "wh")], false),
+            (vec![(&aside, "whole"), (&copy, "whole")], false),
+            (vec![(&aside, "whole"), (&target, "whole")], true),
+            (vec![(&target, "whole")], true),
+            (vec![(&source, "whole")], false),
+            // somebody else has taken the place in the meantime
+            (
+                vec![(&aside, "whole"), (&copy, "whole"), (&target, "other")],
+                false,
+            ),
+        ] {
+            let _ = fs::remove_dir_all(root.join("in"));
+            let _ = fs::remove_dir_all(root.join("out"));
+            fs::create_dir_all(root.join("in")).unwrap();
+            fs::create_dir_all(root.join("out")).unwrap();
+            for (path, text) in &there {
+                fs::write(path, text).unwrap();
+            }
+            repair(root, from, to);
+            let whole = if done { &target } else { &source };
+            assert_eq!(fs::read(whole).unwrap(), b"whole", "{there:?}");
+            assert!(!exists(&copy) && !exists(&aside), "{there:?}");
+            assert_eq!(exists(&source), !done);
+        }
+    }
 
     #[test]
     fn moving() {

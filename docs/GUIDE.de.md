@@ -7,6 +7,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 
 - [Erste Schritte](#erste-schritte)
 - [Probleme finden und beheben](#probleme-finden-und-beheben)
+- [Suche](#suche)
 - [Bibliothek](#bibliothek)
 - [Dateibrowser](#dateibrowser)
 - [Genres](#genres)
@@ -101,6 +102,19 @@ Filterst du die Liste nach so einer Regel, korrigiert ein Knopf alle Alben auf e
 
 Alle sechs Stunden wird neu eingelesen, mit *Jetzt scannen* sofort. Gelesen werden nur neue und geänderte
 Dateien, das geht schnell.
+
+## Suche
+
+Das Feld oben auf jeder Seite durchsucht alles auf einmal: Künstler, Alben, Titel, Genres und Playlists, aber auch
+Seiten, Einstellungen, Regeln und die Kapitel dieser Anleitung.
+
+- `/` oder Strg+K (⌘K am Mac) springt von überall in das Feld. Im Dateibrowser gehört `/` zu dessen eigener Suche.
+- Mehrere Wörter grenzen ein, in beliebiger Reihenfolge: `avener lines` findet den Titel dieses Künstlers.
+- Akzente, Umlautpunkte und Großschreibung sind egal: `bjork` findet *Björk*, und `strasse` findet *Straße*.
+- Was mit deinen Wörtern beginnt, steht vorn. Von jeder Art siehst du die 12 besten und einen Link zu allen anderen.
+- Titel kannst du gleich dort anhören, und sie führen in den Dateibrowser.
+
+*Dateien* und *Bibliothek* haben für längere Listen eine eigene Suche.
 
 ## Bibliothek
 
@@ -526,6 +540,11 @@ Ausnahmen für `path-wrong` gelten auch hier: Solche Ordner bleiben, wie sie sin
 Dateien neu suchen. Schütz Ordner, die [Lidarr](#lidarr) verwaltet: Es hielte verschobene Dateien für
 fehlend. Jellyfin will für jedes Album einen eigenen Ordner; nimm dort *Künstler zuerst*.
 
+**Ordner, die bleiben, wie sie sind:** Unter *Andere Programme → Regeln* kannst du Ordner nennen, in denen nichts
+verschoben wird, mit dem ganzen Pfad, wie groovelint ihn sieht, zum Beispiel `/music/Lidarr`. Das ist für Musik gedacht,
+die ein anderes Programm verwaltet, und für eigene Aufnahmen, auf die andere Programme verweisen. Unterordner sind
+dabei, und Tags lassen sich weiter ändern. Die Seite *Sortieren* führt sie auf.
+
 ## Playlists
 
 *Playlists* listet alle M3U-, M3U8-, PLS- und XSPF-Dateien in deinen Musikordnern.
@@ -649,7 +668,7 @@ Bibliothek, oder im Dateibrowser für gewählte Dateien.
 
 ## Eingang
 
-Ein Eingang ist ein Ordner in deinem Musikordner, in den du neue Musik legst, von Hand oder per Download.
+Ein Eingang oder Consume-Ordner ist ein Ordner, in den du neue Musik wirfst, von Hand oder per Download.
 groovelint ergänzt die Tags und sortiert sie ein. Angelegt wird er im Menü unter *Eingang*; es kann mehrere geben,
 z. B. `Eingang/Techno` und `Eingang/Alben`, jeder mit eigenen Regeln. Liegt einer in einem anderen, zählt der innere.
 
@@ -661,10 +680,12 @@ z. B. `Eingang/Techno` und `Eingang/Alben`, jeder mit eigenen Regeln. Liegt eine
    Aktionsgruppe, wenn du eine gewählt hast.
 3. Dateien ohne Genre bekommen das des Eingangs, und alte Genres werden zu den neuen: zuerst nach der Liste des
    Eingangs, dann nach der Zuordnung unter *Genres*.
-4. Auf Wunsch wird MusicBrainz nach ganzen Alben gefragt. Übernommen wird nur, was zweifelsfrei ist, mit deiner
+4. Auf Wunsch werden Dateien ohne Titel oder Künstler [am Klang erkannt](#am-klang-erkennen). Einen Namen bekommen sie
+   nur, wenn sich bei AcoustID fast alle über ihn einig sind und in den Tags nichts anderes steht.
+5. Auf Wunsch wird MusicBrainz nach ganzen Alben gefragt. Übernommen wird nur, was zweifelsfrei ist, mit deiner
    Auswahl unter *Matching*. Das muss in den Einstellungen eingeschaltet sein. Antwortet MusicBrainz nicht, warten
    die Dateien.
-5. Die Dateien kommen an ihren Platz, nach den Vorlagen unter *Sortieren* oder nach denen eines Presets. Cover,
+6. Die Dateien kommen an ihren Platz, nach den Vorlagen unter *Sortieren* oder nach denen eines Presets. Cover,
    Songtexte und Cue-Sheets kommen mit.
 
 **Probier es zuerst aus:** *Vorschau* zeigt für alle Dateien, die gerade im Ordner liegen, was sie bekämen und
@@ -680,8 +701,27 @@ einsortiert, auch aus dem anderen Ordner.
 **Nachrichten:** Auf Wunsch meldet dir groovelint, was einsortiert wurde und was unklar ist, siehe
 [Benachrichtigungen](#benachrichtigungen).
 
-groovelint muss Dateien ändern dürfen, siehe [Erste Schritte](#erste-schritte). Ein Eingang liegt im selben
-Musikordner wie der Rest; auf ein anderes Laufwerk können Dateien nicht umziehen.
+groovelint muss Dateien ändern dürfen, siehe [Erste Schritte](#erste-schritte). Fehlt der Ordner, wird er
+angelegt, und er bleibt, auch wenn er leer ist.
+
+### Ein Ordner außerhalb deiner Musik
+
+Der Ordner für neue Musik darf überall liegen, auch auf einem anderen Laufwerk. Binde ihn in den Musikordner ein:
+
+```yaml
+    volumes:
+      - /pfad/zur/musik:/music
+      - ./consume:/music/Consume
+```
+
+Leg `consume` vor dem ersten Start an, damit er dir gehört und nicht root, und trag beim Eingang als Ordner `Consume` ein. Ab dann genügt es, etwas nach `./consume` zu
+kopieren.
+
+- Zwischen zwei Laufwerken wird kopiert. Das Original geht erst, wenn die Kopie vollständig auf der Platte steht.
+  Selbst wenn mittendrin der Strom ausfällt, ist eine von beiden ganz.
+- Andere Dateien wie `.nfo` oder `.txt` bleiben im Ordner liegen. groovelint löscht nichts.
+- Liegt der Ordner auf einem Netzlaufwerk, fallen neue Dateien erst nach ein paar Minuten auf, siehe
+  `GROOVELINT_INBOX_SECONDS`.
 
 ## ID3v1 und ID3v2
 

@@ -26,6 +26,7 @@ pub mod place;
 pub mod playlists;
 pub mod programs;
 pub mod quality;
+pub mod search;
 pub mod setup;
 pub mod smart;
 pub mod sort;
@@ -66,7 +67,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -116,6 +117,7 @@ pub struct App {
     config_file: PathBuf,
     pub libraries: Vec<Library>,
     view: RwLock<Arc<View>>,
+    generation: AtomicU64,
     scan: Mutex<ScanState>,
     tasks: Sender<Task>,
     /// Runs that are being applied or undone, or wait for their turn.
@@ -138,6 +140,8 @@ pub struct App {
     automatic: Mutex<BTreeSet<i64>>,
     pub inbox: Mutex<inbox::Now>,
     wake: Sender<inbox::Wake>,
+    /// Folders of inboxes that were there once.
+    inbox_folders: Mutex<BTreeSet<PathBuf>>,
     /// When the last task ran: what has changed then is the work of groovelint.
     own: Mutex<Option<(SystemTime, SystemTime)>>,
     /// Between two scans; zero for none by themselves.
@@ -147,6 +151,8 @@ pub struct App {
     thumbs: Mutex<thumbs::Thumbs>,
     /// Found by the last scan or created since; some may be gone.
     playlists: Mutex<Vec<playlists::Name>>,
+    /// By library: how many files the last scan has left alone, by their endings.
+    pub others: Mutex<BTreeMap<i64, BTreeMap<String, usize>>>,
     exports: Mutex<export::Exports>,
     pub(crate) online: crate::online::Service,
     /// Several requests for a scan are one.
@@ -196,6 +202,11 @@ impl App {
     fn progress(&self, done: usize, total: usize) {
         let mut s = lock(&self.scan);
         (s.done, s.total) = (done, total);
+    }
+
+    /// Another number whenever something has changed, so that open pages can tell.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
     }
 
     pub fn scan_state(&self) -> ScanState {
@@ -263,6 +274,7 @@ impl App {
         let old = self.view().config.clone();
         let view = build(&lock(&self.db), &self.libraries, &self.config_file, old)?;
         *self.view.write().unwrap_or_else(PoisonError::into_inner) = Arc::new(view);
+        self.generation.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -279,6 +291,9 @@ impl App {
         // read again: the file may have been edited since the page was loaded
         let mut config = Config::load(&self.config_file).map_err(anyhow::Error::msg)?;
         change(&mut config);
+        config
+            .validate()
+            .map_err(|e| anyhow::Error::new(Refused(e)))?;
         config.save(&self.config_file).map_err(anyhow::Error::msg)?;
         self.rebuild_locked()
     }
@@ -328,6 +343,7 @@ pub fn serve(o: Options) -> Result<()> {
     if interrupted > 0 {
         eprintln!("groovelint: checked {interrupted} changes that were interrupted");
     }
+    o.db.resume_inbox()?;
     let pause = Duration::from_secs(u64::from(o.scan_hours) * 3600);
     let (tasks, queue) = mpsc::channel();
     let (backup_now, backup_queue) = mpsc::channel();
@@ -355,6 +371,8 @@ pub fn serve(o: Options) -> Result<()> {
         config_file: o.config_file,
         libraries: o.libraries,
         view: RwLock::new(Arc::new(view)),
+        // not the same as before a restart
+        generation: AtomicU64::new(now().unsigned_abs() << 16),
         scan: Mutex::default(),
         tasks,
         pending: Mutex::default(),
@@ -372,12 +390,14 @@ pub fn serve(o: Options) -> Result<()> {
         told: Mutex::default(),
         automatic: Mutex::default(),
         inbox: Mutex::default(),
+        inbox_folders: Mutex::default(),
         wake,
         own: Mutex::default(),
         pause,
         language: Mutex::new(language),
         thumbs: Mutex::default(),
         playlists: Mutex::default(),
+        others: Mutex::default(),
         exports: Mutex::default(),
         online: crate::online::Service::new(&o.db_file),
         scan_queued: AtomicBool::new(false),
@@ -708,6 +728,7 @@ fn scan_all(app: &App, db: &mut Db) -> Vec<String> {
                 if sort::wants_new(&app.view().config, lib) {
                     errors.extend(db.add_arrivals(lib.id, &s.new).err().map(|e| e.to_string()));
                 }
+                lock(&app.others).insert(lib.id, s.others);
                 let mut all = lock(&app.playlists);
                 all.retain(|(l, _)| *l != lib.id);
                 all.extend(s.playlists.into_iter().map(|p| (lib.id, p)));
@@ -824,6 +845,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/files/suggest", get(files::suggest))
         .route("/files/name", post(files::from_name))
         .route("/picture/{run}/{hash}", get(covers::picture))
+        .route("/search", get(search::page))
         .route("/settings", get(settings).post(save_settings))
         .route("/ignore", post(ignore))
         .route("/unignore", post(unignore))
@@ -911,6 +933,18 @@ fn router(app: Arc<App>) -> Router {
 
 struct AppError(anyhow::Error);
 
+/// What somebody has typed is not possible. That is no failure of groovelint.
+#[derive(Debug)]
+struct Refused(String);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
 impl<E: Into<anyhow::Error>> From<E> for AppError {
     fn from(e: E) -> Self {
         Self(e.into())
@@ -919,6 +953,10 @@ impl<E: Into<anyhow::Error>> From<E> for AppError {
 
 impl IntoResponse for AppError {
     fn into_response(self) -> Response {
+        if let Some(Refused(why)) = self.0.downcast_ref() {
+            let page = html(ui::message(t!("Not saved"), why));
+            return (StatusCode::BAD_REQUEST, page).into_response();
+        }
         let text = format!("{:#}", self.0);
         eprintln!("groovelint: {}", visible(&text));
         let page = Html(ui::message(t!("Something went wrong"), &text).into_string());
@@ -1569,6 +1607,8 @@ async fn status(State(app): State<Arc<App>>) -> Reply {
     let s = app.scan_state();
     json(&serde_json::json!({
         "running": s.running,
+        // as text: JavaScript rounds large numbers
+        "generation": app.generation().to_string(),
         "done": s.done,
         "total": s.total,
         "text": ui::scan_text(&s),
@@ -1644,7 +1684,11 @@ async fn static_file(State(app): State<Arc<App>>, UrlPath(file): UrlPath<String>
 }
 
 pub fn health(listen: SocketAddr) -> Result<ExitCode> {
-    let address = SocketAddr::from(([127, 0, 0, 1], listen.port()));
+    // if it only listens on one address, it does not answer on any other
+    let address = match listen.ip().is_unspecified() {
+        true => SocketAddr::from(([127, 0, 0, 1], listen.port())),
+        false => listen,
+    };
     let timeout = Duration::from_secs(3);
     let mut s = TcpStream::connect_timeout(&address, timeout)?;
     s.set_read_timeout(Some(timeout))?;

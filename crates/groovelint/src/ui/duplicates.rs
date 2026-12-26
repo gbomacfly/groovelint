@@ -242,7 +242,7 @@ pub fn trash(app: &App, view: &View, t: &Trash) -> Html {
                     p { (t!("{} file, {}|{} files, {}", t.items.len(), bytes(size))) }
                     form method="post" action="/duplicates/trash" {
                         div .scroll { table .twins {
-                            thead { tr { th { span .sr { (t!("Choose")) } } th { (t!("File")) } th { (t!("Size")) } th { (t!("Since")) } th {} } }
+                            thead { tr { th { span .sr { (t!("Choose")) } } th { (t!("File")) } th { (t!("Size")) } th { (t!("Since")) } th { span .sr { (t!("Actions")) } } } }
                             tbody { @for i in &t.items { tr {
                                 td .tick { input type="checkbox" name="c" value=(i.change) checked aria-label=(t!("Choose {}", visible(&i.path.to_string_lossy()))); }
                                 td .file {

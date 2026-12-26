@@ -27,7 +27,9 @@ impl Job {
         let p = &self.progress;
         let took = self.since?.elapsed();
         let known = p.done >= 5 && took >= Duration::from_secs(5);
-        known.then(|| (took.as_secs_f64() / p.done as f64 * (p.total - p.done) as f64) as u64)
+        known.then(|| {
+            (took.as_secs_f64() / p.done as f64 * p.total.saturating_sub(p.done) as f64) as u64
+        })
     }
 }
 

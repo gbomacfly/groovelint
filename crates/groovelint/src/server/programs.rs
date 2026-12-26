@@ -560,6 +560,7 @@ fn typed(form: &[(String, String)], old: Option<&Program>) -> std::result::Resul
 }
 
 fn change(
+    libraries: &[Library],
     form: &[(String, String)],
     new: &mut Connect,
     at: Option<usize>,
@@ -570,7 +571,24 @@ fn change(
             new.wait_seconds = wait.unwrap_or(new.wait_seconds).min(3600);
             let lines = field(form, "fixed").unwrap_or_default().lines();
             let lines = lines.map(str::trim).filter(|l| !l.is_empty());
-            new.fixed = lines.map(str::to_owned).collect();
+            let fixed: Vec<String> = lines.map(str::to_owned).collect();
+            // a typing error would leave the folder without protection, and nobody would know
+            let protects = |f: &&String| {
+                let path = Path::new(f);
+                path.is_dir() && libraries.iter().any(|l| path.starts_with(&l.path))
+            };
+            let mut wrong = fixed
+                .iter()
+                .filter(|f| !new.fixed.contains(f) && !protects(f));
+            if let Some(f) = wrong.next() {
+                let root = libraries.first().map_or(Path::new("/music"), |l| &l.path);
+                return Err(t!(
+                    "There is no folder {} in your music. Write the whole path as groovelint sees it, beginning with {}.",
+                    format!("“{f}”"),
+                    root.display()
+                ));
+            }
+            new.fixed = fixed;
         }
         "fix" => {
             let more = form.iter().filter(|(n, _)| n == "folder");
@@ -616,7 +634,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, headers: HeaderMap, body: 
             };
             return Ok(scan_now(&app, &view, &new.program[i]));
         }
-        if let Err(e) = change(&form, &mut new, at) {
+        if let Err(e) = change(&app.libraries, &form, &mut new, at) {
             let results = lock(&app.asked).clone();
             let at = address(&view.config, &headers, &app.base);
             let page = ui::programs::page(&app, &view, &results, &at, Some(&e));

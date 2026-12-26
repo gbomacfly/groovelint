@@ -269,7 +269,7 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
                                     th { (t!("File")) }
                                     @if c.bpm { th { (t!("BPM in the tag")) } th { (t!("BPM found")) } }
                                     @if c.key { th { (t!("Key in the tag")) } th { (t!("Key found")) } }
-                                    th {}
+                                    th { span .sr { (t!("Remarks")) } }
                                 } }
                                 tbody { @for (lib, f, v) in &s.rows { (row(view, s, *lib, f, v)) } }
                             }

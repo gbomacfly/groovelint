@@ -16,6 +16,7 @@ pub fn page(
     waiting: &[(i64, PathBuf, String)],
 ) -> Html {
     const SHOWN: usize = 50;
+    let fixed = &view.config.connect.fixed;
     let examples = sort.examples();
     let current = PRESETS.iter().find(|(name, ..)| {
         let same = |p: Sort| {
@@ -116,6 +117,12 @@ pub fn page(
                                 }
                             }
                             p .muted { (t!("Both appear under Changes and can be undone. Exceptions for")) " " code { "path-wrong" } " " (t!("count here, too. Leave them off for folders that Lidarr or another program manages: it would not find its files any more.")) }
+                        }
+                        div .group #stays {
+                            strong { (t!("Folders in which nothing is moved")) }
+                            @if fixed.is_empty() { p .muted { (t!("None so far. This is for music that another program manages, and for recordings of your own.")) } }
+                            @else { ul .rules-of { @for f in fixed { li { (visible(f)) } } } }
+                            a href="/programs#fixed" { (t!("Choose folders")) }
                         }
                         p .muted {
                             (t!("An album moves as a whole or not at all. Files without the tags a template needs stay where they are, and the preview says why. Nothing is ever overwritten."))

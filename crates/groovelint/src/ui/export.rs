@@ -79,7 +79,7 @@ pub fn page(
                                 (t!("Puts music on another drive, with its own folders and names, smaller covers and playlists. Your library is only read. The next time, only what is new or changed is copied."))
                             }
                             @for p in profiles { (card(p, state)) }
-                            h3 { (t!("New copy")) }
+                            h2 { (t!("New copy")) }
                             ul .tiles {
                                 @for (id, title, about) in PRESETS {
                                     li { a href={ "/export/copy?preset=" (id) } { strong { (tr(title)) } small { (tr(about)) } } }

@@ -4526,6 +4526,192 @@ fn inbox_asks_musicbrainz() {
     assert!(s.get("/inbox").body.contains("Empty."));
 }
 
+/// A folder that is made by groovelint, stays when it is empty, and in which files without
+/// a name get one by their sound.
+#[test]
+fn inbox_as_consume_folder() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("music/Old")).unwrap();
+    fs::write(dir.path().join("music/Old/x.mp3"), SILENCE).unwrap();
+    let net = Internet::start(|path, _| {
+        if !path.contains("/v2/lookup") {
+            return None;
+        }
+        let people = |id: usize, title: &str, sources: u32| {
+            json!({"id": uuid(4, id), "title": title, "sources": sources,
+                "artists": [{"id": ANN, "name": "Ann"}]})
+        };
+        // for the longer one, people do not agree
+        let rival = if path.contains("duration=12&") { 1 } else { 9 };
+        let all = [people(1, "Moon", 30), people(2, "Something Else", rival)];
+        let v = json!({"status": "ok", "results": [{"id": "x", "score": 0.97, "recordings": all}]});
+        Some(v.to_string().into_bytes())
+    });
+    let music = dir.path().join("music").canonicalize().unwrap();
+    let text = format!(
+        "writable = [{:?}]\n[online]\nenabled = true\nmusicbrainz = {:?}\nacoustid_key = \"a\"\n\
+         acoustid_user = \"b\"\n[sort]\nsingle = \"<artist>/<title>\"\n[[inbox]]\nfolder = \"Consume\"\n\
+         quiet_minutes = 0\nnames = false\nsound = true\n",
+        music.to_str().unwrap(),
+        net.address
+    );
+    fs::write(dir.path().join("groovelint.toml"), text).unwrap();
+    let s = Server::start_with(dir, &net.address);
+    let inbox = s.music().join("Consume");
+    wait_for("the folder", || inbox.is_dir());
+    tone(&inbox.join("track01.wav"), 12);
+    tone(&inbox.join("track02.wav"), 14);
+    let to = s.music().join("Ann/Moon.wav");
+    wait_for("recognized and sorted", || to.exists());
+    s.wait_until_idle();
+    assert!(inbox.join("track02.wav").exists(), "here, there is doubt");
+    wait_for("said so", || s.get("/inbox").body.contains("Unclear: 1"));
+    fs::remove_file(inbox.join("track02.wav")).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    tone(&inbox.join("track03.wav"), 12);
+    fs::remove_file(&to).unwrap();
+    s.post("/scan", "");
+    wait_for("the last one is sorted", || to.exists());
+    s.wait_until_idle();
+    wait_for("the empty folder stays", || inbox.is_dir());
+    assert!(s.get("/changes").body.contains("recognized by sound"));
+}
+
+/// Tracks are listed as on the album, and who saves something sees that.
+#[test]
+fn in_the_order_of_the_album() {
+    let s = Server::start(1);
+    s.allow_changes();
+    let folder = s.music().join("Order");
+    fs::create_dir_all(&folder).unwrap();
+    // file name, disc, track
+    for (name, disc, track) in [
+        ("a", "2", "1"),
+        ("b", "1", "10"),
+        ("c", "1", "2"),
+        ("d", "1", ""),
+    ] {
+        let file = folder.join(format!("{name}.mp3"));
+        fs::write(&file, SILENCE).unwrap();
+        let tags = [
+            (Field::Title, format!("Song {name}")),
+            (Field::Album, "Order".to_owned()),
+            (Field::DiscNumber, disc.to_owned()),
+            (Field::TrackNumber, track.to_owned()),
+        ];
+        let tags = tags.into_iter().filter(|(_, v)| !v.is_empty());
+        edit::write(&file, 1, &tags.map(|(f, v)| (f, vec![v])).collect()).unwrap();
+    }
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let order = |url: &str| {
+        let body = s.get(url).body;
+        let mut all: Vec<(usize, &str)> = ["Song a", "Song b", "Song c", "Song d"]
+            .into_iter()
+            .map(|t| {
+                (
+                    body.find(&format!("<td>{t}"))
+                        .or(body.find(&format!(">{t}<")))
+                        .unwrap(),
+                    &t[5..],
+                )
+            })
+            .collect();
+        all.sort_unstable();
+        all.into_iter().map(|(_, t)| t).collect::<String>()
+    };
+    let page = "/folder?lib=1&folder=Order";
+    assert_eq!(order(page), "cbda");
+    assert_eq!(order("/files?lib=1&folder=Order"), "cbda");
+    assert_eq!(order("/files?lib=1&folder=Order&sort=file"), "abcd");
+    assert_eq!(order("/library/show?kind=album&name=Order"), "cbda");
+
+    let generation = || {
+        let status: serde_json::Value = serde_json::from_str(&s.get("/status").body).unwrap();
+        status["generation"].as_str().unwrap().to_owned()
+    };
+    let before = generation();
+    assert!(s
+        .get(page)
+        .body
+        .contains(&format!("data-generation=\"{before}\"")));
+    let form = [
+        ("file", "1:Order/a.mp3"),
+        ("action", "save"),
+        ("o.disc_number", "2"),
+        ("f.disc_number", "1"),
+        ("o.track_number", "1"),
+        ("f.track_number", "1"),
+    ];
+    let run = format!("/changes/{}", change(&s, &form)["run"]);
+    s.wait_until_idle();
+    assert_eq!(order(page), "acbd");
+    assert_ne!(generation(), before);
+    let done = s.get(&run).body;
+    assert!(
+        done.contains("Saved") && done.contains("folder=Order"),
+        "{done}"
+    );
+}
+
+#[test]
+fn search_for_everything() {
+    let s = Server::start(200);
+    fs::write(s.music().join("part.au"), "x").unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let start = s.get("/?q=").body;
+    assert!(
+        start.contains("are not music") || start.contains("is not music"),
+        "{start}"
+    );
+    assert!(start.contains("1 × .au"));
+    let page = s.get("/search").body;
+    assert!(page.contains("Type what you are looking for"));
+    let genres = s.get("/api/v1/genres").body;
+    let genres: serde_json::Value = serde_json::from_str(&genres).unwrap();
+    let all = genres["items"].as_array().unwrap();
+    let genre = all
+        .iter()
+        .find_map(|g| g["name"].as_str().filter(|n| !n.is_empty()));
+    let a = s.get(&format!("/search?{}", encode(&[("q", genre.unwrap())])));
+    assert_eq!(a.status, 200);
+    assert!(
+        a.body.contains("<h2>Genres") && a.body.contains("/library/show?kind=genre"),
+        "{}",
+        a.body
+    );
+    // pages, settings, rules and the guide
+    for (q, link) in [
+        ("consume", "href=\"/inbox\""),
+        ("acoustid", "/settings#acoustid"),
+        ("authelia", "/help/login-with-openid-connect"),
+        ("whitespace", "/?rule=whitespace"),
+        ("PASSWORD", "href=\"/access\""),
+    ] {
+        let body = s.get(&format!("/search?q={q}")).body;
+        assert!(body.contains(link), "{q}: {body}");
+    }
+    let odd = s.get("/search?q=%3Cscript%3Exyz%00%F0%9F%98%80");
+    assert!(odd.status == 200 && !odd.body.contains("<script>x"));
+    assert!(odd.body.contains("Nothing was found."));
+    let long = s.get(&format!("/search?q={}", "a".repeat(5000)));
+    assert_eq!(long.status, 200);
+    // every address on the list is one
+    let all = s.get("/search?q=e").body;
+    for to in all.split("href=\"/").skip(1) {
+        let to = format!("/{}", to.split(['"', '#']).next().unwrap()).replace("&amp;", "&");
+        let status = s.get(&to).status;
+        assert!(status < 400, "{to}: {status}");
+    }
+    // what somebody types wrong is no failure of the server
+    let bad = s.post("/ignore", "folder=a&rule=nothing");
+    assert!(bad.status == 400 && bad.body.contains("Not saved"));
+    assert!(s.get("/settings").body.contains("href=\"/api\""));
+}
+
 /// Takes messages; says "no" as often as told.
 struct Mailbox {
     address: String,
@@ -4912,6 +5098,18 @@ fn other_programs() {
 
     // after changes, everybody is asked once
     let rules = [("action", "general"), ("wait", "1"), ("fixed", "")];
+    assert_eq!(post(&rules).status, 303);
+    // a folder that does not exist would protect nothing
+    let fixed = |f: &str| post(&[("action", "general"), ("wait", "1"), ("fixed", f)]);
+    let missing = s.music().join("Nowhere");
+    let a = fixed(missing.to_str().unwrap());
+    assert!(a.status == 400 && a.body.contains("There is no folder"));
+    assert_eq!(fixed("/etc").status, 400);
+    let folder = fs::read_dir(s.music()).unwrap().flatten();
+    let folder = folder.map(|e| e.path()).find(|p| p.is_dir()).unwrap();
+    assert_eq!(fixed(folder.to_str().unwrap()).status, 303);
+    let stays = folder.file_name().unwrap().to_str().unwrap();
+    assert!(s.get("/sort").body.contains(stays));
     assert_eq!(post(&rules).status, 303);
     let run = s.plan(&[("genre", "Jazz"), ("genre", "Metal"), ("target", "Rock")]);
     s.post(&run, "action=apply");

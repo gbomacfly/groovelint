@@ -98,11 +98,11 @@ pub fn page(app: &App, view: &View, results: &Results, address: &str, error: Opt
                     }
                     div {
                         form method="post" action="/programs" {
-                            fieldset {
+                            fieldset #fixed {
                                 legend { (t!("Rules")) }
                                 label { (t!("Folders in which nothing is moved, one per line"))
                                     textarea name="fixed" rows="3" spellcheck="false" placeholder="/music/Lidarr" { @for f in &c.fixed { (f) "\n" } } }
-                                p .muted { (t!("For music that Lidarr manages: it would not find moved files any more and might download them again. Tags can still be changed. New music from an inbox may still go there.")) }
+                                p .muted { (t!("For music that Lidarr manages: it would not find moved files any more and might download them again. Also for recordings of your own to which other programs refer. Folders in it are included. Tags can still be changed. New music from an inbox may still go there.")) }
                                 label { (t!("Wait until nothing has changed for so many seconds")) input type="number" name="wait" min="0" max="3600" required value=(c.wait_seconds); }
                                 div .actions { button .primary name="action" value="general" { (t!("Save")) } }
                             }

@@ -453,6 +453,12 @@ fn one(
         },
         _ => (current, pictures),
     };
+    if let (true, Direction::Apply, Values::Version { .. }) = (current.same(to), direction, to) {
+        // without the old tag, this could never be undone
+        let message = t!("the file has this version already");
+        db.set_status(c.id, Status::Skipped, Some(message))?;
+        return Ok(true);
+    }
     if !current.same(to) {
         // never overwrite what somebody has changed in the meantime
         if !current.same(from) {
@@ -514,13 +520,21 @@ pub fn recover(db: &Db) -> Result<usize> {
     let moves = Moves::new(db)?;
     for c in &changes {
         if let Values::Place { place, .. } = &c.plan.after {
+            let new = Path::new(place);
+            match c.status {
+                Status::Undoing => edit::repair(&c.plan.library, new, &c.plan.path),
+                _ => {
+                    edit::repair(&c.plan.library, &c.plan.path, new);
+                    edit::repair(&c.plan.library, &moves.present(c), new);
+                }
+            }
             let there = |p: &Path| c.plan.library.join(p).symlink_metadata().is_ok();
             // where it came from; its old name, if nothing else was moved since
             let old = match c.status {
                 Status::Undoing => c.plan.path.clone(),
                 _ => moves.present(c),
             };
-            let status = match (there(&old), there(Path::new(place)), c.status) {
+            let status = match (there(&old), there(new), c.status) {
                 (true, _, Status::Undoing) => Status::Undone,
                 (_, _, Status::Undoing) => Status::Done,
                 (false, true, _) => Status::Done,

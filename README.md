@@ -147,7 +147,9 @@ upper and lower case, clean up, copy and build fields, number tracks. A player l
 compilations and single tracks. Covers, lyrics and booklets come along, playlists and cue sheets get
 the new paths. See the [guide](docs/GUIDE.md#sorting-files).
 
-**Inbox** is for new music: what lands in a folder gets its tags from the file name, your genres and, if you
+**Search** at the top of every page (key `/`) finds artists, albums, tracks, genres, playlists, settings and help.
+
+**Inbox** is the consume folder for new music, also on another drive: what lands in a folder gets its tags from the file name, your genres and, if you
 like, MusicBrainz, and goes to its place. Unclear files wait for you. See the [guide](docs/GUIDE.md#inbox).
 
 **Notifications** tell you through Apprise (Telegram, Signal, ntfy, mail and many more) or a webhook what has been
@@ -305,6 +307,7 @@ names = true                      # fill in tags from the file names
 pattern = ""                      # empty: automatic
 genre = "Techno"                  # for files without one
 group = "Tidy up new music"
+sound = false                     # recognize files without a name by their sound
 musicbrainz = false
 sort = "own"                      # or "genre", "artist", "plex", "lidarr", "stay"
 unclear = "Inbox/_unclear"        # empty: they stay

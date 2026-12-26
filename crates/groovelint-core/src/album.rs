@@ -82,7 +82,26 @@ pub fn disc_folder(name: &str) -> Option<u32> {
     })
 }
 
-fn album_folder(file: &Path) -> &Path {
+/// Tracks as on the album: disc, number, and then the name. What has no number comes last.
+pub fn track_order(path: &Path, disc: Option<&str>, track: Option<&str>) -> (u32, u32) {
+    let folder = || disc_folder(&path.parent()?.file_name()?.to_string_lossy());
+    let disc = crate::check::number(disc).or_else(folder).unwrap_or(1);
+    let track = crate::check::number(track).filter(|n| *n > 0);
+    (disc, track.unwrap_or(u32::MAX))
+}
+
+/// The same for a file.
+pub fn order_of(f: &File) -> (u32, u32) {
+    let t = f.track.as_ref().ok();
+    let (disc, track) = (
+        t.and_then(|t| t.disc_number.as_deref()),
+        t.and_then(|t| t.track_number.as_deref()),
+    );
+    track_order(&f.path, disc, track)
+}
+
+/// Without the folder of a disc.
+pub fn album_folder(file: &Path) -> &Path {
     let dir = file.parent().unwrap_or(Path::new(""));
     let is_disc = dir
         .file_name()

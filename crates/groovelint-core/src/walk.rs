@@ -1,4 +1,5 @@
 use crate::playlist::Format;
+use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use walkdir::os::unix::MetadataExt;
@@ -88,6 +89,8 @@ pub struct Walk {
     pub playlists: Vec<PathBuf>,
     pub cues: Vec<Entry>,
     pub errors: Vec<WalkError>,
+    /// How many files of other kinds there are, by their endings in lower case.
+    pub others: BTreeMap<String, usize>,
 }
 
 /// Lists audio and cover files below `root`. Symlinks are not followed. Hidden
@@ -121,6 +124,9 @@ pub fn walk(root: &Path) -> Walk {
             out.playlists.push(relative(entry.path()));
             continue;
         } else {
+            let ending = entry.path().extension().unwrap_or_default();
+            let ending = ending.to_string_lossy().to_lowercase();
+            *out.others.entry(ending).or_default() += 1;
             continue;
         };
         match entry.metadata() {

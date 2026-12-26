@@ -64,7 +64,7 @@ fn url(p: &Place) -> String {
     if !p.q.is_empty() {
         add("q", &p.q);
     }
-    if p.sort != Column::File {
+    if p.sort != Column::Order {
         add("sort", &name(&p.sort));
     }
     if p.desc.is_some() {
@@ -114,6 +114,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
         html! {
             (header(app, view, "/files"))
             main #browser .browser {
+                h1 .sr { (t!("Files")) }
                 section .side aria-label=(t!("Groups")) {
                     nav .views aria-label=(t!("Group by")) {
                         @for (id, title) in VIEWS {
@@ -288,7 +289,7 @@ fn table(c: &Config, l: &Listing, start: &Place) -> Html {
             }
             _ => t!("No files found."),
         };
-        return html! { p .empty { (text) } };
+        return html! { div role="row" { p .empty role="gridcell" { (text) } } };
     }
     html! {
         table #files {

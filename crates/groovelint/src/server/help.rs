@@ -16,6 +16,14 @@ pub struct Chapter {
     pub title: String,
     /// Ready for the page.
     pub text: String,
+    /// For the search.
+    plain: String,
+}
+
+impl Chapter {
+    pub fn plain(&self) -> &str {
+        &self.plain
+    }
 }
 
 static ENGLISH: LazyLock<Vec<Chapter>> = LazyLock::new(|| {
@@ -40,6 +48,7 @@ pub fn for_page(address: &str) -> &'static str {
     let mut parts = path.trim_start_matches('/').split('/');
     match (parts.next().unwrap_or_default(), parts.next()) {
         ("library", _) => "library",
+        ("search", _) => "search",
         ("files", _) => "file-browser",
         ("genres", _) => "genres",
         ("filenames", _) => "tags-from-file-names",
@@ -168,16 +177,22 @@ fn book(text: &str, english: &str) -> Vec<Chapter> {
         // on a phone, a table may be wider than the page
         out.replace("<table>", "<div class=\"scroll\"><table>")
             .replace("</table>", "</table></div>")
+            // so that the keyboard can move what is wider than the page
+            .replace("<pre>", "<pre tabindex=\"0\">")
             .replace(
                 "<a href=\"http",
                 "<a rel=\"noreferrer\" target=\"_blank\" href=\"http",
             )
     };
     let all = all.iter().zip(&ids);
-    all.map(|((title, text), id)| Chapter {
-        id: id.clone(),
-        title: (*title).to_owned(),
-        text: render(text),
+    all.map(|((title, text), id)| {
+        let text = render(text);
+        Chapter {
+            id: id.clone(),
+            title: (*title).to_owned(),
+            plain: search::plain(&text),
+            text,
+        }
     })
     .collect()
 }
@@ -237,6 +252,7 @@ mod tests {
             "/folder?lib=1",
             "/library/artist?x=y",
             "/files",
+            "/search?q=x",
             "/genres/mapping",
             "/filenames",
             "/match",

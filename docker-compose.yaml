@@ -17,6 +17,8 @@ services:
       - ./backup:/backup
       # remove :ro to let groovelint change files, then allow it in the settings
       - /path/to/music:/music:ro
+      # a folder for new music: what you put in there is tagged and sorted, see "Inbox" in the guide
+      # - ./consume:/music/Consume
       # another drive for copies of your music, see "Export"
       # - /path/to/drive:/export
     environment:

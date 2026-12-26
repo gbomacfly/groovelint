@@ -7,6 +7,7 @@ for the latest version. For another version, choose its tag on GitHub.
 
 - [First steps](#first-steps)
 - [Finding and fixing problems](#finding-and-fixing-problems)
+- [Search](#search)
 - [Library](#library)
 - [File browser](#file-browser)
 - [Genres](#genres)
@@ -98,6 +99,19 @@ If you filter the list by such a rule, one button fixes all albums at once.
 
 Files are read again every six hours, or at once with *Scan now*. Only new and changed files are
 read, so this is quick.
+
+## Search
+
+The field at the top of every page searches everything at once: artists, albums, tracks, genres and playlists, but also
+pages, settings, rules and the chapters of this guide.
+
+- `/` or Ctrl+K (⌘K on a Mac) jumps into the field from anywhere. In the file browser, `/` is for its own search.
+- Several words narrow it down, in any order: `avener lines` finds the track by that artist.
+- Accents and upper case do not matter: `bjork` finds *Björk*, and `strasse` finds *Straße*.
+- What begins with your words comes first. For each kind you see the best 12, and a link to all others.
+- Tracks can be played right there, and lead to the file browser.
+
+*Files* and *Library* have a search of their own for longer lists.
 
 ## Library
 
@@ -512,6 +526,11 @@ Exceptions for `path-wrong` also count here: such folders are left alone.
 again. Protect folders that [Lidarr](#lidarr) manages: it would take moved files for missing. Jellyfin wants
 a folder of its own for each album, so use *Artist first* there.
 
+**Folders that stay as they are:** Under *Other programs → Rules* you can name folders in which nothing is moved, with the
+whole path as groovelint sees it, such as `/music/Lidarr`. That is for music that another program manages, and for
+recordings of your own to which other programs refer. Folders in it are included, and tags can still be changed. The page
+*Sort* lists them.
+
 ## Playlists
 
 *Playlists* lists all M3U, M3U8, PLS and XSPF files in your music folders.
@@ -629,7 +648,7 @@ browser for chosen files.
 
 ## Inbox
 
-An inbox is a folder in your music folder into which you put new music, by hand or from a download. groovelint
+An inbox, or consume folder, is a folder into which you throw new music, by hand or from a download. groovelint
 fills in the tags and sorts it. *Inbox* in the menu creates one; there can be several, such as `Inbox/Techno` and
 `Inbox/Albums`, each with its own rules. If one is inside another, the inner one counts.
 
@@ -641,10 +660,12 @@ fills in the tags and sorts it. *Inbox* in the menu creates one; there can be se
    group run, if you have chosen one.
 3. Files without a genre get the one of the inbox, and old genres become the new ones: first by the list of the
    inbox, then by the mapping under *Genres*.
-4. If you like, MusicBrainz is asked about whole albums. Tags are only taken over without any doubt, with your
+4. If you like, files without a title or an artist are [recognized by their sound](#recognize-by-sound). They only get
+   a name if nearly everybody at AcoustID gives this sound the same one, and nothing in the tags says otherwise.
+5. If you like, MusicBrainz is asked about whole albums. Tags are only taken over without any doubt, with your
    choices under *Matching*. That has to be switched on in the settings. If MusicBrainz does not answer, the files
    wait.
-5. The files go to their places, by the templates under *Sort* or by those of a preset. Covers, lyrics and cue
+6. The files go to their places, by the templates under *Sort* or by those of a preset. Covers, lyrics and cue
    sheets come along.
 
 **Try it first:** *Preview* shows for all files that are in the folder now what they would get and where they would
@@ -660,8 +681,26 @@ other folder.
 **Messages:** If you like, groovelint tells you what has been sorted and what is unclear, see
 [Notifications](#notifications).
 
-groovelint needs permission to change files, see [First steps](#first-steps). An inbox has to be in the same music
-folder as the rest; files cannot move to another drive.
+groovelint needs permission to change files, see [First steps](#first-steps). The folder is created if it is not
+there, and it stays when it is empty.
+
+### A folder outside of your music
+
+The folder for new music can be anywhere, also on another drive. Mount it into the music folder:
+
+```yaml
+    volumes:
+      - /path/to/music:/music
+      - ./consume:/music/Consume
+```
+
+Create `consume` before the first start, so that it belongs to you and not to root, and enter `Consume` as the folder of the inbox. From then on it
+is enough to copy something to `./consume`.
+
+- Between two drives, a file is copied, and the original only goes once the copy is complete and written to the disk.
+  Even if the power fails in the middle, one of them is whole.
+- Other files, such as `.nfo` or `.txt`, stay in the folder. groovelint does not delete anything.
+- If the folder is on a network drive, new files are noticed after a few minutes, see `GROOVELINT_INBOX_SECONDS`.
 
 ## ID3v1 and ID3v2
 

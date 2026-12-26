@@ -23,7 +23,7 @@ pub use comments::Items;
 pub use field::{Field, Fields};
 pub use head::Head;
 pub use picture::{image, with_front, Raw};
-pub use place::move_file;
+pub use place::{move_file, new_folder, repair};
 pub use sound::same_sound;
 
 use crate::i18n::tr;
@@ -820,7 +820,6 @@ fn build(path: &Path, temp: &Path, format: Format, wanted: Wanted<'_>) -> Result
 }
 
 fn copy_attributes(path: &Path, old: &File, new: &File) -> Result<()> {
-    use xattr::FileExt;
     let (was, is) = (
         context(t!("reading the file"), old.metadata())?,
         context(t!("reading the file"), new.metadata())?,
@@ -832,8 +831,17 @@ fn copy_attributes(path: &Path, old: &File, new: &File) -> Result<()> {
             fchown(new, Some(was.uid()), Some(was.gid())),
         )?;
     }
+    copy_mode(&was, new)?;
+    copy_xattrs(path, old, new)
+}
+
+fn copy_mode(was: &fs::Metadata, new: &File) -> Result<()> {
     let mode = fs::Permissions::from_mode(was.mode() & 0o7777);
-    context(t!("keeping the permissions"), new.set_permissions(mode))?;
+    context(t!("keeping the permissions"), new.set_permissions(mode))
+}
+
+fn copy_xattrs(path: &Path, old: &File, new: &File) -> Result<()> {
+    use xattr::FileExt;
     // file systems without extended attributes report an error here
     for name in xattr::list(path).into_iter().flatten() {
         if name.to_string_lossy().starts_with("security.") {

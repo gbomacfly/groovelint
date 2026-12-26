@@ -37,7 +37,8 @@ pub fn page(app: &App, view: &View, all: &[Chapter], at: usize) -> Html {
             main .narrow {
                 p { a href="/help" { (t!("All chapters")) } }
                 h1 { (c.title) }
-                div .guide { (Html::from_already_escaped(c.text.clone())) }
+                // beside a page, the title of the chapter is one level lower
+                div .guide { (Html::from_already_escaped(c.text.replace("<h3", "<h2").replace("</h3>", "</h2>").replace("<h4", "<h3").replace("</h4>", "</h3>"))) }
                 nav .pages {
                     @if let Some(b) = at.checked_sub(1).and_then(|i| all.get(i)) { a href={ "/help/" (b.id) } { "← " (b.title) } }
                     @if let Some(n) = all.get(at + 1) { a href={ "/help/" (n.id) } { (n.title) " →" } }

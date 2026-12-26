@@ -367,6 +367,7 @@ fn pass(app: &App, settle: Duration) -> Result<Pass> {
     if config.inbox.iter().all(|i| i.paused) {
         return Ok(out);
     }
+    keep_folders(app, &config);
     lock(&app.db).clean_inbox()?;
     let stages = lock(&app.db).inbox()?;
     for here in each_inbox(app, &config)? {
@@ -375,6 +376,27 @@ fn pass(app: &App, settle: Duration) -> Result<Pass> {
         }
     }
     Ok(out)
+}
+
+/// An empty folder goes when its last file has been sorted. An inbox has to stay, or
+/// nobody could put anything in there again.
+fn keep_folders(app: &App, config: &Config) {
+    let only = app.libraries.len() == 1;
+    let mut known = lock(&app.inbox_folders);
+    for lib in app.libraries.iter().filter(|l| config.may_write(&l.path)) {
+        // not on a drive that is not there right now
+        let there = std::fs::read_dir(&lib.path).is_ok_and(|mut d| d.next().is_some());
+        for i in config.inbox.iter().filter(|i| !i.paused && there) {
+            let folder = lib.path.join(&i.folder);
+            if folder.is_dir() {
+                known.insert(folder);
+            } else if only || known.contains(&folder) {
+                if let Err(e) = groovelint_core::edit::new_folder(&lib.path, &folder) {
+                    eprintln!("groovelint: inbox: {}", visible(&e));
+                }
+            }
+        }
+    }
 }
 
 /// Whether a run or a scan has been asked for.
@@ -422,6 +444,43 @@ fn one(
         mark(app, &new, Stage::Tagged)?;
         if start(app, &t!("Inbox {}: tags", inbox.folder), &plans)? {
             return Ok(true);
+        }
+    }
+
+    // then the sound, for those that have no name
+    if inbox.sound && config.online.can_listen() && config.has(Feature::Matching) {
+        let nameless = |f: &&File| {
+            let empty = |v: &Option<String>| v.as_ref().is_none_or(|v| v.trim().is_empty());
+            let open = stage(f).is_none_or(|s| s < Stage::Matched);
+            let track = f.track.as_ref();
+            open && track.is_ok_and(|t| empty(&t.title) || empty(&t.artist)) && sound::can_hear(f)
+        };
+        let open: Vec<&File> = ready.iter().filter(nameless).collect();
+        let mut plans = Vec::new();
+        let mut failed = false;
+        for (n, f) in open.iter().enumerate() {
+            lock(&app.inbox).asking = Some((n, open.len()));
+            match sound::sure_names(app, config, &lib.path, f) {
+                Ok(p) => plans.extend(p),
+                Err(e) => {
+                    out.problem = Some(e);
+                    out.wait(AGAIN);
+                    failed = true;
+                    break;
+                }
+            }
+        }
+        lock(&app.inbox).asking = None;
+        if start(
+            app,
+            &t!("Inbox {}: recognized by sound", inbox.folder),
+            &plans,
+        )? {
+            return Ok(true);
+        }
+        if failed {
+            // those with a name need not wait for the others
+            ready.retain(|f| !nameless(&f));
         }
     }
 
@@ -620,6 +679,7 @@ fn typed(form: &[(String, String)], old: Option<&Inbox>, view: &View) -> Typed {
         genre_map: map.clone().unwrap_or_default(),
         group: get("group"),
         musicbrainz: on("musicbrainz"),
+        sound: on("sound"),
         sort: Target::ALL
             .into_iter()
             .find(|t| t.id() == get("sort"))

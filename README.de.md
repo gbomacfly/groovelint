@@ -150,7 +150,9 @@ Mit dem Player kannst du sie anhören.
 Discs, Compilations und Einzeltracks. Cover, Songtexte und Booklets kommen mit, Playlists und
 Cue-Sheets bekommen die neuen Pfade. Mehr in der [Anleitung](docs/GUIDE.de.md#dateien-sortieren).
 
-**Eingang** ist für neue Musik: Was in einem Ordner landet, bekommt Tags aus dem Dateinamen, deine Genres und auf
+**Suche** oben auf jeder Seite (Taste `/`) findet Künstler, Alben, Titel, Genres, Playlists, Einstellungen und Hilfe.
+
+**Eingang** ist der Consume-Ordner für neue Musik, auch auf einem anderen Laufwerk: Was in einem Ordner landet, bekommt Tags aus dem Dateinamen, deine Genres und auf
 Wunsch die Daten von MusicBrainz und kommt an seinen Platz. Unklares wartet auf dich. Siehe
 [Anleitung](docs/GUIDE.de.md#eingang).
 
@@ -312,6 +314,7 @@ names = true                      # Tags aus den Dateinamen ergänzen
 pattern = ""                      # leer: automatisch
 genre = "Techno"                  # für Dateien ohne Genre
 group = "Neue Musik aufräumen"
+sound = false                     # Dateien ohne Namen am Klang erkennen
 musicbrainz = false
 sort = "own"                      # oder "genre", "artist", "plex", "lidarr", "stay"
 unclear = "Inbox/_unclear"        # leer: sie bleiben liegen

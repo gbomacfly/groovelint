@@ -522,8 +522,8 @@ pub(super) async fn empty(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         }
         match field(&form, "action").unwrap_or_default() {
             "restore" => {
-                for i in &chosen {
-                    app.request(Task::Undo(i.run, Some(i.change)));
+                for task in restoring(&app, &chosen)? {
+                    app.request(task);
                 }
                 // the page that follows should already show it
                 std::thread::sleep(Duration::from_millis(300));
@@ -545,6 +545,28 @@ pub(super) async fn empty(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         Ok(Redirect::to("/duplicates/trash").into_response())
     })
     .await
+}
+
+/// All files of a run in one go, which is much faster than one after the other.
+fn restoring(app: &App, chosen: &[&Item]) -> Result<Vec<Task>> {
+    use groovelint_core::journal::{Status, Values};
+    let mut runs: BTreeMap<i64, BTreeSet<i64>> = BTreeMap::new();
+    for i in chosen {
+        runs.entry(i.run).or_default().insert(i.change);
+    }
+    let mut out = Vec::new();
+    for (run, changes) in runs {
+        // playlists that had followed go back with the last file
+        let whole = lock(&app.db)
+            .changes_with(run, &[Status::Done])?
+            .iter()
+            .all(|c| changes.contains(&c.id) || matches!(c.plan.after, Values::File { .. }));
+        match whole {
+            true => out.push(Task::Undo(run, None)),
+            false => out.extend(changes.into_iter().map(|c| Task::Undo(run, Some(c)))),
+        }
+    }
+    Ok(out)
 }
 
 fn delete(app: &App, items: &[Item]) -> Result<Vec<String>> {

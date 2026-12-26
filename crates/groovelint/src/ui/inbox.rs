@@ -52,6 +52,12 @@ fn rules(c: &Config, i: &Inbox) -> Vec<String> {
     if !i.genre_map.is_empty() {
         out.push(t!("Merge {} genres", i.genre_map.len()));
     }
+    if i.sound {
+        out.push(match c.online.can_listen() && c.has(Feature::Matching) {
+            true => t!("Recognize files without a name by their sound").to_owned(),
+            false => t!("Files are not recognized by their sound, because the keys for AcoustID are missing in the settings").to_owned(),
+        });
+    }
     if i.musicbrainz {
         out.push(match c.online.enabled && c.has(Feature::Matching) {
             true => t!("Take over tags of MusicBrainz where there is no doubt").to_owned(),
@@ -155,6 +161,7 @@ pub fn edit(app: &App, view: &View, i: &Inbox, f: &Form<'_>) -> Html {
                         fieldset {
                             legend { (t!("Folder")) }
                             label { (t!("Folder, relative to the music folder")) input .wide type="text" name="folder" required value=(i.folder) placeholder=(t!("for example: Inbox/Techno")) spellcheck="false"; }
+                            p .muted { (t!("It is created if it is not there. It can be on another drive: in Docker, mount it into the music folder, for example")) " " code { "./consume:/music/Consume" } "." }
                             label { (t!("Wait until nothing has changed for so many minutes")) input type="number" name="quiet" min="0" max="10000" required value=(i.quiet_minutes); }
                             p .muted { (t!("So that nothing happens to an album that is still being copied. Files such as .part always wait.")) }
                         }
@@ -169,6 +176,14 @@ pub fn edit(app: &App, view: &View, i: &Inbox, f: &Form<'_>) -> Html {
                                 select name="group" {
                                     option value="" { (t!("none")) }
                                     @for g in &c.action_group { option value=(g.name) selected[g.name == i.group] { (visible(&g.name)) } }
+                                }
+                            }
+                            label .check { input type="checkbox" name="sound" checked[i.sound];
+                                span { (t!("Recognize files without a title or an artist by their sound, where there is no doubt")) br;
+                                    span .muted {
+                                        (t!("A fingerprint of the sound goes to AcoustID for that."))
+                                        @if !c.online.can_listen() { " " (t!("The keys for AcoustID are missing in the settings, so nobody is asked.")) }
+                                    }
                                 }
                             }
                             label .check { input type="checkbox" name="musicbrainz" checked[i.musicbrainz];

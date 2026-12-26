@@ -355,6 +355,26 @@
         "title": "One broken tag entry makes the whole file unreadable",
         "body": "An empty IPLS frame is enough, although every player plays the file.",
         "done": true
+      },
+      {
+        "title": "Consume folder on another drive",
+        "body": "Throw files in, and they are tagged and sorted. The folder can be anywhere, and files without a name are recognized by their sound.",
+        "done": true
+      },
+      {
+        "title": "Search for everything",
+        "body": "One field on every page: artists, albums, tracks, genres, playlists, settings and help.",
+        "done": true
+      },
+      {
+        "title": "Findings of a review of everything",
+        "body": "Wrong input in the settings, screen readers, phones, health check, restoring many files.",
+        "done": true
+      },
+      {
+        "title": "Tracks in the order of the album, and saved changes are visible",
+        "body": "Sorted by disc and track number. After saving, open pages show the new state.",
+        "done": true
       }
     ]
   },

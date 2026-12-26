@@ -18,6 +18,8 @@ pub const MOST_FILES: usize = 500;
 const MAX_FAILURES: usize = 3;
 /// From here on, a track is chosen without somebody looking at it.
 const CLEAR: f64 = 0.9;
+/// So many times more people have to agree on a name than on the next one.
+const MAJORITY: u64 = 5;
 
 #[derive(Deserialize)]
 pub struct Place {
@@ -282,6 +284,58 @@ fn listen_to(app: &App, root: &Path, files: &[File]) {
             }
         }
     }
+}
+
+/// Title and artist for a file in an inbox that lacks one of them. Only if there is no
+/// doubt: nearly everybody gives this sound the same name, and nothing in the tags says
+/// otherwise.
+pub(super) fn sure_names(
+    app: &App,
+    config: &Config,
+    library: &Path,
+    f: &File,
+) -> std::result::Result<Option<Plan>, String> {
+    let heard = match heard_of(app, f) {
+        Some(h) => h,
+        None => match app.online.listen(
+            &config.online,
+            &library.join(&f.path),
+            f.uid,
+            duration_of(f),
+        ) {
+            Ok(h) => h,
+            Err(Trouble::File(_)) => return Ok(None),
+            Err(Trouble::Service(e)) => return Err(e),
+        },
+    };
+    let Some(best) = heard.first().filter(|r| r.score >= CLEAR) else {
+        return Ok(None);
+    };
+    let other = |r: &&Recording| {
+        alike(&r.title, &best.title) <= 0.9 || alike(&r.artist, &best.artist) <= 0.9
+    };
+    // hardly any sound is without somebody who has given it a wrong name
+    let rivals = heard.iter().filter(|r| r.score >= CLEAR).filter(other);
+    if rivals.map(|r| r.sources).max().unwrap_or(0) * MAJORITY > best.sources {
+        return Ok(None);
+    }
+    let track = f.track.as_ref().ok();
+    let fits = |own: Option<&String>, new: &str| {
+        own.is_none_or(|o| o.trim().is_empty() || alike(o.trim(), new) > 0.9)
+    };
+    if !fits(track.and_then(|t| t.title.as_ref()), &best.title)
+        || !fits(track.and_then(|t| t.artist.as_ref()), &best.artist)
+    {
+        return Ok(None);
+    }
+    let new = Single {
+        recording: best.id.clone(),
+        title: best.title.clone(),
+        artist: best.artist.clone(),
+        artists: best.artists.clone(),
+    };
+    // what cannot be changed stays as it is
+    Ok(plan_single(library, &f.path, &new, false).unwrap_or_default())
 }
 
 /// For the comparison of many albums: listens to all files that are new.
