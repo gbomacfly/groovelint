@@ -487,6 +487,10 @@ pub(super) async fn start(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                     .last
                     .get(&profile.name)
                     .and_then(|l| l.1.as_ref().err().cloned());
+                if let Some(p) = &problem {
+                    let line = format!("{}: {p}", t!("Export {}", profile.name));
+                    worker.tell(Event::Problem, vec![line]);
+                }
                 let title = text!("Export {}", &profile.name);
                 worker.ended(title, "/export#copies", began, problem);
             });

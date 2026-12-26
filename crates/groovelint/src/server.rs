@@ -13,6 +13,7 @@ pub mod library;
 mod listen;
 mod mapping;
 pub mod matching;
+pub mod notify;
 mod online_covers;
 mod pack;
 pub mod playlists;
@@ -42,6 +43,7 @@ use groovelint_core::cover::image_type;
 use groovelint_core::db::{Db, Library};
 use groovelint_core::i18n::{self, Language};
 use groovelint_core::journal::Plan;
+use groovelint_core::notify::Event;
 use groovelint_core::scan::scan;
 use groovelint_core::t;
 use groovelint_core::text::visible;
@@ -106,6 +108,10 @@ pub struct App {
     /// What waits, in this order.
     queue: Mutex<Vec<Task>>,
     ended: Mutex<VecDeque<activity::Ended>>,
+    news: Sender<notify::News>,
+    told: Mutex<notify::Results>,
+    /// Runs that groovelint has started itself.
+    automatic: Mutex<BTreeSet<i64>>,
     pub inbox: Mutex<inbox::Now>,
     wake: Sender<inbox::Wake>,
     /// When the last task ran: what has changed then is the work of groovelint.
@@ -290,6 +296,9 @@ pub fn serve(o: Options) -> Result<()> {
     let (tasks, queue) = mpsc::channel();
     let (backup_now, backup_queue) = mpsc::channel();
     let (wake, wakes) = mpsc::channel();
+    let (news, new) = mpsc::channel();
+    // the threads begin before anybody has opened a page
+    let language = view.config.notify.language();
     let app = Arc::new(App {
         login,
         backups: Mutex::new(backups::Backups {
@@ -307,11 +316,14 @@ pub fn serve(o: Options) -> Result<()> {
         pending: Mutex::default(),
         queue: Mutex::default(),
         ended: Mutex::default(),
+        news,
+        told: Mutex::default(),
+        automatic: Mutex::default(),
         inbox: Mutex::default(),
         wake,
         own: Mutex::default(),
         pause,
-        language: Mutex::default(),
+        language: Mutex::new(language),
         thumbs: Mutex::default(),
         playlists: Mutex::default(),
         exports: Mutex::default(),
@@ -333,6 +345,11 @@ pub fn serve(o: Options) -> Result<()> {
     std::thread::Builder::new()
         .name("fresh".into())
         .spawn(move || library::keep_fresh(&fresh))?;
+
+    let teller = app.clone();
+    std::thread::Builder::new()
+        .name("notify".into())
+        .spawn(move || notify::work(&teller, &new))?;
 
     let watcher = app.clone();
     let poll = o.inbox_poll;
@@ -426,6 +443,10 @@ fn introduce(o: &Options, config: &Config, login: &Login, paths: &Paths) -> Resu
     if last.failed_for(backup) && config.has(Feature::Backup) {
         say("the last backup failed, see the page for backups".to_owned());
     }
+    let told: Vec<&str> = config.notify.target.iter().map(|t| &*t.name).collect();
+    if !told.is_empty() {
+        say(format!("notifications to {}", told.join(", ")));
+    }
     if !backup.remotes.is_empty() && !crate::backup::has_rclone() {
         say("rclone is missing for external backups, use the image with \"-rclone\"".to_owned());
     }
@@ -507,6 +528,14 @@ fn work(app: &App, mut db: Db, queue: &mpsc::Receiver<Task>, pause: Duration, se
             eprintln!("groovelint: {}", visible(e));
         }
         let scanned = matches!(task, Task::Scan);
+        if let Task::Apply(run) = task {
+            let told = app.tell_about(&db, run, &errors);
+            errors.extend(told.err().map(|e| format!("{e:#}")));
+        }
+        // the same problem every six hours is no news
+        if scanned && errors != old.errors {
+            app.tell(Event::Problem, errors.clone());
+        }
         let (title, link) = activity::about(app, task);
         app.ended(title, &link, began, errors.first().cloned());
         if let Task::Apply(run) | Task::Undo(run, _) = task {
@@ -692,6 +721,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/filenames", get(filenames).post(plan_filenames))
         .route("/groups", get(groups::page).post(groups::save))
         .route("/groups/run", post(groups::run))
+        .route("/notify", get(notify::page).post(notify::save))
         .route("/inbox", get(inbox::page).post(inbox::act))
         .route("/inbox/edit", get(inbox::edit).post(inbox::save))
         .route("/fix", post(groups::fix))

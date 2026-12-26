@@ -4515,3 +4515,192 @@ fn inbox_asks_musicbrainz() {
     assert_eq!(t.date.as_deref(), Some("2003-04-05"));
     assert!(s.get("/inbox").body.contains("Empty."));
 }
+
+/// Takes messages; says "no" as often as told.
+struct Mailbox {
+    address: String,
+    got: std::sync::Arc<std::sync::Mutex<Vec<(String, serde_json::Value)>>>,
+}
+
+impl Mailbox {
+    fn start(status: &'static str) -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let got = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let log = got.clone();
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                let mut s = s.unwrap();
+                let mut head = String::new();
+                let mut reader = BufReader::new(s.try_clone().unwrap());
+                while reader.read_line(&mut head).unwrap_or(0) > 2 {}
+                let Some(path) = head.split(' ').nth(1) else {
+                    continue;
+                };
+                let small = head.to_lowercase();
+                assert!(small.contains("content-type: application/json"), "{head}");
+                let length = small
+                    .lines()
+                    .find_map(|l| l.strip_prefix("content-length: ")?.parse::<usize>().ok());
+                let mut body = vec![0; length.unwrap()];
+                reader.read_exact(&mut body).unwrap();
+                let body = serde_json::from_slice(&body).unwrap();
+                log.lock().unwrap().push((path.to_owned(), body));
+                let head = format!(
+                    "HTTP/1.1 {status}\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+                let _ = s.write_all(head.as_bytes());
+            }
+        });
+        Self { address, got }
+    }
+
+    fn all(&self) -> Vec<(String, serde_json::Value)> {
+        self.got.lock().unwrap().clone()
+    }
+}
+
+#[test]
+fn notifications() {
+    use std::os::unix::fs::PermissionsExt;
+    let mp3 = include_bytes!("../../testlib/fixtures/silence.mp3");
+    let (apprise, hook) = (Mailbox::start("200 OK"), Mailbox::start("302 Found"));
+    let s = Server::start(20);
+    s.allow_changes();
+    let save = |more: &[(&str, &str)]| {
+        let mut all = vec![("action", "target")];
+        all.extend(more);
+        s.post("/notify", &encode(&all))
+    };
+    for bad in [
+        &[("name", ""), ("url", "http://a")][..],
+        &[("name", "x"), ("url", "")],
+        &[("name", "x"), ("url", "ftp://a")],
+        &[("name", "x"), ("url", "http://a b")],
+    ] {
+        let a = save(bad);
+        assert_eq!(a.status, 400, "{bad:?}");
+        assert!(a.body.contains("Not saved."));
+    }
+    let url = format!("{}/notify/SECRETKEY", apprise.address);
+    let phone = [
+        ("name", "phone"),
+        ("kind", "apprise"),
+        ("url", url.as_str()),
+        ("services", "tgram://SECRETBOT/1\n\n ntfy://SECRETTOPIC "),
+        ("event", "sorted"),
+        ("event", "unclear"),
+        ("event", "backup_failed"),
+    ];
+    assert_eq!(save(&phone).status, 303);
+    assert_eq!(save(&phone).status, 400, "the name is taken");
+    let to_hook = format!("{}/api/webhook/SECRETHOOK", hook.address);
+    let a = save(&[
+        ("name", "home"),
+        ("kind", "webhook"),
+        ("url", &to_hook),
+        ("event", "problem"),
+        ("event", "unclear"),
+    ]);
+    assert_eq!(a.status, 303);
+    let general = [
+        ("action", "general"),
+        ("bundle", "0"),
+        ("language", "en"),
+        ("address", "http://nas:3230/"),
+    ];
+    assert_eq!(s.post("/notify", &encode(&general)).status, 303);
+
+    // what is saved is not shown, and nobody else can read the file
+    let page = s.get("/notify").body;
+    assert!(
+        page.contains("phone") && page.contains("127.0.0.1"),
+        "{page}"
+    );
+    assert!(!page.contains("SECRET"), "{page}");
+    let file = s.dir.path().join("groovelint.toml");
+    let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
+    // an empty field keeps it
+    let a = save(&[
+        ("old", "phone"),
+        ("name", "my phone"),
+        ("kind", "apprise"),
+        ("url", ""),
+        ("services", ""),
+        ("event", "sorted"),
+        ("event", "unclear"),
+        ("event", "backup_failed"),
+    ]);
+    assert_eq!(a.status, 303, "{}", a.body);
+    let text = fs::read_to_string(&file).unwrap();
+    assert!(text.contains("SECRETKEY") && text.contains("SECRETTOPIC"));
+
+    let test = |name: &str| s.post("/notify", &encode(&[("action", "test"), ("old", name)]));
+    assert!(test("my phone").body.contains("has been accepted"));
+    let (path, first) = apprise.all().remove(0);
+    assert_eq!(path, "/notify/SECRETKEY");
+    assert_eq!(first["urls"], "tgram://SECRETBOT/1,ntfy://SECRETTOPIC");
+    assert_eq!(first["type"], "info");
+    // a server that sends on to another one gets no second question
+    let a = test("home");
+    assert!(a.body.contains("answered with error 302"), "{}", a.body);
+    assert!(!a.body.contains("SECRET"));
+    assert_eq!(hook.all().len(), 1);
+    assert_eq!(test("nobody").status, 404);
+
+    let new = s.music().join("New");
+    fs::create_dir_all(&new).unwrap();
+    fs::write(new.join("Avoure - Aura.mp3"), mp3).unwrap();
+    fs::write(new.join("noise.mp3"), mp3).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let rules = [
+        ("action", "save"),
+        ("folder", "New"),
+        ("quiet", "0"),
+        ("names", "on"),
+        ("genre", "Techno"),
+        ("sort", "genre"),
+        ("unclear", "Unclear"),
+    ];
+    assert_eq!(s.post("/inbox/edit", &encode(&rules)).status, 303);
+    wait_for("both messages", || apprise.all().len() >= 3);
+    let titles: Vec<String> = apprise.all()[1..]
+        .iter()
+        .map(|(_, m)| m["title"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(
+        titles,
+        ["groovelint: 1 file unclear", "groovelint: 1 file sorted"]
+    );
+    let sorted = apprise.all()[2].1["body"].as_str().unwrap().to_owned();
+    assert!(sorted.contains("Techno/Avoure") && !sorted.contains("noise"));
+    assert!(sorted.ends_with("http://nas:3230/changes"), "{sorted}");
+    let (_, m) = hook.all().remove(1);
+    assert_eq!(m["events"][0]["event"], "unclear");
+    assert_eq!(m["link"], "http://nas:3230/inbox");
+
+    // what somebody does by hand is no news
+    let before = apprise.all().len();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(apprise.all().len(), before);
+
+    // there is no such folder and no such target
+    let text = fs::read_to_string(&file).unwrap();
+    let broken = text.replace("remotes = []", "remotes = [\"nowhere:x\"]");
+    assert_ne!(text, broken);
+    fs::write(&file, broken).unwrap();
+    s.post("/backup/now", "");
+    wait_for("failed backup", || apprise.all().len() > before);
+    let (_, m) = apprise.all().pop().unwrap();
+    assert_eq!(m["title"], "groovelint: backup failed");
+    assert_eq!(m["type"], "failure");
+
+    let gone = encode(&[("action", "remove"), ("old", "my phone")]);
+    let a = s.post("/notify", &gone);
+    assert_eq!(a.status, 303, "{}", a.body);
+    assert!(!fs::read_to_string(&file).unwrap().contains("SECRETKEY"));
+}

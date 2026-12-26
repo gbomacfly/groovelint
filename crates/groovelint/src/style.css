@@ -90,6 +90,7 @@ legend { padding: 0 .4rem; font-weight: 600; }
 fieldset label { display: block; margin-top: .6rem; }
 label.check { display: flex; gap: .6rem; }
 label.check input { margin-top: .3rem; accent-color: var(--accent); width: 1rem; height: 1rem; flex: none; }
+label.check > span { min-width: 0; overflow-wrap: anywhere; }
 label input[type=number], textarea { display: block; margin-top: .3rem; }
 textarea { width: 100%; }
 .columns { columns: 10rem; }
@@ -178,9 +179,10 @@ td button { white-space: nowrap; }
 .group li button { font-size: .8rem; padding: .1rem .5rem; }
 .group .merge { position: static; background: none; }
 .add details { margin-top: .5rem; padding-left: .5rem; border-left: 2px solid var(--line); }
+.add details + p { margin-top: .75rem; }
 .add details > summary { font-weight: 400; }
 .add label.check { display: flex; }
-.add input[type=checkbox] { width: 1rem !important; display: inline !important; }
+.add input:is([type=checkbox], [type=radio]) { width: 1rem !important; display: inline !important; }
 .add select { max-width: 100%; }
 .indent { padding-left: 1rem; border-left: 2px solid var(--line); }
 

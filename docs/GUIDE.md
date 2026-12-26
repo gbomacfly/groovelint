@@ -22,6 +22,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [ID3v1 and ID3v2](#id3v1-and-id3v2)
 - [Preview and undo](#preview-and-undo)
 - [Activity](#activity)
+- [Notifications](#notifications)
 - [Language and colours](#language-and-colours)
 - [Backup and moving to another server](#backup-and-moving-to-another-server)
 - [What goes to the internet](#what-goes-to-the-internet)
@@ -518,6 +519,9 @@ other folder.
 **Undo:** Every run is under *Changes*. What you undo lies in the inbox again and stays there until you choose
 *Once more*.
 
+**Messages:** If you like, groovelint tells you what has been sorted and what is unclear, see
+[Notifications](#notifications).
+
 groovelint needs permission to change files, see [First steps](#first-steps). An inbox has to be in the same music
 folder as the rest; files cannot move to another drive.
 
@@ -577,6 +581,78 @@ it alone.
 
 You can close the browser at any time, everything goes on.
 
+## Notifications
+
+groovelint can tell you what happens while nobody is looking. *Settings → Notifications* has the targets; without
+one, nothing is sent.
+
+| Event | When |
+|---|---|
+| New files have been sorted | after an [inbox](#inbox) or [sorting without asking](#without-asking) has moved something |
+| Files in an inbox are unclear | once for each file, with the reason |
+| A problem | a scan, an automatic change, an inbox or an export has not worked |
+| A backup has failed | at every failed attempt |
+
+What you do yourself in the web UI is no news. Each target has its own choice of events, so your phone can get
+the unclear files and Home Assistant everything. What happens within five minutes becomes one message; the time can
+be changed, 0 sends at once.
+
+**Apprise** passes messages on to Telegram, Signal, ntfy, Pushover, mail and many others. It runs as a container of
+its own, for example in the same `docker-compose.yaml`:
+
+```yaml
+  apprise:
+    image: caronc/apprise:latest
+    container_name: apprise
+    restart: unless-stopped
+    volumes:
+      - ./apprise:/config
+    environment:
+      APPRISE_STATEFUL_MODE: simple
+      TZ: Europe/Berlin
+    # to open its page and store services; it has no password
+    ports:
+      - "8000:8000"
+```
+
+There are two ways:
+
+- Store your services in Apprise under a key such as `groovelint`, at `http://SERVER:8000/cfg/groovelint`. The
+  address in groovelint is then `http://apprise:8000/notify/groovelint`.
+- Or enter `http://apprise:8000/notify/` and the services in groovelint, one per line, such as
+  `ntfy://ntfy.sh/my-topic`. The [Apprise documentation](https://appriseit.com/services/) shows how each one is
+  written.
+
+If Apprise runs somewhere else, use its address instead of `apprise`. Inside the container, `localhost` is
+groovelint itself.
+
+**Webhook** sends JSON to any address:
+
+```json
+{
+  "title": "groovelint: 2 files sorted, 1 file unclear",
+  "text": "2 files sorted:\n- Techno/…",
+  "type": "warning",
+  "link": "http://192.168.1.10:3230/activity",
+  "events": [
+    { "event": "sorted", "count": 2, "lines": ["Techno/…", "Techno/…"] },
+    { "event": "unclear", "count": 1, "lines": ["Inbox/x.mp3: no artist"] }
+  ]
+}
+```
+
+`event` is `sorted`, `unclear`, `problem` or `backup_failed`; `type` is `success`, `warning`, `failure`, or `info`
+for the test. There are at most 100 `lines` per event. In Home Assistant, an automation with a webhook trigger gets
+it as `trigger.json`, for example `{{ trigger.json.title }}`; the address is
+`http://homeassistant.local:8123/api/webhook/YOUR_ID`.
+
+*Send a test* shows at once whether it works. If a message does not arrive, groovelint tries again after 1, 10 and
+60 minutes; messages that wait are lost with a restart. If Apprise reaches only some of several services, there is
+no second try, so that nobody gets a message twice.
+
+Addresses and services often hold secrets, so the page never shows them again. They are in `groovelint.toml`, which
+only its owner may read once groovelint has saved a target, and in backups.
+
 ## Language and colours
 
 The menu under *Settings* has both. Every browser chooses for itself; without a choice, groovelint goes by the
@@ -612,6 +688,7 @@ your IP address.
 | Deezer, iTunes | covers | artist and title |
 | AcoustID | recognizing music by its sound | fingerprint and length of the file, your two keys |
 | Targets of rclone | backups | the backup file |
+| Targets of notifications | [messages](#notifications) | names of files and folders, problems, the address of groovelint if you have entered it |
 
 Your music itself is never sent. There are no statistics, and groovelint does not look for updates. Your
 browser loads everything from groovelint alone, pictures from the internet as well.

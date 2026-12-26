@@ -197,15 +197,16 @@ pub(super) fn after(app: &App, run: i64) -> Result<()> {
         let sorted = core::plan(&lib.path, &files, &config.sort, Which::Changed(&changed));
         plans.extend(sorted.map_err(anyhow::Error::msg)?.plans);
     }
-    start(app, t!("Sort files with new tags"), &plans)
+    start(app, t!("Sort files with new tags"), &plans).map(drop)
 }
 
-fn start(app: &App, title: &str, plans: &[Plan]) -> Result<()> {
-    if !plans.is_empty() {
-        let run = lock(&app.db).add_run(title, now(), &[], plans)?;
-        app.request(Task::Apply(run));
+fn start(app: &App, title: &str, plans: &[Plan]) -> Result<Option<i64>> {
+    if plans.is_empty() {
+        return Ok(None);
     }
-    Ok(())
+    let run = lock(&app.db).add_run(title, now(), &[], plans)?;
+    app.request(Task::Apply(run));
+    Ok(Some(run))
 }
 
 /// When to look after new files again.
@@ -280,7 +281,9 @@ pub(super) fn arrivals(app: &App, settle: Duration, scanned: bool) -> Result<Nex
         lock(&app.db).forget_arrivals(lib.id, &done)?;
         plans.extend(sorted.plans);
     }
-    start(app, t!("Sort new files"), &plans)?;
+    if let Some(run) = start(app, t!("Sort new files"), &plans)? {
+        lock(&app.automatic).insert(run);
+    }
     Ok(next)
 }
 

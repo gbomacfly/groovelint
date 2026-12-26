@@ -37,6 +37,7 @@ pub(super) fn work(app: &App, db: &Db, queue: &mpsc::Receiver<()>) {
             running: false,
             state,
         };
+        app.tell(Event::BackupFailed, problem.iter().cloned().collect());
         app.ended(text!("Backup"), "/backup", began, problem);
     }
 }

@@ -1,7 +1,7 @@
 //! Information from the internet about what is in the library: MusicBrainz and
 //! Wikipedia. Everything is kept, and asked for again after some time.
 
-mod client;
+pub(crate) mod client;
 pub mod countries;
 pub mod covers;
 pub mod matching;

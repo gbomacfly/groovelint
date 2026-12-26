@@ -53,7 +53,7 @@ pub fn page(app: &App, view: &View, s: &Shown) -> Html {
                 (settings_links(&view.config, "/backup"))
                 h1 { (t!("Backup")) }
                 p .muted {
-                    (t!("The database with the whole undo history and old covers, the exceptions and the settings. Not included: your music, passwords and the access data of external targets."))
+                    (t!("The database with the whole undo history and old covers, the exceptions and the settings. Not included: your music, the password of groovelint and the access data of external targets. Keys of services and addresses for notifications are part of the settings, so keep backups in a safe place."))
                 }
                 @if let Some(e) = &state.error { p .notice { strong { (t!("The last backup failed.")) " " } (visible(e)) } }
                 @if !targets {

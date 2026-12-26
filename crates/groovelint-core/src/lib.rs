@@ -16,6 +16,7 @@ pub mod i18n;
 pub mod inbox;
 pub mod journal;
 pub mod matching;
+pub mod notify;
 pub mod overview;
 pub mod playlist;
 pub mod scan;

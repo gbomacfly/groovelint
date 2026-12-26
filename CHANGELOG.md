@@ -3,6 +3,17 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2026-12-26
+
+### Added
+- *Settings → Notifications*: messages through your own Apprise server (Telegram, Signal, ntfy, mail and many more)
+  or as JSON to a webhook, for example of Home Assistant. They say which new files have been sorted without asking,
+  which ones in an inbox are unclear and why, and when a scan, an automatic change, an export or a backup has
+  failed. Every target chooses its events, and what happens within a few minutes becomes one message. (#28)
+
+### Fixed
+- The page for backups now says that the settings in a backup include keys of services. (#28)
+
 ## [0.6.0] - 2026-12-26
 
 ### Added

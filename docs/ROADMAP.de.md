@@ -2,7 +2,7 @@
 
 Ein Linter für Musiksammlungen: Regeln festlegen, Bibliothek dagegen prüfen, Abweichungen anzeigen und auf Wunsch reparieren. Dauerhaft, im Hintergrund, mit Web-UI. Idee von [bliss](https://www.blisshq.com/), neu gebaut in Rust, Open Source, ohne Fix-Kontingent.
 
-Stand: 26.12.2026. v0.6.0: Eingangsordner mit eigenen Regeln und sofortiges Bemerken neuer Dateien, Oberfläche auf Deutsch mit Sprachdateien, Menü in Gruppen, Hell/Dunkel-Schalter, Aktivität mit Warteschlange, Doku-Webseite, Gesamtprüfung, Namen in eigener Schrift und Sprache, Erkennen am Klang, Matching mit MusicBrainz, auch für unvollständige Alben, Cover aus dem Netz, gespeicherte Netz-Infos mit Refresh, Alben als eine Datei mit Cue-Sheet, neue Dateien automatisch einsortieren, DJ-Laufwerk mit festen Pfaden, Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. v0.4 ist damit fertig. Als Nächstes v0.5. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
+Stand: 26.12.2026. v0.6.1: Benachrichtigungen über Apprise und Webhooks, Eingangsordner mit eigenen Regeln und sofortiges Bemerken neuer Dateien, Oberfläche auf Deutsch mit Sprachdateien, Menü in Gruppen, Hell/Dunkel-Schalter, Aktivität mit Warteschlange, Doku-Webseite, Gesamtprüfung, Namen in eigener Schrift und Sprache, Erkennen am Klang, Matching mit MusicBrainz, auch für unvollständige Alben, Cover aus dem Netz, gespeicherte Netz-Infos mit Refresh, Alben als eine Datei mit Cue-Sheet, neue Dateien automatisch einsortieren, DJ-Laufwerk mit festen Pfaden, Smart Playlists, Vorhören, Playlists, Export, Umwandeln zwischen ID3v2.3 und v2.4, freie Felder, mehrere Künstler, alle Dateiformate schreibbar, Seiten für Künstler, Alben und Genres mit Infos aus MusicBrainz und Wikipedia, Genres mit bearbeitbarer Zuordnung, Tags aus Dateinamen, Cover, Dateibrowser mit Tag-Editor, Backup, Login, Suchen und Ersetzen, Aktionsgruppen, ID3-Abgleich, Assistent, abschaltbare Funktionen und Sortieren nach Pfadvorlagen fertig. v0.4 ist damit fertig. Als Nächstes v0.5. Die Meilensteine auf GitHub kommen aus `.github/milestones.json`. Offen aus M0: der Vergleich mit bliss
 
 ## Was wir besser machen müssen
 
@@ -270,7 +270,7 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 
 ### M6: Automatik und Integrationen (v0.6)
 - **Datenbank klein halten:** regelmäßig aufräumen, ohne Undo unbemerkt wegzuwerfen: nie benutzte Vorschauen, alte Undo-Daten samt Bildern nach wählbarer Zeit oder Größe, abgelaufene Antworten aus dem Netz; danach den Platz freigeben. Die Einstellungen zeigen, was wie viel belegt
-**Fertig in v0.6.0:** Eingangsordner mit eigenen Regeln (Muster, Genre, Aktionsgruppe, MusicBrainz, Vorlage), Ordner für Unklares, Dateiwächter samt Nachsehen auf Netzlaufwerken.
+**Fertig in v0.6.0:** Eingangsordner mit eigenen Regeln (Muster, Genre, Aktionsgruppe, MusicBrainz, Vorlage), Ordner für Unklares, Dateiwächter samt Nachsehen auf Netzlaufwerken. **In v0.6.1:** Benachrichtigungen über Apprise und Webhooks, gebündelt.
 
 - **Eingangsordner:** Neues hineinwerfen, groovelint prüft, ergänzt und sortiert nach dem Standardpfad ein; Unklares bleibt liegen
 - Unklares wandert auf Wunsch in einen eigenen Ordner; Nachricht, wenn eine Entscheidung gebraucht wird
@@ -282,7 +282,8 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - **Tdarr**, beides einzeln schaltbar:
   - *Umwandeln:* Regeln wie „WAV → FLAC“; groovelint stößt Tdarr per API an und prüft danach, ob Tags und Cover noch da sind. Fehlendes wird aus dem Journal wiederhergestellt
   - *Prüfen:* Dateien auf Defekte testen lassen; Fehler erscheinen als eigener Befund neben `unreadable`
-- Benachrichtigungen über Apprise und einfache Webhooks: Neues einsortiert, etwas unklar, Fehler, Backup fehlgeschlagen; auf Wunsch gebündelt. Dazu Prometheus-Endpoint `/metrics`
+- Benachrichtigungen über Apprise und einfache Webhooks: Neues einsortiert, etwas unklar, Fehler, Backup fehlgeschlagen; auf Wunsch gebündelt (**fertig**)
+- Prometheus-Endpoint `/metrics`
 - **Fertig, wenn:** eine neue Datei ohne Handgriff richtig getaggt und einsortiert in Jellyfin ankommt
 
 **Weitere Formate**

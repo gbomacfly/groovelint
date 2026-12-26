@@ -278,7 +278,8 @@
       },
       {
         "title": "Notifications",
-        "body": "Apprise and webhooks: sorted, unclear, error, failed backup."
+        "body": "Apprise and webhooks: sorted, unclear, error, failed backup.",
+        "done": true
       },
       {
         "title": "Lidarr, Jellyfin and Navidrome",

@@ -22,7 +22,7 @@ code with it.
 
 > [!NOTE]
 > **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
-> change has a preview and can be undone. Next: notifications and working with Lidarr, Jellyfin and
+> change has a preview and can be undone. Next: working with Lidarr, Jellyfin and
 > others (v0.6). Plan: [Roadmap (German)](docs/ROADMAP.de.md).
 
 <details>
@@ -149,6 +149,9 @@ the new paths. See the [guide](docs/GUIDE.md#sorting-files).
 
 **Inbox** is for new music: what lands in a folder gets its tags from the file name, your genres and, if you
 like, MusicBrainz, and goes to its place. Unclear files wait for you. See the [guide](docs/GUIDE.md#inbox).
+
+**Notifications** tell you through Apprise (Telegram, Signal, ntfy, mail and many more) or a webhook what has been
+sorted, what is unclear and what has failed. See the [guide](docs/GUIDE.md#notifications).
 
 **Playlists** shows, changes and repairs M3U, M3U8, PLS and XSPF files, and has smart playlists that
 fill themselves by rules. **Export** makes lists as CSV, web page or JSON, and keeps copies for DJ software,
@@ -282,6 +285,18 @@ group = "Tidy up new music"
 musicbrainz = false
 sort = "own"                      # or "genre", "artist", "plex", "lidarr", "stay"
 unclear = "Inbox/_unclear"        # empty: they stay
+
+[notify]                          # easier in the web UI
+bundle_minutes = 5                # what happens in this time becomes one message
+language = "en"
+address = "http://192.168.1.10:3230" # of groovelint, for links; empty: none
+
+[[notify.target]]
+name = "phone"
+kind = "apprise"                  # or "webhook"
+url = "http://apprise:8000/notify/groovelint"
+services = []                     # only if Apprise has none stored, such as "ntfy://ntfy.sh/topic"
+events = ["sorted", "unclear", "problem", "backup_failed"]
 
 [[ignore]]                        # everything below this folder
 folder = "Techno/My Mixes"

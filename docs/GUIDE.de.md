@@ -22,6 +22,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [ID3v1 und ID3v2](#id3v1-und-id3v2)
 - [Vorschau und Undo](#vorschau-und-undo)
 - [Aktivität](#aktivität)
+- [Benachrichtigungen](#benachrichtigungen)
 - [Sprache und Farben](#sprache-und-farben)
 - [Backup und Umzug](#backup-und-umzug)
 - [Was ins Internet geht](#was-ins-internet-geht)
@@ -533,6 +534,9 @@ einsortiert, auch aus dem anderen Ordner.
 **Undo:** Jeder Lauf steht unter *Änderungen*. Was du zurücknimmst, liegt wieder im Eingang und bleibt dort, bis du
 *Noch einmal* wählst.
 
+**Nachrichten:** Auf Wunsch meldet dir groovelint, was einsortiert wurde und was unklar ist, siehe
+[Benachrichtigungen](#benachrichtigungen).
+
 groovelint muss Dateien ändern dürfen, siehe [Erste Schritte](#erste-schritte). Ein Eingang liegt im selben
 Musikordner wie der Rest; auf ein anderes Laufwerk können Dateien nicht umziehen.
 
@@ -593,6 +597,77 @@ geändert, lehnt groovelint ab und lässt sie in Ruhe.
 
 Den Browser kannst du jederzeit schließen, alles läuft weiter.
 
+## Benachrichtigungen
+
+groovelint kann dir melden, was passiert, während niemand hinsieht. Unter *Einstellungen → Benachrichtigungen*
+stehen die Ziele; ohne Ziel wird nichts geschickt.
+
+| Ereignis | Wann |
+|---|---|
+| Neue Dateien wurden einsortiert | wenn ein [Eingang](#eingang) oder das [Sortieren ohne Nachfrage](#ohne-nachfrage) etwas verschoben hat |
+| Dateien in einem Eingang sind unklar | einmal pro Datei, mit dem Grund |
+| Ein Problem | ein Scan, eine automatische Änderung, ein Eingang oder ein Export hat nicht geklappt |
+| Ein Backup ist fehlgeschlagen | bei jedem gescheiterten Versuch |
+
+Was du selbst in der Oberfläche machst, wird nicht gemeldet. Jedes Ziel hat seine eigene Auswahl: Dein Handy kann
+also nur Unklares bekommen und Home Assistant alles. Was innerhalb von fünf Minuten passiert, wird eine Nachricht;
+die Zeit lässt sich ändern, 0 schickt sofort.
+
+**Apprise** reicht Nachrichten an Telegram, Signal, ntfy, Pushover, E-Mail und viele andere weiter. Es läuft als
+eigener Container, zum Beispiel in derselben `docker-compose.yaml`:
+
+```yaml
+  apprise:
+    image: caronc/apprise:latest
+    container_name: apprise
+    restart: unless-stopped
+    volumes:
+      - ./apprise:/config
+    environment:
+      APPRISE_STATEFUL_MODE: simple
+      TZ: Europe/Berlin
+    # für seine Seite, auf der du Dienste speicherst; sie hat kein Passwort
+    ports:
+      - "8000:8000"
+```
+
+Es gibt zwei Wege:
+
+- Speichere deine Dienste in Apprise unter einem Schlüssel wie `groovelint`, auf `http://SERVER:8000/cfg/groovelint`.
+  Die Adresse in groovelint ist dann `http://apprise:8000/notify/groovelint`.
+- Oder trag `http://apprise:8000/notify/` ein und die Dienste direkt in groovelint, einen pro Zeile, zum Beispiel
+  `ntfy://ntfy.sh/mein-thema`. Wie jeder Dienst geschrieben wird, steht in der
+  [Dokumentation von Apprise](https://appriseit.com/services/).
+
+Läuft Apprise woanders, nimm statt `apprise` dessen Adresse. `localhost` ist im Container groovelint selbst.
+
+**Webhook** schickt JSON an eine beliebige Adresse:
+
+```json
+{
+  "title": "groovelint: 2 Dateien einsortiert, 1 Datei unklar",
+  "text": "2 Dateien einsortiert:\n- Techno/…",
+  "type": "warning",
+  "link": "http://192.168.1.10:3230/activity",
+  "events": [
+    { "event": "sorted", "count": 2, "lines": ["Techno/…", "Techno/…"] },
+    { "event": "unclear", "count": 1, "lines": ["Eingang/x.mp3: …"] }
+  ]
+}
+```
+
+`event` ist `sorted`, `unclear`, `problem` oder `backup_failed`; `type` ist `success`, `warning`, `failure` oder beim
+Test `info`. Pro Ereignis sind es höchstens 100 `lines`. In Home Assistant bekommt eine Automation mit
+Webhook-Trigger das als `trigger.json`, zum Beispiel `{{ trigger.json.title }}`; die Adresse ist
+`http://homeassistant.local:8123/api/webhook/DEINE_ID`.
+
+*Test schicken* zeigt sofort, ob es klappt. Kommt eine Nachricht nicht an, versucht es groovelint nach 1, 10 und 60
+Minuten noch einmal; was dann noch wartet, geht bei einem Neustart verloren. Erreicht Apprise nur einige von
+mehreren Diensten, gibt es keinen zweiten Versuch, damit niemand eine Nachricht doppelt bekommt.
+
+In Adressen und Diensten stecken oft Geheimnisse, deshalb zeigt die Seite sie nie wieder an. Sie stehen in der
+`groovelint.toml`, die nur noch ihr Besitzer lesen darf, sobald groovelint ein Ziel gespeichert hat, und in Backups.
+
 ## Sprache und Farben
 
 Beides steht im Menü unter *Einstellungen*. Jeder Browser wählt für sich; ohne Wahl richtet sich groovelint nach
@@ -638,6 +713,7 @@ sieht auch deine IP-Adresse.
 | Deezer, iTunes | Cover | Künstler und Titel |
 | AcoustID | Erkennen am Klang | Fingerabdruck und Länge der Datei, deine beiden Keys |
 | Ziele von rclone | Backups | die Backup-Datei |
+| Ziele von Benachrichtigungen | [Nachrichten](#benachrichtigungen) | Namen von Dateien und Ordnern, Probleme, die Adresse von groovelint, falls du sie eingetragen hast |
 
 Deine Musik selbst wird nie gesendet. Es gibt keine Statistiken, und groovelint sucht nicht nach Updates. Dein
 Browser lädt alles nur von groovelint, auch Bilder aus dem Netz.

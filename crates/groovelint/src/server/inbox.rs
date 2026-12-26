@@ -5,11 +5,11 @@
 
 use super::*;
 use crate::ui::inbox as page_of;
+use ::notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use groovelint_core::db::{File, Stage};
 use groovelint_core::inbox::{self as core, Inbox, Outcome, Target};
 use groovelint_core::sort::{self as sorting, Which};
 use groovelint_core::{is_audio, is_related, matching as matcher, walk, Stamp};
-use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -141,6 +141,7 @@ pub(super) fn work(app: &Arc<App>, queue: &mpsc::Receiver<Wake>, settle: Duratio
             let result = pass(app, settle);
             let mut state = lock(&app.inbox);
             state.asking = None;
+            let old = state.problem.take();
             match result {
                 Ok(p) => (state.next, state.problem) = (p.next.map(|d| now + d), p.problem),
                 Err(e) => {
@@ -148,6 +149,9 @@ pub(super) fn work(app: &Arc<App>, queue: &mpsc::Receiver<Wake>, settle: Duratio
                     eprintln!("groovelint: inbox: {}", visible(&e));
                     (state.next, state.problem) = (Some(now + AGAIN), Some(e));
                 }
+            }
+            if let Some(p) = state.problem.clone().filter(|p| Some(p) != old.as_ref()) {
+                app.tell(Event::Problem, vec![format!("{}: {p}", t!("Inbox"))]);
             }
         }
     }
@@ -157,7 +161,7 @@ pub(super) fn work(app: &Arc<App>, queue: &mpsc::Receiver<Wake>, settle: Duratio
 /// only for a limited number of folders.
 fn watch(app: &Arc<App>) -> (Option<RecommendedWatcher>, Watching) {
     let wake = app.wake.clone();
-    let made = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+    let made = ::notify::recommended_watcher(move |event: ::notify::Result<::notify::Event>| {
         let Ok(event) = event else { return };
         if !matches!(event.kind, EventKind::Access(_)) {
             let _ = wake.send(Wake::Files(event.paths));
@@ -171,7 +175,7 @@ fn watch(app: &Arc<App>) -> (Option<RecommendedWatcher>, Watching) {
     for lib in &app.libraries {
         if let Err(e) = watcher.watch(&lib.path, RecursiveMode::Recursive) {
             let why = match e.kind {
-                notify::ErrorKind::MaxFilesWatch => {
+                ::notify::ErrorKind::MaxFilesWatch => {
                     t!("this system allows too few watched folders (fs.inotify.max_user_watches)")
                         .to_owned()
                 }
@@ -489,6 +493,13 @@ fn one(
         })
         .collect();
     lock(&app.db).set_inbox(&notes, Stage::Unclear)?;
+    // another reason is no news, the file was unclear before
+    let first: Vec<(&File, &str)> = stay
+        .iter()
+        .filter(|f| stage(f) != Some(Stage::Unclear))
+        .map(|f| (*f, why[&f.path].as_str()))
+        .collect();
+    app.tell_unclear(&first);
     let mut plans = sorted.plans;
     if !inbox.unclear.is_empty() {
         let stay: Vec<PathBuf> = stay
@@ -511,6 +522,7 @@ fn start(app: &App, title: &str, plans: &[Plan]) -> Result<bool> {
         return Ok(false);
     }
     let run = lock(&app.db).add_run(title, now(), &[], plans)?;
+    lock(&app.automatic).insert(run);
     app.request(Task::Apply(run));
     Ok(true)
 }

@@ -22,7 +22,7 @@ keinen Code davon.
 
 > [!NOTE]
 > **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
-> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: Benachrichtigungen und das
+> Änderung hat eine Vorschau und lässt sich zurücknehmen. Als Nächstes: das
 > Zusammenspiel mit Lidarr, Jellyfin und anderen (v0.6). Plan: [Roadmap](docs/ROADMAP.de.md).
 
 <details>
@@ -153,6 +153,10 @@ Cue-Sheets bekommen die neuen Pfade. Mehr in der [Anleitung](docs/GUIDE.de.md#da
 **Eingang** ist für neue Musik: Was in einem Ordner landet, bekommt Tags aus dem Dateinamen, deine Genres und auf
 Wunsch die Daten von MusicBrainz und kommt an seinen Platz. Unklares wartet auf dich. Siehe
 [Anleitung](docs/GUIDE.de.md#eingang).
+
+**Benachrichtigungen** melden dir über Apprise (Telegram, Signal, ntfy, E-Mail und viele mehr) oder einen Webhook,
+was einsortiert wurde, was unklar ist und was nicht geklappt hat. Siehe
+[Anleitung](docs/GUIDE.de.md#benachrichtigungen).
 
 **Playlists** zeigt, ändert und repariert M3U-, M3U8-, PLS- und XSPF-Dateien und hat Smart
 Playlists, die sich nach Regeln selbst füllen. **Export** erstellt Listen als CSV, Webseite oder JSON und hält Kopien
@@ -287,6 +291,18 @@ group = "Neue Musik aufräumen"
 musicbrainz = false
 sort = "own"                      # oder "genre", "artist", "plex", "lidarr", "stay"
 unclear = "Inbox/_unclear"        # leer: sie bleiben liegen
+
+[notify]                          # einfacher in der Oberfläche
+bundle_minutes = 5                # was in dieser Zeit passiert, wird eine Nachricht
+language = "de"
+address = "http://192.168.1.10:3230" # von groovelint, für Links; leer: keine
+
+[[notify.target]]
+name = "Handy"
+kind = "apprise"                  # oder "webhook"
+url = "http://apprise:8000/notify/groovelint"
+services = []                     # nur falls in Apprise keine gespeichert sind, etwa "ntfy://ntfy.sh/thema"
+events = ["sorted", "unclear", "problem", "backup_failed"]
 
 [[ignore]]                        # alles unterhalb dieses Ordners
 folder = "Techno/Meine Mixe"

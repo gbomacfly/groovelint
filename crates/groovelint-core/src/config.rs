@@ -6,6 +6,7 @@ use crate::edit::id3v1::Sync;
 use crate::export::Profile;
 use crate::inbox::Inbox;
 use crate::matching::Take;
+use crate::notify::Notify;
 use crate::playlist::auto::Automatic;
 use crate::playlist::{file_name, Format};
 use crate::sort::Sort;
@@ -49,6 +50,7 @@ pub struct Config {
     pub export: Vec<Profile>,
     pub action_group: Vec<Group>,
     pub inbox: Vec<Inbox>,
+    pub notify: Notify,
     pub ignore: Vec<Ignore>,
 }
 
@@ -73,6 +75,7 @@ impl Default for Config {
             export: Vec::new(),
             action_group: Vec::new(),
             inbox: Vec::new(),
+            notify: Notify::default(),
             backup: Backup::default(),
             ignore: Vec::new(),
         }
@@ -506,6 +509,7 @@ impl Config {
             }
         }
         self.backup.validate()?;
+        self.notify.check()?;
         for (i, g) in self.action_group.iter().enumerate() {
             if g.name.trim().is_empty() || self.action_group[..i].iter().any(|o| o.name == g.name) {
                 return Err(t!("every action group needs its own name").to_owned());
@@ -554,7 +558,8 @@ impl Config {
             let mut mode = file
                 .metadata()
                 .map_or(0o644, |m| m.permissions().mode() & 0o777);
-            if !self.online.acoustid_key.is_empty() || !self.online.acoustid_user.is_empty() {
+            let keys = [&self.online.acoustid_key, &self.online.acoustid_user];
+            if keys.iter().any(|k| !k.is_empty()) || !self.notify.target.is_empty() {
                 mode &= 0o700;
             }
             f.set_permissions(std::fs::Permissions::from_mode(mode | 0o600))?;
