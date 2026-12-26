@@ -123,11 +123,15 @@ pub(super) async fn save(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     }
 }
 
-pub(super) async fn start(State(app): State<Arc<App>>) -> Reply {
-    if !lock(&app.backups).running {
-        lock(&app.backups).running = true;
+pub(super) fn start_now(app: &App) {
+    // in one step, or two requests would make two backups
+    if !std::mem::replace(&mut lock(&app.backups).running, true) {
         let _ = app.backup_now.send(());
     }
+}
+
+pub(super) async fn start(State(app): State<Arc<App>>) -> Reply {
+    start_now(&app);
     Ok(Redirect::to("/backup").into_response())
 }
 

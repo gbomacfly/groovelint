@@ -9,15 +9,21 @@ use groovelint_core::t;
 /// There need not be a login, so at least other websites must not be able to change
 /// anything through the browser of a visitor.
 pub(super) async fn protect(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
-    if request.method() == Method::POST && !same_origin(request.headers()) {
-        return (StatusCode::FORBIDDEN, t!("request from another website")).into_response();
-    }
     let (method, uri) = (request.method().clone(), request.uri().clone());
-    let refused = refused(&app, &method, &uri, request.headers().clone()).await;
+    let refused = match method == Method::POST && !same_origin(request.headers()) {
+        true => {
+            let text = t!("request from another website");
+            Some((StatusCode::FORBIDDEN, text).into_response())
+        }
+        false => refused(&app, &method, &uri, request.headers().clone()).await,
+    };
     let mut response = match refused {
         Some(r) => r,
         None => next.run(request).await,
     };
+    if uri.path().starts_with(api::ROOT) {
+        response = api::only_json(response).await;
+    }
     let headers = response.headers_mut();
     for (name, value) in [
         (
@@ -79,9 +85,16 @@ async fn refused(
     let path = uri.path();
     let open = matches!(path, "/login" | "/health") || path.starts_with("/static/")
         // needs a key of its own
-        || path.starts_with("/hook/");
+        || path.starts_with("/hook/")
+        // the same for everybody
+        || path == "/api/v1/openapi.json";
     if open {
         return None;
+    }
+    if path.starts_with("/api/") {
+        if let Some(key) = api::sent_key(&headers) {
+            return api::refuse_key(app, method, path, key).await;
+        }
     }
     if !app.login.needed() {
         if trusted_host(&headers, &app.hosts) {

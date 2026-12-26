@@ -64,6 +64,7 @@ pub fn for_page(address: &str) -> &'static str {
         ("tdarr", _) => "tdarr",
         ("database", _) => "database",
         ("access" | "login", _) => "login",
+        ("api", _) => "api",
         _ => "finding-and-fixing-problems",
     }
 }

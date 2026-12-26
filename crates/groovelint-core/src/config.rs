@@ -24,9 +24,15 @@ use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+/// The format of the file. It only goes up when a key gets another name or meaning;
+/// [`Config::parse`] then brings old files up to date. New keys need no new number.
+pub const VERSION: u32 = 1;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
+    /// See [`VERSION`]. Files from before there was a number are the first format.
+    pub version: u32,
     /// Rules that are switched off.
     pub disabled: Vec<String>,
     pub required_tags: Vec<String>,
@@ -69,6 +75,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            version: VERSION,
             disabled: Vec::new(),
             required_tags: REQUIRED.iter().map(|(n, _)| (*n).to_owned()).collect(),
             always_album_artist: false,
@@ -121,10 +128,11 @@ pub enum Feature {
     Actions,
     Inbox,
     Backup,
+    Api,
 }
 
 impl Feature {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Library,
         Self::Files,
         Self::Listen,
@@ -142,6 +150,7 @@ impl Feature {
         Self::Actions,
         Self::Inbox,
         Self::Backup,
+        Self::Api,
     ];
 
     /// As in the configuration.
@@ -164,6 +173,7 @@ impl Feature {
             Self::Actions => "actions",
             Self::Inbox => "inbox",
             Self::Backup => "backup",
+            Self::Api => "api",
         }
     }
 
@@ -186,6 +196,7 @@ impl Feature {
             Self::Actions => t!("Actions"),
             Self::Inbox => t!("Inbox"),
             Self::Backup => t!("Backup"),
+            Self::Api => t!("API"),
         }
     }
 
@@ -212,6 +223,7 @@ impl Feature {
             }
             Self::Fixes => t!("Buttons next to problems that need no decision"),
             Self::Actions => t!("Several steps under one name, for many files"),
+            Self::Api => t!("Let scripts and other programs ask for results and start tasks"),
             Self::Inbox => {
                 t!("Notice new files at once; tag and sort what lands in chosen folders")
             }
@@ -501,6 +513,20 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Self, String> {
+        // before anything else: a newer file would only seem to be full of typos
+        let table: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
+        match table.get("version").map(toml::Value::as_integer) {
+            None => {}
+            Some(Some(v)) if v == i64::from(VERSION) => {}
+            Some(Some(v)) if v > i64::from(VERSION) => {
+                return Err(t!(
+                    "this file has format {}, this groovelint only knows {}: update groovelint",
+                    v.to_string(),
+                    VERSION
+                ))
+            }
+            Some(_) => return Err(t!("version must be {}", VERSION)),
+        }
         let config: Self = toml::from_str(text).map_err(|e| e.to_string())?;
         config.validate()?;
         Ok(config)
@@ -720,5 +746,126 @@ mod tests {
         c.save(&file).unwrap();
         assert_eq!(Config::load(&file).unwrap(), c);
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// Examples from the documentation of older versions: they must work for ever.
+    #[test]
+    fn files_of_older_versions() {
+        for (version, text) in [
+            ("0.2.0", include_str!("../testdata/config-0.2.0.toml")),
+            ("0.3.11", include_str!("../testdata/config-0.3.11.toml")),
+            ("0.4.10", include_str!("../testdata/config-0.4.10.toml")),
+            ("0.5.6", include_str!("../testdata/config-0.5.6.toml")),
+            ("0.6.4", include_str!("../testdata/config-0.6.4.toml")),
+            ("0.7.2", include_str!("../testdata/config-0.7.2.toml")),
+        ] {
+            let c = Config::parse(text).unwrap_or_else(|e| panic!("{version}: {e}"));
+            assert_eq!(c.version, VERSION);
+            // and everything in them still has the same meaning
+            let old: toml::Table = toml::from_str(text).unwrap();
+            let new = toml::Table::try_from(&c).unwrap();
+            for (key, value) in &old {
+                same(value, &new[key], &format!("{version}: {key}"));
+            }
+        }
+    }
+
+    fn same(old: &toml::Value, new: &toml::Value, place: &str) {
+        use toml::Value;
+        match (old, new) {
+            (Value::Table(o), Value::Table(n)) => {
+                for (key, value) in o {
+                    let place = format!("{place}.{key}");
+                    match n.get(key) {
+                        Some(n) => same(value, n, &place),
+                        // what is empty may be left out
+                        None => {
+                            let empty = value.as_str() == Some("")
+                                || value.as_array().is_some_and(Vec::is_empty);
+                            assert!(empty, "{place}");
+                        }
+                    }
+                }
+            }
+            (Value::Array(o), Value::Array(n)) => {
+                assert_eq!(o.len(), n.len(), "{place}");
+                o.iter().zip(n).for_each(|(o, n)| same(o, n, place));
+            }
+            _ => assert_eq!(old, new, "{place}"),
+        }
+    }
+
+    #[test]
+    fn files_of_newer_versions() {
+        assert_eq!(Config::parse("version = 1").unwrap(), Config::default());
+        // the reason is the version, not the key that nobody knows
+        let e = Config::parse("version = 2\nwhat_is_this = 1").unwrap_err();
+        assert!(e.contains("format 2") && !e.contains("what_is_this"), "{e}");
+        for text in ["version = 0", "version = '1'", "version = -1"] {
+            assert!(Config::parse(text).is_err(), "{text}");
+        }
+    }
+
+    /// Other people's files and scripts contain these names. New ones may be added
+    /// here, but none may go or change without a new [`VERSION`].
+    #[test]
+    fn names_stay() {
+        let rules: Vec<_> = RULES.iter().map(|(r, _)| *r).collect();
+        for name in [
+            "unreadable",
+            "damaged",
+            "filename-hidden",
+            "tag-missing",
+            "tag-inconsistent",
+            "tag-case",
+            "whitespace",
+            "html-entity",
+            "genre-merged",
+            "genre-unknown",
+            "disc-missing",
+            "track-missing",
+            "track-duplicate",
+            "cue-wrong",
+            "cover-missing",
+            "cover-small",
+            "path-wrong",
+        ] {
+            assert!(rules.contains(&name), "{name}");
+        }
+        let tags: Vec<_> = REQUIRED.iter().map(|(t, _)| *t).collect();
+        for name in [
+            "title",
+            "artist",
+            "album",
+            "album artist",
+            "date",
+            "genre",
+            "track number",
+        ] {
+            assert!(tags.contains(&name), "{name}");
+        }
+        let features = Feature::ALL.map(Feature::name);
+        for name in [
+            "library",
+            "files",
+            "listen",
+            "genres",
+            "file_names",
+            "matching",
+            "covers",
+            "analysis",
+            "duplicates",
+            "quality",
+            "sort",
+            "playlists",
+            "export",
+            "fixes",
+            "actions",
+            "inbox",
+            "backup",
+            "api",
+        ] {
+            assert!(features.contains(&name), "{name}");
+        }
     }
 }

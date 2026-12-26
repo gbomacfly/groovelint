@@ -5813,3 +5813,307 @@ fn quality_finds_damage() {
         400
     );
 }
+
+/// Compares an answer with the description, in both directions: nothing may be
+/// missing, and nothing may be there that nobody has described.
+fn fits(value: &serde_json::Value, schema: &serde_json::Value, all: &serde_json::Value, at: &str) {
+    use serde_json::Value;
+    if let Some(name) = schema["$ref"].as_str() {
+        let name = name.rsplit('/').next().unwrap();
+        return fits(value, &all["components"]["schemas"][name], all, at);
+    }
+    if let Some(any) = schema["anyOf"].as_array() {
+        let null = any.iter().any(|s| s["type"] == "null");
+        assert!(null || !value.is_null(), "{at}");
+        if !value.is_null() {
+            fits(value, &any[0], all, at);
+        }
+        return;
+    }
+    let kind = match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(n) if n.is_i64() || n.is_u64() => "integer",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    };
+    let types = match &schema["type"] {
+        Value::Array(a) => a.iter().map(|t| t.as_str().unwrap()).collect(),
+        t => vec![t.as_str().unwrap_or_else(|| panic!("{at}: no type"))],
+    };
+    assert!(types.contains(&kind), "{at}: {kind}, not {types:?}");
+    if let Some(allowed) = schema["enum"].as_array() {
+        assert!(allowed.contains(value), "{at}: {value}");
+    }
+    match value {
+        Value::Array(a) => {
+            for (i, v) in a.iter().enumerate() {
+                fits(v, &schema["items"], all, &format!("{at}[{i}]"));
+            }
+        }
+        Value::Object(o) => {
+            for name in schema["required"].as_array().into_iter().flatten() {
+                assert!(o.contains_key(name.as_str().unwrap()), "{at}: no {name}");
+            }
+            for (name, v) in o {
+                let known = &schema["properties"][name];
+                let known = match known.is_null() {
+                    true => &schema["additionalProperties"],
+                    false => known,
+                };
+                assert!(!known.is_null(), "{at}.{name} is not described");
+                fits(v, known, all, &format!("{at}.{name}"));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn described(s: &Server) -> serde_json::Value {
+    serde_json::from_str(&s.get("/api/v1/openapi.json").body).unwrap()
+}
+
+/// Creates a key as somebody does in the browser.
+fn new_key(s: &Server, right: &str, headers: &str) -> String {
+    let form = [("action", "create"), ("name", right), ("right", right)];
+    let a = s.request("POST", "/api", headers, &encode(&form));
+    assert_eq!(a.status, 200, "{}", a.body);
+    assert!(a.head.contains("cache-control: no-store"), "{}", a.head);
+    let at = a.body.find("groovelint_").unwrap();
+    let key: String = a.body[at..]
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    assert_eq!(key.len(), "groovelint_".len() + 64);
+    key
+}
+
+#[test]
+fn api_answers_as_described() {
+    let s = Server::start(300);
+    s.allow_changes();
+    let all = described(&s);
+    let ask = |method: &str, path: &str, of: &str, status: u16| -> serde_json::Value {
+        let a = s.request(method, &format!("/api/v1{path}"), "", "");
+        assert_eq!(a.status, status, "{path}: {}", a.body);
+        assert!(a.head.contains("content-type: application/json"), "{path}");
+        let v = serde_json::from_str(&a.body).unwrap();
+        let answers = &all["paths"][of][method.to_lowercase()]["responses"];
+        let answer = &answers[status.to_string()];
+        assert!(!answer.is_null(), "{path}: {status} is not described");
+        let schema = match status {
+            400.. => &all["components"]["schemas"]["Error"],
+            _ => &answer["content"]["application/json"]["schema"],
+        };
+        fits(&v, schema, &all, path);
+        v
+    };
+    let get = |path: &str| ask("GET", path, path.split('?').next().unwrap(), 200);
+
+    let summary = get("/summary");
+    let report = s.report();
+    assert_eq!(summary["files"], report["summary"]["files"]);
+    assert_eq!(summary["problems"], report["summary"]["findings"]);
+    assert!(summary["files"].as_u64().unwrap() > 200);
+    assert_eq!(get("/status")["busy"], false);
+    let library = &get("/libraries")["items"][0];
+    assert_eq!(library["files"], summary["files"]);
+    assert_eq!(library["writable"], true);
+    let id = library["id"].as_i64().unwrap();
+    assert!(get("/genres")["items"].as_array().unwrap().len() > 3);
+
+    // the numbers of the rules fit the list of problems
+    let mut checked = 0;
+    for rule in get("/rules")["items"].as_array().unwrap() {
+        let name = rule["name"].as_str().unwrap();
+        let found = get(&format!("/problems?rule={name}&limit=1000"));
+        assert_eq!(found["total"], rule["problems"], "{name}");
+        for album in found["items"].as_array().unwrap() {
+            for p in album["problems"].as_array().unwrap() {
+                assert_eq!(p["rule"], name);
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 10, "{checked}");
+    let some = get("/problems?offset=1&limit=2");
+    assert_eq!(some["total"], summary["albums_with_problems"]);
+    assert_eq!(some["items"].as_array().unwrap().len(), 2);
+    let other = get(&format!("/problems?library={}", id + 1));
+    assert_eq!(other["total"], 0);
+
+    // page by page, every file once
+    let mut paths = Vec::new();
+    loop {
+        let page = get(&format!(
+            "/files?library={id}&limit=70&offset={}",
+            paths.len()
+        ));
+        assert_eq!(page["total"], summary["files"]);
+        let items = page["items"].as_array().unwrap();
+        paths.extend(items.iter().map(|f| f["path"].as_str().unwrap().to_owned()));
+        if items.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(summary["files"], paths.len());
+    assert!(paths.windows(2).all(|w| w[0] < w[1]));
+    let folder = Path::new(&paths[0]).parent().unwrap().to_str().unwrap();
+    let inside = paths.iter().filter(|p| Path::new(p).starts_with(folder));
+    let query = encode(&[("library", &id.to_string()), ("folder", folder)]);
+    let found = get(&format!("/files?{query}"));
+    assert_eq!(found["total"], inside.count());
+
+    // a preview, apply it, undo it
+    let before = contents(&s.music());
+    let genre = report["genres"].as_object().unwrap().iter();
+    let genre = genre
+        .filter(|(g, _)| !g.is_empty())
+        .max_by_key(|(_, n)| n.as_u64());
+    let genre = genre.unwrap().0.as_str();
+    let run = s.plan(&[("genre", genre), ("target", "Something New")]);
+    let run = run.strip_prefix("/changes/").unwrap();
+    assert_eq!(get("/changes")["items"][0]["id"].to_string(), run);
+    let state = || ask("GET", &format!("/changes/{run}"), "/changes/{id}", 200);
+    assert_eq!(state()["preview"], true);
+    let files = |status: &str| {
+        let path = format!("/changes/{run}/files?limit=3");
+        let v = ask("GET", &path, "/changes/{id}/files", 200);
+        assert_eq!(v["items"][0]["status"], status);
+        assert_eq!(v["items"][0]["after"]["genre"][0], "Something New");
+        v["total"].clone()
+    };
+    let total = files("planned");
+    let act = |what: &str, status: u16| {
+        let path = format!("/changes/{run}/{what}");
+        let v = ask("POST", &path, &format!("/changes/{{id}}/{what}"), status);
+        let start = Instant::now();
+        while state()["busy"] == true {
+            assert!(start.elapsed() < Duration::from_secs(30));
+            std::thread::sleep(Duration::from_millis(30));
+        }
+        v
+    };
+    act("undo", 409);
+    let v = act("apply", 202);
+    assert_eq!(v["see"], format!("/api/v1/changes/{run}"));
+    assert_eq!(state()["by_status"]["done"], total);
+    files("done");
+    assert!(contents(&s.music()) != before);
+    act("apply", 409);
+    act("undo", 202);
+    assert_eq!(state()["can_undo"], false);
+    s.wait_until_idle();
+    assert!(contents(&s.music()) == before, "everything is as it was");
+
+    assert_eq!(ask("POST", "/scan", "/scan", 202)["see"], "/api/v1/status");
+    s.wait_until_idle();
+
+    // refusals are JSON, too
+    for (method, path, of, status) in [
+        ("GET", "/problems?rule=nothing", "/problems", 400),
+        ("GET", "/problems?rul=x", "/problems", 400),
+        ("GET", "/files", "/files", 400),
+        ("GET", "/files?library=99", "/files", 404),
+        ("GET", "/changes?limit=-1", "/changes", 400),
+        ("GET", "/changes/999", "/changes/{id}", 404),
+        ("GET", "/changes/x", "/changes/{id}", 400),
+        ("GET", "/changes/999/files", "/changes/{id}/files", 404),
+        ("POST", "/changes/999/apply", "/changes/{id}/apply", 404),
+    ] {
+        ask(method, path, of, status);
+    }
+    for (method, path, status) in [("GET", "/nothing", 404), ("GET", "/scan", 405)] {
+        let a = s.request(method, &format!("/api/v1{path}"), "", "");
+        let v: serde_json::Value = serde_json::from_str(&a.body).unwrap();
+        assert_eq!(a.status, status);
+        fits(&v, &all["components"]["schemas"]["Error"], &all, path);
+    }
+
+    // not where changing files is not allowed
+    fs::write(s.dir.path().join("groovelint.toml"), "").unwrap();
+    let a = s.post(&format!("/api/v1/changes/{run}/apply"), "");
+    assert!(matches!(a.status, 403 | 409), "{}", a.body);
+    let a = s.request("GET", "/api/v1/rules", "Accept-Language: de\r\n", "");
+    let same = a.body.contains("Required tags that are empty");
+    assert!(same, "programs read the same everywhere: {}", a.body);
+}
+
+#[test]
+fn api_keys_have_rights() {
+    let s = Server::start(60);
+    s.allow_changes();
+    let password = [("new", "long enough"), ("again", "long enough")];
+    assert_eq!(s.post("/access", &encode(&password)).status, 303);
+    let me = "Authorization: Basic eDpsb25nIGVub3VnaA==\r\n"; // x:long enough
+    let form = encode(&[("action", "create"), ("name", "x"), ("right", "read")]);
+    assert_eq!(s.request("POST", "/api", "", &form).status, 401);
+    let [read, run, change] = ["read", "run", "change"].map(|r| new_key(&s, r, me));
+
+    let with = |key: &str, method: &str, path: &str| {
+        let head = format!("Authorization: Bearer {key}\r\n");
+        let a = s.request(method, path, &head, "");
+        let head = format!("X-API-Key: {key}\r\n");
+        let b = s.request(method, path, &head, "");
+        assert_eq!(a.status, b.status);
+        a.status
+    };
+    for (key, scan, undo) in [(&read, 403, 403), (&run, 202, 403), (&change, 202, 404)] {
+        assert_eq!(with(key, "GET", "/api/v1/summary"), 200);
+        assert_eq!(with(key, "GET", "/api/report"), 200);
+        assert_eq!(with(key, "POST", "/api/v1/scan"), scan);
+        assert_eq!(with(key, "POST", "/api/v1/changes/9/undo"), undo);
+        // only for the API: not for pages, and not for making more keys
+        for page in ["/", "/api", "/settings", "/files", "/status"] {
+            assert!(matches!(with(key, "GET", page), 303 | 401), "{page}");
+        }
+        let head = format!("Authorization: Bearer {key}\r\n");
+        assert_eq!(s.request("POST", "/api", &head, &form).status, 401);
+    }
+    for path in [
+        "/api/v1/summary",
+        "/api/v1/files?library=1",
+        "/api/v1/nothing",
+    ] {
+        let a = s.get(path);
+        assert_eq!(a.status, 401, "{path}");
+        assert!(a.head.contains("www-authenticate: bearer"));
+        assert!(a.body.starts_with('{'), "{}", a.body);
+        assert_eq!(with("groovelint_wrong", "GET", path), 401);
+    }
+    // the description is no secret, and the password still works
+    assert_eq!(s.get("/api/v1/openapi.json").status, 200);
+    assert_eq!(s.request("GET", "/api/v1/summary", me, "").status, 200);
+
+    // a wrong key is refused even where none is needed
+    let page = s.request("GET", "/api", me, "").body;
+    assert!(!page.contains(&read) && page.contains("Delete the key read"));
+    let other = "Origin: http://evil.example\r\n";
+    let head = format!("{other}Authorization: Bearer {change}\r\n");
+    assert_eq!(s.request("POST", "/api/v1/scan", &head, "").status, 403);
+    let remove = encode(&[("action", "remove"), ("name", "run")]);
+    assert_eq!(s.request("POST", "/api", me, &remove).status, 303);
+    assert_eq!(with(&run, "GET", "/api/v1/summary"), 401);
+    assert_eq!(with(&read, "GET", "/api/v1/summary"), 200);
+    let off = [("old", "long enough"), ("remove", "1")];
+    assert_eq!(s.request("POST", "/access", me, &encode(&off)).status, 303);
+    assert_eq!(s.get("/api/v1/summary").status, 200);
+    assert_eq!(with(&run, "GET", "/api/v1/summary"), 401);
+    assert_eq!(with(&read, "POST", "/api/v1/scan"), 403);
+
+    // switched off means off, for everybody
+    let file = s.dir.path().join("groovelint.toml");
+    fs::write(&file, "features_off = ['api']").unwrap();
+    for path in [
+        "/api",
+        "/api/v1/summary",
+        "/api/report",
+        "/api/v1/openapi.json",
+    ] {
+        assert_eq!(s.get(path).status, 404, "{path}");
+    }
+    assert!(s.get("/api/v1/summary").body.contains("switched off"));
+    assert!(!s.get("/settings").body.contains("href=\"/api\""));
+}

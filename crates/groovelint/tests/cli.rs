@@ -257,3 +257,30 @@ fn export_for_dj_software() {
     assert_eq!(wrong.status.code(), Some(2));
     assert!(env.run(&["export"]).status.success());
 }
+
+#[test]
+fn config_is_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("groovelint.toml");
+    let check = || {
+        let out = Command::new(env!("CARGO_BIN_EXE_groovelint"))
+            .env("GROOVELINT_DB", dir.path().join("g.db"))
+            .arg("config")
+            .output()
+            .unwrap();
+        let text = [out.stdout, out.stderr].concat();
+        (out.status.code().unwrap(), String::from_utf8(text).unwrap())
+    };
+    let (code, text) = check();
+    assert!(code == 0 && text.contains("defaults"), "{text}");
+    std::fs::write(&file, "min_cover_pixels = 500\n").unwrap();
+    let (code, text) = check();
+    assert!(code == 0 && text.contains("is fine"), "{text}");
+    std::fs::write(&file, "\nmin_cover_pixel = 500\n").unwrap();
+    let (code, text) = check();
+    assert!(
+        code == 2 && text.contains("line 2") && text.contains("min_cover_pixel"),
+        "{text}"
+    );
+    assert!(!dir.path().join("g.db").exists(), "it only looks");
+}

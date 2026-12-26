@@ -35,6 +35,9 @@ Only the latest version gets fixes.
   programs. Once groovelint has saved one, only the owner may read the file. Backups contain it. The web UI never
   shows them again.
 - `/hook/KEY` needs no login, but a random key that you have to create first. It can only start a scan.
+- Every program gets its own key for the API, with as few rights as possible: reading, starting scans and backups, or
+  changing files. `api.json` next to the database holds only hashes of the keys, and is not part of the backups. A new
+  password does not end keys, delete them under *Settings → API*. Without a password, the API needs no key either.
 - Without a password, groovelint only answers to addresses and names of home networks, so that no website
   can pretend to be your server (DNS rebinding). `GROOVELINT_HOSTS` allows further names; use it only if
   something else in front of it asks for a login.

@@ -568,6 +568,16 @@ impl Db {
     }
 
     /// Failed changes first, then by path.
+    /// The music folders in which it changes something.
+    pub fn libraries_of(&self, run: i64) -> Result<Vec<PathBuf>> {
+        let mut q = self
+            .conn
+            .prepare("SELECT DISTINCT library FROM change WHERE run_id = ?1 ORDER BY library")?;
+        let rows = q.query_map([run], |r| r.get::<_, Vec<u8>>(0))?;
+        let path = |b: rusqlite::Result<Vec<u8>>| Ok(PathBuf::from(OsStr::from_bytes(&b?)));
+        rows.map(path).collect()
+    }
+
     pub fn changes(&self, run: i64, offset: usize, limit: usize) -> Result<Vec<Change>> {
         let mut q = self.conn.prepare(&format!(
             "SELECT {COLUMNS} FROM change WHERE run_id = ?1

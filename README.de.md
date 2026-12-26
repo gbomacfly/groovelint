@@ -82,6 +82,7 @@ groovelint check --no-scan | less        # Ergebnis des letzten Scans
 groovelint libraries                     # bekannte Musikordner
 groovelint forget /pfad/zur/musik        # einen aus der Datenbank entfernen
 groovelint export "USB stick" --dry-run  # siehe Anleitung
+groovelint config                        # Konfigurationsdatei auf Fehler prüfen
 groovelint backup                        # sofort; "restore DATEI" spielt eins zurück
 ```
 
@@ -209,9 +210,18 @@ gehören zu den Einstellungen.
 ## Login
 
 Optional, ein Passwort, unter *Einstellungen → Anmeldung*. Es kann auch von außen kommen:
-`GROOVELINT_PASSWORD_FILE` oder `GROOVELINT_PASSWORD`. Für Skripte:
-`curl -u x:PASSWORT http://<host>:3230/api/report`. Vergessen? `login.json` neben der Datenbank
+`GROOVELINT_PASSWORD_FILE` oder `GROOVELINT_PASSWORD`. Vergessen? `login.json` neben der Datenbank
 löschen und neu starten.
+
+## API
+
+Skripte und andere Programme wie Home Assistant bekommen unter `/api/v1/` Ergebnisse und starten Aufgaben. Schlüssel mit
+Rechten gibt es unter *Einstellungen → API*, Beispiele in der [Anleitung](docs/GUIDE.de.md#api), und alles beschreibt
+[docs/openapi.json](docs/openapi.json):
+
+```sh
+curl -H 'Authorization: Bearer SCHLÜSSEL' http://<host>:3230/api/v1/summary
+```
 
 ## Konfiguration
 
@@ -220,6 +230,7 @@ der Web-UI einstellen. Alle Einträge sind optional; das sind die Standardwerte,
 Beispiele für Ausnahmen. Auch die Export-Profile stehen dort, als `[[export]]`:
 
 ```toml
+version = 1                       # Format dieser Datei, darum kümmert sich groovelint
 disabled = []                     # abgeschaltete Regeln, z. B. ["cover-small"]
 required_tags = ["title", "artist", "album", "album artist", "date", "genre", "track number"]
 always_album_artist = false       # true: auch wenn alle Tracks denselben Künstler haben
@@ -229,7 +240,7 @@ check_case = false                # true: Regel tag-case
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
-features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
+features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup", "api"
 id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
 
 [online]                          # Infos aus dem Netz

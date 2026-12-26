@@ -328,7 +328,8 @@
     "issues": [
       {
         "title": "Stable rule format and API",
-        "body": "With OpenAPI description."
+        "body": "With OpenAPI description.",
+        "done": true
       },
       {
         "title": "Themes",

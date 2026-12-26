@@ -1,0 +1,37 @@
+disabled = []                     # rules to switch off, e.g. ["cover-small"]
+required_tags = ["title", "artist", "album", "album artist", "date", "genre", "track number"]
+always_album_artist = false       # true: even if all tracks have the same artist
+min_album_percent = 50            # track-missing only if this much of the album is there
+min_cover_pixels = 300
+genres = []                       # allowed genres, empty = all
+
+writable = []                     # music folders in which files may be changed
+features_off = []                 # "files", "genres", "file_names", "covers", "fixes", "actions", "backup"
+id3v1 = "off"                     # with every change: "to_v1", "to_v2", "both" or "remove"
+
+[backup]
+every = "day"                     # or "week" (on Sundays), "never"
+time = "03:30"                    # in the time zone TZ
+keep_days = 7
+keep_weeks = 4
+keep_months = 6
+remotes = []                      # targets of rclone, e.g. ["nas:backup/groovelint"]
+# folder = "/backup"              # instead of GROOVELINT_BACKUP
+
+[genre_map]                       # merged genres, filled by the web UI
+"Hip-Hop" = "Hip Hop"
+
+[[action_group]]                  # filled under Actions
+name = "Tidy up new music"
+steps = [
+  { do = "clean" },
+  { do = "replace", find = "ft.", with = "feat.", whole_words = true },
+  { do = "copy", from = "artist", to = "album_artist", only_empty = true },
+]
+
+[[ignore]]                        # everything below this folder
+folder = "Techno/My Mixes"
+
+[[ignore]]                        # one rule for one artist
+artist = "The Hacker"
+rule = "cover-missing"

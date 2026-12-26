@@ -1,4 +1,5 @@
 mod backup;
+mod keys;
 mod login;
 mod look;
 mod online;
@@ -135,6 +136,8 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Check the configuration file for mistakes
+    Config,
     /// List known music folders
     Libraries,
     /// Forget a music folder (removes it from the database, not from the disk)
@@ -183,6 +186,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
         db: db_file.clone(),
         config: config_file.clone(),
     };
+    if let Command::Config = cli.command {
+        // before the database: this must also work beside a running server
+        Config::load(&config_file).map_err(anyhow::Error::msg)?;
+        let file = visible(&config_file.to_string_lossy());
+        match config_file.exists() {
+            true => println!("{file} is fine"),
+            false => println!("{file} does not exist, the defaults are used"),
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
     if let Command::Restore { file } = &cli.command {
         for line in backup::restore(&paths, file)? {
             println!("{}", visible(&line));
@@ -303,7 +316,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             drop(out);
             return export(&mut db, &db_file, &config, &profile, dry_run);
         }
-        Command::Health { .. } | Command::Restore { .. } => unreachable!("handled above"),
+        Command::Health { .. } | Command::Restore { .. } | Command::Config => {
+            unreachable!("handled above")
+        }
         Command::Libraries => {
             for lib in db.libraries()? {
                 let n = db.file_count(lib.id)?;

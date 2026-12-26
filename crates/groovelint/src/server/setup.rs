@@ -223,6 +223,7 @@ fn feature_of(path: &str) -> Option<Feature> {
         "groups" => Some(Feature::Actions),
         "inbox" => Some(Feature::Inbox),
         "backup" => Some(Feature::Backup),
+        "api" => Some(Feature::Api),
         _ => None,
     }
 }

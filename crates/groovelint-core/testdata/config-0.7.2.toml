@@ -1,0 +1,149 @@
+disabled = []                     # rules to switch off, e.g. ["cover-small"]
+required_tags = ["title", "artist", "album", "album artist", "date", "genre", "track number"]
+always_album_artist = false       # true: even if all tracks have the same artist
+min_album_percent = 50            # track-missing only if this much of the album is there
+min_cover_pixels = 300
+check_case = false                # true: rule tag-case
+genres = []                       # allowed genres, empty = all
+
+writable = []                     # music folders in which files may be changed
+features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
+id3v1 = "off"                     # with every change: "to_v1", "to_v2", "both" or "remove"
+
+[online]                          # information from the internet
+enabled = false                   # true: ask MusicBrainz and Wikipedia
+language = "en"                   # of the texts
+musicbrainz = "https://musicbrainz.org"   # or a mirror of your own
+refresh_days = 30                 # ask again after this time; 0: only by hand
+refresh = false                   # true: also in the background
+covers = []                       # who is asked for covers: "musicbrainz", "deezer", "itunes"
+acoustid_key = ""                 # to recognize music by its sound: key of the program,
+acoustid_user = ""                # and your own, both free from acoustid.org
+
+[matching]                        # what is taken from MusicBrainz when matching
+replace = ["title", "artist", "album", "album_artist", "numbers", "date", "ids"]   # replaces your tags
+fill = ["label"]                  # only where there is nothing
+first_date = false                # true: date of the first edition
+names = "as_released"             # or "my_script" (Kino, not Кино) or "my_language"; see [online] language
+
+[sort]                            # what is in [ ] vanishes if its field is empty
+album = "<genre>/<album artist>/<album>[ (<year>)]/<track> - <title>"
+multidisc = "<genre>/<album artist>/<album>[ (<year>)]/CD <disc>/<track> - <title>"
+compilation = "<genre>/Various Artists/<album>[ (<year>)]/[<disc>-]<track> - <artist> - <title>"
+single = "<genre>/<artist>/<artist> - <title>"
+album_from_percent = 50           # less of an album than this: single tracks
+check = false                     # true: rule path-wrong
+new_files = false                 # true: sort new files after each scan
+after_changes = false             # true: move files when their tags change
+
+[playlists]
+folder = "Playlists"              # for new ones, in the music folder
+format = "m3u8"                   # "m3u8", "m3u", "pls", "xspf"
+
+[[playlists.automatic]]           # a smart playlist; easier in the web UI
+name = "New Techno"
+sort = "added"
+descending = true
+limit = 100                       # 0: all, as for the next three
+minutes = 0
+megabytes = 0
+per_artist = 2
+random = false                    # true: another order every day
+file = true                       # false: only for exports
+rules = [{ field = "genre", is = "equal", value = "Techno; House" }, { field = "added", is = "at_most", value = "30" }]
+
+[backup]
+every = "day"                     # or "week" (on Sundays), "never"
+time = "03:30"                    # in the time zone TZ
+keep_days = 7
+keep_weeks = 4
+keep_months = 6
+remotes = []                      # targets of rclone, e.g. ["nas:backup/groovelint"]
+# folder = "/backup"              # instead of GROOVELINT_BACKUP
+
+[genre_map]                       # old = new; can be edited under Genres
+"Hip-Hop" = "Hip Hop"
+
+[[action_group]]                  # filled under Actions
+name = "Tidy up new music"
+steps = [
+  { do = "clean" },
+  { do = "replace", find = "ft.", with = "feat.", whole_words = true },
+  { do = "copy", from = "artist", to = "album_artist", only_empty = true },
+]
+
+[[inbox]]                         # easier in the web UI
+folder = "Inbox/Techno"
+quiet_minutes = 5
+names = true                      # fill in tags from the file names
+pattern = ""                      # empty: automatic
+genre = "Techno"                  # for files without one
+group = "Tidy up new music"
+musicbrainz = false
+sort = "own"                      # or "genre", "artist", "plex", "lidarr", "stay"
+unclear = "Inbox/_unclear"        # empty: they stay
+
+[notify]                          # easier in the web UI
+bundle_minutes = 5                # what happens in this time becomes one message
+language = "en"
+address = "http://192.168.1.10:3230" # of groovelint, for links; empty: none
+
+[[notify.target]]
+name = "phone"
+kind = "apprise"                  # or "webhook"
+url = "http://apprise:8000/notify/groovelint"
+services = []                     # only if Apprise has none stored, such as "ntfy://ntfy.sh/topic"
+events = ["sorted", "unclear", "problem", "backup_failed"]
+
+[connect]                         # easier in the web UI
+wait_seconds = 60                 # so long nothing may have changed before others are told
+fixed = ["/music/Lidarr"]         # nothing is moved in these folders
+
+[[connect.program]]
+name = "Plex"
+kind = "plex"                     # or jellyfin, emby, subsonic, lidarr,
+                                  # music_assistant, lyrion, kodi, mpd, webhook
+url = "http://plex:32400"
+secret = "x"                      # token, API key or password; "user" where needed
+folders = [{ here = "/music", there = "/data/music" }]
+
+[tdarr]                           # easier in the web UI
+url = "http://tdarr:8265"
+key = ""                          # only if Tdarr has a login
+folders = [{ here = "/music", there = "/media/music" }]
+check = ""                        # ID of its library that looks for damage; empty: off
+check_new = true
+convert = ""                      # ID of its library that converts; empty: off
+formats = ["wav", "aiff", "aif"]  # or "ape", "wv"
+
+[tidy]                            # easier in the web UI
+automatic = true                  # once a day
+preview_days = 30                 # previews that were not applied go after so many days; 0: never
+undo_days = 0                     # after so many days, changes can no longer be undone; 0: always
+undo_megabytes = 0                # the oldest go if data for undoing is larger; 0: no limit
+
+[analysis]                        # easier in the web UI
+bpm = true                        # what to look for
+key = true
+automatic = false                 # listen to new files after every scan
+lowest_bpm = 88                   # from here up to twice of it
+by_genre = true                   # drum and bass fast, hip hop slow, whatever the range says
+decimals = true                   # 127.97 instead of 128
+notation = "musical"              # Am; or "camelot": 8A, "open_key": 1m
+
+[duplicates]                      # easier in the web UI
+automatic = false                 # listen to new files after every scan
+folders = []                      # files in these folders stay first
+formats = []                      # these file types stay first, such as "aiff"; empty: the better sound
+trash_days = 0                    # the trash deletes for good after so many days, at least 7; 0: never
+
+[quality]                         # easier in the web UI
+automatic = false                 # check new files after every scan
+min_bitrate = 160                 # list MP3 files below that, others below two thirds of it; 0: none
+
+[[ignore]]                        # everything below this folder
+folder = "Techno/My Mixes"
+
+[[ignore]]                        # one rule for one artist
+artist = "The Hacker"
+rule = "cover-missing"

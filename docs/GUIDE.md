@@ -30,6 +30,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Tdarr](#tdarr)
 - [Settings](#settings)
 - [Login](#login)
+- [API](#api)
 - [Database](#database)
 - [Language and colours](#language-and-colours)
 - [Backup and moving to another server](#backup-and-moving-to-another-server)
@@ -970,14 +971,87 @@ addresses and names of home networks.
 30 days. *Log out* ends that for this browser, a new password for all.
 
 It can also come from outside, then it cannot be changed here: `GROOVELINT_PASSWORD_FILE` with the name of a file, or
-`GROOVELINT_PASSWORD`. Scripts use it like this:
-
-```
-curl -u x:PASSWORD http://SERVER:3230/api/report
-```
+`GROOVELINT_PASSWORD`. Scripts and other programs better get [a key of their own](#api).
 
 **Forgotten:** delete `login.json` in the folder `config` and restart the container. If groovelint can be reached from
 the internet, read [Behind a reverse proxy](#behind-a-reverse-proxy).
+
+## API
+
+Scripts and other programs can ask groovelint for results and start tasks. Under *Settings → API* you create a key for
+each of them and choose what it may do:
+
+| Right | What it may do |
+|---|---|
+| Read | see results, tags and changes |
+| Start tasks | also start scans and backups |
+| Change files | also apply previews and undo changes, but only in folders where you have allowed changing files |
+
+groovelint shows a new key only once and stores just its hash. A deleted key stops working at once. As long as
+groovelint has no [password](#login), the API answers without a key, like all pages.
+
+Try it:
+
+```
+curl -H 'Authorization: Bearer KEY' http://SERVER:3230/api/v1/summary
+```
+
+Programs that cannot send this header use `X-API-Key: KEY`. The page lists all addresses. Long lists come in parts:
+`limit` says how many (100, at most 1000), `offset` how many to leave out, and `total` in the answer how many there are.
+Every refusal is JSON with `error` and `message`.
+
+Some examples:
+
+| Address | Answer |
+|---|---|
+| `GET /api/v1/problems?rule=cover-missing` | albums without a cover |
+| `GET /api/v1/files?library=1&folder=Techno` | all files below this folder, with their tags |
+| `POST /api/v1/scan` | starts a scan; `GET /api/v1/status` says when it is done |
+| `POST /api/v1/changes/12/undo` | undoes change 12 |
+
+The API creates no previews. That stays in the web UI, where you can see what happens.
+
+**The description** for programs (OpenAPI 3.1) is at `/api/v1/openapi.json` on your server, and
+[in the repository](openapi.json).
+
+### Home Assistant
+
+This shows the number of problems and adds an action that starts a scan. Put the key into `secrets.yaml` as
+`groovelint: "Bearer KEY"`:
+
+```yaml
+rest:
+  - resource: http://SERVER:3230/api/v1/summary
+    headers:
+      Authorization: !secret groovelint
+    scan_interval: 600
+    sensor:
+      - name: Problems in the music library
+        value_template: "{{ value_json.problems }}"
+        state_class: measurement
+
+rest_command:
+  groovelint_scan:
+    url: http://SERVER:3230/api/v1/scan
+    method: post
+    headers:
+      Authorization: !secret groovelint
+```
+
+The key needs the right *Start tasks* for the scan, *Read* is enough for the sensor.
+
+### What stays as it is
+
+- **API:** in version 1, new fields and addresses may appear, but none goes or gets another meaning. A program should
+  ignore what it does not know. Texts in `message` and `description` may change, names of rules do not.
+- **Settings:** `groovelint.toml` begins with `version = 1`. The number only goes up if a key gets another name or
+  meaning, and groovelint then converts your file by itself. Files without a number, from before 0.8, stay valid.
+- **Going back** to an older version can fail with the message that a key is unknown. Then delete the lines it names.
+
+`groovelint config` checks the file after you have edited it, for example with
+`docker compose exec groovelint /groovelint config`.
+
+The older address `/api/report` stays, too. It returns everything at once.
 
 ## Database
 
@@ -1092,6 +1166,8 @@ Nothing is lost: genres you have merged, action groups and backup targets are ba
 the feature on again. Checking your music and undoing changes always work.
 
 With *Playlists* switched off, the files of smart playlists are no longer updated.
+
+With *API* switched off, nothing answers below `/api/`, not even with a key.
 
 With *Backup* switched off, there are no backups by schedule. The command `groovelint backup` still
 works.

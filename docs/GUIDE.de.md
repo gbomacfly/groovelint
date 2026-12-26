@@ -30,6 +30,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [Tdarr](#tdarr)
 - [Einstellungen](#einstellungen)
 - [Anmeldung](#anmeldung)
+- [API](#api)
 - [Datenbank](#datenbank)
 - [Sprache und Farben](#sprache-und-farben)
 - [Backup und Umzug](#backup-und-umzug)
@@ -993,14 +994,91 @@ Namen aus Heimnetzen.
 angemeldet. *Abmelden* beendet das für diesen Browser, ein neues Passwort für alle.
 
 Es kann auch von außen kommen, dann lässt es sich hier nicht ändern: `GROOVELINT_PASSWORD_FILE` mit dem Namen einer
-Datei oder `GROOVELINT_PASSWORD`. Skripte benutzen es so:
-
-```
-curl -u x:PASSWORT http://SERVER:3230/api/report
-```
+Datei oder `GROOVELINT_PASSWORD`. Skripte und andere Programme bekommen besser
+[einen eigenen Schlüssel](#api).
 
 **Vergessen:** Lösch `login.json` im Ordner `config` und starte den Container neu. Ist groovelint aus dem Internet
 erreichbar, lies [Hinter einem Reverse Proxy](#hinter-einem-reverse-proxy).
+
+## API
+
+Skripte und andere Programme können groovelint nach Ergebnissen fragen und Aufgaben starten. Unter
+*Einstellungen → API* legst du für jedes einen Schlüssel an und bestimmst, was er darf:
+
+| Recht | Was er darf |
+|---|---|
+| Lesen | Ergebnisse, Tags und Änderungen sehen |
+| Aufgaben starten | auch Scans und Backups starten |
+| Dateien ändern | auch Vorschauen anwenden und Änderungen rückgängig machen, aber nur in Ordnern, in denen du das Ändern erlaubt hast |
+
+groovelint zeigt einen neuen Schlüssel nur einmal und speichert nur seine Prüfsumme. Ein gelöschter Schlüssel gilt
+sofort nicht mehr. Solange groovelint kein [Passwort](#anmeldung) hat, antwortet die API wie alle Seiten auch ohne Schlüssel.
+
+Ausprobieren:
+
+```
+curl -H 'Authorization: Bearer SCHLÜSSEL' http://SERVER:3230/api/v1/summary
+```
+
+Programme, die diesen Header nicht senden können, nehmen `X-API-Key: SCHLÜSSEL`. Alle Adressen stehen auf der Seite.
+Lange Listen kommen in Teilen: `limit` sagt, wie viele (100, höchstens 1000), `offset`, wie viele übersprungen werden,
+und `total` in der Antwort, wie viele es insgesamt sind. Jede Ablehnung ist JSON mit `error` und `message`.
+
+Einige Beispiele:
+
+| Adresse | Antwort |
+|---|---|
+| `GET /api/v1/problems?rule=cover-missing` | Alben ohne Cover |
+| `GET /api/v1/files?library=1&folder=Techno` | alle Dateien unter diesem Ordner mit ihren Tags |
+| `POST /api/v1/scan` | startet einen Scan; `GET /api/v1/status` sagt, wann er fertig ist |
+| `POST /api/v1/changes/12/undo` | macht Änderung 12 rückgängig |
+
+Vorschauen legt die API nicht an. Das bleibt in der Weboberfläche, wo du siehst, was passiert.
+
+**Die Beschreibung** für Programme (OpenAPI 3.1) liegt auf deinem Server unter `/api/v1/openapi.json` und
+[im Repository](openapi.json).
+
+### Home Assistant
+
+Das zeigt die Anzahl der Probleme an und ergänzt eine Aktion, die einen Scan startet. Den Schlüssel trägst du in
+`secrets.yaml` als `groovelint: "Bearer SCHLÜSSEL"` ein:
+
+```yaml
+rest:
+  - resource: http://SERVER:3230/api/v1/summary
+    headers:
+      Authorization: !secret groovelint
+    scan_interval: 600
+    sensor:
+      - name: Probleme in der Musiksammlung
+        value_template: "{{ value_json.problems }}"
+        state_class: measurement
+
+rest_command:
+  groovelint_scan:
+    url: http://SERVER:3230/api/v1/scan
+    method: post
+    headers:
+      Authorization: !secret groovelint
+```
+
+Für den Scan braucht der Schlüssel das Recht *Aufgaben starten*, für den Sensor reicht *Lesen*.
+
+### Was so bleibt, wie es ist
+
+- **API:** In Version 1 können Felder und Adressen dazukommen, aber keine verschwindet oder bekommt eine andere
+  Bedeutung. Ein Programm sollte ignorieren, was es nicht kennt. Texte in `message` und `description` können sich
+  ändern, die Namen der Regeln nicht.
+- **Einstellungen:** `groovelint.toml` beginnt mit `version = 1`. Die Zahl steigt nur, wenn ein Eintrag einen anderen
+  Namen oder eine andere Bedeutung bekommt. groovelint stellt deine Datei dann selbst um. Dateien ohne Zahl, also von
+  vor 0.8, gelten weiter.
+- **Zurück** zu einer älteren Version kann mit der Meldung scheitern, dass ein Eintrag unbekannt ist. Lösche dann die
+  Zeilen, die sie nennt.
+
+`groovelint config` prüft die Datei, nachdem du sie von Hand geändert hast, zum Beispiel mit
+`docker compose exec groovelint /groovelint config`.
+
+Auch die ältere Adresse `/api/report` bleibt. Sie liefert alles auf einmal.
 
 ## Datenbank
 
@@ -1127,6 +1205,8 @@ Verloren geht nichts: Zusammengeführte Genres, Aktionsgruppen und Backup-Ziele 
 du die Funktion einschaltest. Prüfen und Zurücknehmen gehen immer.
 
 Ist *Playlists* aus, werden die Dateien von Smart Playlists nicht mehr aktualisiert.
+
+Ist *API* aus, antwortet unter `/api/` nichts mehr, auch nicht mit Schlüssel.
 
 Ist *Backup* aus, gibt es keine Backups nach Zeitplan mehr. Der Befehl `groovelint backup` geht
 weiterhin.

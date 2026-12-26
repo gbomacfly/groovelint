@@ -82,6 +82,7 @@ groovelint check --no-scan | less        # result of the last scan
 groovelint libraries                     # known music folders
 groovelint forget /path/to/music         # remove one from the database
 groovelint export "USB stick" --dry-run  # see the guide
+groovelint config                        # check the configuration file for mistakes
 groovelint backup                        # now; "restore FILE" puts one back
 ```
 
@@ -202,9 +203,18 @@ the settings.
 ## Login
 
 Optional, one password, under *Settings → Login*. It can also come from outside: set
-`GROOVELINT_PASSWORD_FILE` or `GROOVELINT_PASSWORD`. Scripts use it like this:
-`curl -u x:PASSWORD http://<host>:3230/api/report`. If you forget it, delete `login.json` next
+`GROOVELINT_PASSWORD_FILE` or `GROOVELINT_PASSWORD`. If you forget it, delete `login.json` next
 to the database and restart.
+
+## API
+
+Scripts and other programs, such as Home Assistant, get results and start tasks under `/api/v1/`. Keys with rights are
+under *Settings → API*, examples in the [guide](docs/GUIDE.md#api), and everything is described in
+[docs/openapi.json](docs/openapi.json):
+
+```sh
+curl -H 'Authorization: Bearer KEY' http://<host>:3230/api/v1/summary
+```
 
 ## Configuration
 
@@ -213,6 +223,7 @@ be set in the web UI. All entries are optional; these are the defaults, plus exa
 exceptions. Profiles for exports are in there, too, as `[[export]]`:
 
 ```toml
+version = 1                       # format of this file, groovelint takes care of it
 disabled = []                     # rules to switch off, e.g. ["cover-small"]
 required_tags = ["title", "artist", "album", "album artist", "date", "genre", "track number"]
 always_album_artist = false       # true: even if all tracks have the same artist
@@ -222,7 +233,7 @@ check_case = false                # true: rule tag-case
 genres = []                       # allowed genres, empty = all
 
 writable = []                     # music folders in which files may be changed
-features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup"
+features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup", "api"
 id3v1 = "off"                     # with every change: "to_v1", "to_v2", "both" or "remove"
 
 [online]                          # information from the internet

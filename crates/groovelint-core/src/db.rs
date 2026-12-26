@@ -1150,6 +1150,36 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Some of the files in `folder` and its subfolders, and how many there are.
+    pub fn files_page(
+        &self,
+        library: i64,
+        folder: &Path,
+        offset: usize,
+        limit: usize,
+    ) -> Result<(Vec<File>, usize)> {
+        let (from, to) = range(folder);
+        let below = "FROM file WHERE library_id = ?1 AND path >= ?2 AND path < ?3";
+        let sql = format!("SELECT count(*) {below}");
+        let total: i64 = self
+            .conn
+            .query_row(&sql, params![library, from, to], |r| r.get(0))?;
+        let sql = format!("SELECT {FILE_COLUMNS} {below} ORDER BY path LIMIT ?4 OFFSET ?5");
+        let mut q = self.conn.prepare(&sql)?;
+        let rows = q.query_map(
+            params![
+                library,
+                from,
+                to,
+                limit as i64,
+                offset.min(i64::MAX as usize) as i64
+            ],
+            file,
+        )?;
+        let files = rows.collect::<rusqlite::Result<_>>()?;
+        Ok((files, usize::try_from(total).unwrap_or(0)))
+    }
+
     pub fn file_count(&self, library: i64) -> Result<i64> {
         Ok(self
             .conn
@@ -1160,5 +1190,108 @@ impl Db {
             )
             .optional()?
             .unwrap_or(0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::{self, Field};
+    use crate::{apply, scan};
+    use std::collections::BTreeSet;
+
+    /// Databases as every older version has made them.
+    const OLD: [&str; 11] = [
+        include_str!("../testdata/schema-1.sql"),
+        include_str!("../testdata/schema-2.sql"),
+        include_str!("../testdata/schema-3.sql"),
+        include_str!("../testdata/schema-4.sql"),
+        include_str!("../testdata/schema-5.sql"),
+        include_str!("../testdata/schema-6.sql"),
+        include_str!("../testdata/schema-7.sql"),
+        include_str!("../testdata/schema-8.sql"),
+        include_str!("../testdata/schema-9.sql"),
+        include_str!("../testdata/schema-10.sql"),
+        include_str!("../testdata/schema-11.sql"),
+    ];
+
+    /// Tables and columns, in any order.
+    fn shape(db: &Db) -> BTreeSet<String> {
+        let sql = "SELECT m.name || '.' || c.name || ' ' || c.type || ' ' || c.\"notnull\"
+             || ' ' || c.pk || ' ' || ifnull(c.dflt_value, '-')
+             FROM sqlite_master m, pragma_table_info(m.name) c
+             WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'";
+        let mut q = db.conn.prepare(sql).unwrap();
+        let rows = q.query_map([], |r| r.get(0)).unwrap();
+        rows.map(|r| r.unwrap()).collect()
+    }
+
+    #[test]
+    fn databases_of_all_versions() {
+        let wanted = shape(&Db::in_memory().unwrap());
+        for (i, sql) in OLD.iter().enumerate() {
+            let version = i as i64 + 1;
+            let dir = tempfile::tempdir().unwrap();
+            let music = dir.path().canonicalize().unwrap().join("music");
+            std::fs::create_dir_all(music.join("A")).unwrap();
+            let file = music.join("A/a.flac");
+            let sound = include_bytes!("../../testlib/fixtures/silence.flac");
+            std::fs::write(&file, sound).unwrap();
+            let rock = [(Field::Genre, vec!["Rock".to_owned()])].into();
+            edit::write(&file, 1, &rock).unwrap();
+            let path = dir.path().join("g.db");
+            let old = Connection::open(&path).unwrap();
+            let sql = sql.replace("/music", music.to_str().unwrap());
+            old.execute_batch(&sql).unwrap();
+            drop(old);
+
+            let mut db = Db::open(&path).unwrap_or_else(|e| panic!("{version}: {e}"));
+            assert_eq!(shape(&db), wanted, "from version {version}");
+            db.healthy().unwrap();
+            let library = db.libraries().unwrap().remove(0);
+            assert_eq!((library.id, &library.path), (7, &music));
+            let known = db.file(7, Path::new("A/a.flac")).unwrap();
+            // the first two versions only had what a scan finds again
+            assert_eq!(known.is_some(), version > 2, "{version}");
+            if let Some(f) = &known {
+                assert!(f.uid != 0, "{version}");
+                assert_eq!(f.track.as_ref().unwrap().title.as_deref(), Some("One"));
+            }
+            let found = scan::scan(&mut db, &library, false, |_, _| {}).unwrap();
+            assert_eq!((found.files, found.read), (1, 1), "{version}");
+            let now = db.file(7, Path::new("A/a.flac")).unwrap().unwrap();
+            if let Some(f) = known {
+                assert_eq!(f.uid, now.uid, "{version}: still the same file");
+                assert!(found.new.is_empty(), "{version}: nothing is new");
+            }
+
+            // what was changed years ago can still be undone
+            let runs = db.runs(0, 10).unwrap();
+            assert_eq!(runs.len(), usize::from(version > 2), "{version}");
+            if version > 2 {
+                let done = apply::undo(&mut db, 3, None, |_| true, |_, _| {}).unwrap();
+                assert_eq!((done.done, done.failed), (1, 0), "{version}");
+                let genre = edit::read(&file, [Field::Genre].into_iter()).unwrap();
+                assert_eq!(genre[&Field::Genre], ["Hard Rock"], "{version}");
+            }
+            // and a second start changes nothing
+            drop(db);
+            assert_eq!(shape(&Db::open(&path).unwrap()), wanted);
+        }
+    }
+
+    #[test]
+    fn a_database_from_the_future() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("g.db");
+        let db = Connection::open(&path).unwrap();
+        db.pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
+        drop(db);
+        assert!(Db::open(&path).is_err());
+        let db = Connection::open(&path).unwrap();
+        let sql = "SELECT count(*) FROM sqlite_master";
+        let tables: i64 = db.query_row(sql, [], |r| r.get(0)).unwrap();
+        assert_eq!(tables, 0, "nothing was touched");
     }
 }

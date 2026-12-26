@@ -1,0 +1,1375 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "groovelint",
+    "version": "1.0.0",
+    "summary": "Checks and tidies up music collections",
+    "description": "Create a key under *Settings → API* and send it as `Authorization: Bearer KEY` or `X-API-Key: KEY`. As long as groovelint has no password, it also answers without a key.\n\nVersion 1 stays as it is: fields, rules and addresses may be added, but none goes or gets another meaning. So ignore what you do not know.",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "contact": {
+      "url": "https://github.com/gbomacfly/groovelint"
+    }
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "On your own server"
+    }
+  ],
+  "security": [
+    {
+      "key": []
+    },
+    {
+      "header": []
+    }
+  ],
+  "paths": {
+    "/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "What is running right now",
+        "description": "The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/summary": {
+      "get": {
+        "operationId": "getSummary",
+        "summary": "Numbers of files, albums and problems",
+        "description": "The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Summary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/libraries": {
+      "get": {
+        "operationId": "getLibraries",
+        "summary": "The music folders",
+        "description": "The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Libraries"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/rules": {
+      "get": {
+        "operationId": "getRules",
+        "summary": "All rules, with the number of problems",
+        "description": "The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rules"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/genres": {
+      "get": {
+        "operationId": "getGenres",
+        "summary": "All genres, with the number of tracks",
+        "description": "The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Genres"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/problems": {
+      "get": {
+        "operationId": "getProblems",
+        "summary": "Albums with problems",
+        "description": "Only albums that have at least one. The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problems"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "parameters": [
+          {
+            "name": "rule",
+            "in": "query",
+            "description": "Only this rule",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "library",
+            "in": "query",
+            "description": "Only this music folder",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ]
+      }
+    },
+    "/files": {
+      "get": {
+        "operationId": "getFiles",
+        "summary": "Files with their tags",
+        "description": "As of the last scan, in the order of their paths. The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Files"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "description": "Number of the music folder",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "Only this folder and those in it, relative to the music folder",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ]
+      }
+    },
+    "/changes": {
+      "get": {
+        "operationId": "getChanges",
+        "summary": "Previews and changes, the newest first",
+        "description": "The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Changes"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ]
+      }
+    },
+    "/changes/{id}": {
+      "get": {
+        "operationId": "getChange",
+        "summary": "One of them",
+        "description": "The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Change"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/changes/{id}/files": {
+      "get": {
+        "operationId": "getChangeFiles",
+        "summary": "What it does to which files",
+        "description": "The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangedFiles"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          }
+        ]
+      }
+    },
+    "/changes/{id}/apply": {
+      "post": {
+        "operationId": "applyChange",
+        "summary": "Apply a preview",
+        "description": "Files that failed before are tried again. 403 also if changing files is not allowed in a music folder, 409 if there is nothing to apply or the change is busy. The key needs the right `change`.",
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/changes/{id}/undo": {
+      "post": {
+        "operationId": "undoChange",
+        "summary": "Undo a change",
+        "description": "Everything of it that has been done. 409 if there is nothing to undo or the change is busy. The key needs the right `change`.",
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/id"
+          }
+        ]
+      }
+    },
+    "/scan": {
+      "post": {
+        "operationId": "startScan",
+        "summary": "Look for new and changed files",
+        "description": "A scan that waits already is not started twice. The key needs the right `run`.",
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/backup": {
+      "post": {
+        "operationId": "startBackup",
+        "summary": "Make a backup",
+        "description": "As set up under Settings → Backup. 404 if backups are switched off. The key needs the right `run`.",
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Accepted"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "key": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "header": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key"
+      }
+    },
+    "parameters": {
+      "offset": {
+        "name": "offset",
+        "in": "query",
+        "description": "How many to leave out",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 0,
+          "minimum": 0
+        }
+      },
+      "limit": {
+        "name": "limit",
+        "in": "query",
+        "description": "How many at most",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "default": 100,
+          "minimum": 0,
+          "maximum": 1000
+        }
+      },
+      "id": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "Number of the change",
+        "schema": {
+          "type": "integer"
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "A parameter is wrong or unknown",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "No key, or an unknown one",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "The key does not have the right for that",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "There is no such thing, or the feature is switched off",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "Not possible right now",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Error": {
+        "type": "object",
+        "description": "Every refusal looks like this.",
+        "required": [
+          "error",
+          "message"
+        ],
+        "properties": {
+          "error": {
+            "type": "string",
+            "description": "The same for the same status, for programs",
+            "examples": [
+              "not_found"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "What is wrong, in English"
+          }
+        }
+      },
+      "Accepted": {
+        "type": "object",
+        "description": "The task waits for its turn. Ask the address in `see` until it is done.",
+        "required": [
+          "accepted",
+          "see"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "description": "Always true"
+          },
+          "see": {
+            "type": "string",
+            "description": "Where to follow it",
+            "examples": [
+              "/api/v1/status"
+            ]
+          }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "description": "What is running right now.",
+        "required": [
+          "version",
+          "busy",
+          "jobs",
+          "done",
+          "total",
+          "text",
+          "change",
+          "errors"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "description": "Version of groovelint",
+            "examples": [
+              "0.8.0"
+            ]
+          },
+          "busy": {
+            "type": "boolean",
+            "description": "Something is running or waiting"
+          },
+          "jobs": {
+            "type": "integer",
+            "description": "How many tasks run or wait"
+          },
+          "done": {
+            "type": "integer",
+            "description": "Files that the present task has finished"
+          },
+          "total": {
+            "type": "integer",
+            "description": "Files that the present task has in all"
+          },
+          "text": {
+            "type": "string",
+            "description": "The same in words, in English"
+          },
+          "change": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The change that is being applied or undone"
+          },
+          "errors": {
+            "type": "array",
+            "description": "Problems of the last task",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Summary": {
+        "type": "object",
+        "description": "Numbers of the last scan.",
+        "required": [
+          "files",
+          "albums",
+          "albums_with_problems",
+          "problems",
+          "by_rule"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "description": "Audio files"
+          },
+          "albums": {
+            "type": "integer",
+            "description": "Albums"
+          },
+          "albums_with_problems": {
+            "type": "integer",
+            "description": "Albums with at least one problem"
+          },
+          "problems": {
+            "type": "integer",
+            "description": "Problems of all albums"
+          },
+          "by_rule": {
+            "type": "object",
+            "description": "Albums per rule; rules without problems are missing",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "Library": {
+        "type": "object",
+        "description": "A music folder.",
+        "required": [
+          "id",
+          "path",
+          "files",
+          "writable"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Its number, for the parameter `library`"
+          },
+          "path": {
+            "type": "string",
+            "description": "Where it is, as groovelint sees it",
+            "examples": [
+              "/music"
+            ]
+          },
+          "files": {
+            "type": "integer",
+            "description": "Audio files"
+          },
+          "writable": {
+            "type": "boolean",
+            "description": "Whether files may be changed"
+          }
+        }
+      },
+      "Rule": {
+        "type": "object",
+        "description": "A rule.",
+        "required": [
+          "name",
+          "description",
+          "problems"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Never changes; new rules may be added",
+            "examples": [
+              "unreadable",
+              "damaged",
+              "filename-hidden"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "What it finds, in English"
+          },
+          "problems": {
+            "type": "integer",
+            "description": "How many albums have this problem"
+          }
+        }
+      },
+      "Genre": {
+        "type": "object",
+        "description": "A genre.",
+        "required": [
+          "name",
+          "tracks"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Empty for tracks without a genre"
+          },
+          "tracks": {
+            "type": "integer",
+            "description": "Tracks with it"
+          }
+        }
+      },
+      "Finding": {
+        "type": "object",
+        "description": "One problem of an album.",
+        "required": [
+          "rule",
+          "message",
+          "files"
+        ],
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "Name of the rule",
+            "examples": [
+              "cover-missing"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "description": "The problem in English"
+          },
+          "files": {
+            "type": "array",
+            "description": "Files it is about, relative to the music folder; empty if it is about the album",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Album": {
+        "type": "object",
+        "description": "An album with problems.",
+        "required": [
+          "library",
+          "folder",
+          "artist",
+          "title",
+          "kind",
+          "files",
+          "problems"
+        ],
+        "properties": {
+          "library": {
+            "type": "integer",
+            "description": "Number of the music folder"
+          },
+          "folder": {
+            "type": "string",
+            "description": "Relative to the music folder"
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Artist of the album"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of the album"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`loose`: single tracks without a common album",
+            "enum": [
+              "album",
+              "compilation",
+              "loose"
+            ]
+          },
+          "files": {
+            "type": "integer",
+            "description": "Audio files in it"
+          },
+          "problems": {
+            "type": "array",
+            "description": "What is wrong",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            }
+          }
+        }
+      },
+      "Tags": {
+        "type": "object",
+        "description": "Tags as they are in the file.",
+        "required": [
+          "title",
+          "artist",
+          "album",
+          "album_artist",
+          "genre",
+          "date",
+          "track_number",
+          "track_total",
+          "disc_number",
+          "bpm",
+          "initial_key",
+          "musicbrainz_release"
+        ],
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "album": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "album_artist": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "track_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "track_total": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disc_number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bpm": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "initial_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "musicbrainz_release": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "File": {
+        "type": "object",
+        "description": "An audio file.",
+        "required": [
+          "path",
+          "size",
+          "added",
+          "error",
+          "tags",
+          "duration_ms"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Relative to the music folder"
+          },
+          "size": {
+            "type": "integer",
+            "description": "In bytes"
+          },
+          "added": {
+            "type": "integer",
+            "description": "When groovelint first saw it, in seconds since 1970"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the tags could not be read"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Tags"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`null` if they could not be read"
+          },
+          "duration_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Length in milliseconds"
+          }
+        }
+      },
+      "Change": {
+        "type": "object",
+        "description": "A preview, or what has been changed.",
+        "required": [
+          "id",
+          "created",
+          "title",
+          "files",
+          "by_status",
+          "preview",
+          "busy",
+          "can_undo"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Its number"
+          },
+          "created": {
+            "type": "integer",
+            "description": "In seconds since 1970"
+          },
+          "title": {
+            "type": "string",
+            "description": "What it is about"
+          },
+          "files": {
+            "type": "integer",
+            "description": "Files in it"
+          },
+          "by_status": {
+            "type": "object",
+            "description": "Files per status",
+            "required": [
+              "planned",
+              "skipped",
+              "writing",
+              "done",
+              "undoing",
+              "undone",
+              "failed"
+            ],
+            "properties": {
+              "planned": {
+                "type": "integer"
+              },
+              "skipped": {
+                "type": "integer"
+              },
+              "writing": {
+                "type": "integer"
+              },
+              "done": {
+                "type": "integer"
+              },
+              "undoing": {
+                "type": "integer"
+              },
+              "undone": {
+                "type": "integer"
+              },
+              "failed": {
+                "type": "integer"
+              }
+            }
+          },
+          "preview": {
+            "type": "boolean",
+            "description": "Nothing of it has been applied yet"
+          },
+          "busy": {
+            "type": "boolean",
+            "description": "It is being applied or undone, or waits for that"
+          },
+          "can_undo": {
+            "type": "boolean",
+            "description": "Something of it can be undone"
+          }
+        }
+      },
+      "ChangedFile": {
+        "type": "object",
+        "description": "What happens to one file.",
+        "required": [
+          "library",
+          "path",
+          "what",
+          "before",
+          "after",
+          "to",
+          "status",
+          "message"
+        ],
+        "properties": {
+          "library": {
+            "type": "string",
+            "description": "The music folder"
+          },
+          "path": {
+            "type": "string",
+            "description": "Relative to the music folder"
+          },
+          "what": {
+            "type": "string",
+            "description": "What is changed",
+            "enum": [
+              "tags",
+              "pictures",
+              "id3_version",
+              "place",
+              "file"
+            ]
+          },
+          "before": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Tags before; only for `tags`",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "after": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Tags afterwards; only for `tags`",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new place; only for `place`"
+          },
+          "status": {
+            "type": "string",
+            "description": "How far it is",
+            "enum": [
+              "planned",
+              "skipped",
+              "writing",
+              "done",
+              "undoing",
+              "undone",
+              "failed"
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it failed or was left out"
+          }
+        }
+      },
+      "Problems": {
+        "type": "object",
+        "description": "Albums with problems",
+        "required": [
+          "total",
+          "offset",
+          "items"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "How many there are in all"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "How many come before the first one here"
+          },
+          "items": {
+            "type": "array",
+            "description": "At most `limit` of them",
+            "items": {
+              "$ref": "#/components/schemas/Album"
+            }
+          }
+        }
+      },
+      "Files": {
+        "type": "object",
+        "description": "Files",
+        "required": [
+          "total",
+          "offset",
+          "items"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "How many there are in all"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "How many come before the first one here"
+          },
+          "items": {
+            "type": "array",
+            "description": "At most `limit` of them",
+            "items": {
+              "$ref": "#/components/schemas/File"
+            }
+          }
+        }
+      },
+      "Changes": {
+        "type": "object",
+        "description": "Changes",
+        "required": [
+          "total",
+          "offset",
+          "items"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "How many there are in all"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "How many come before the first one here"
+          },
+          "items": {
+            "type": "array",
+            "description": "At most `limit` of them",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            }
+          }
+        }
+      },
+      "ChangedFiles": {
+        "type": "object",
+        "description": "Files of a change",
+        "required": [
+          "total",
+          "offset",
+          "items"
+        ],
+        "properties": {
+          "total": {
+            "type": "integer",
+            "description": "How many there are in all"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "How many come before the first one here"
+          },
+          "items": {
+            "type": "array",
+            "description": "At most `limit` of them",
+            "items": {
+              "$ref": "#/components/schemas/ChangedFile"
+            }
+          }
+        }
+      },
+      "Libraries": {
+        "type": "object",
+        "description": "Music folders",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "All of them",
+            "items": {
+              "$ref": "#/components/schemas/Library"
+            }
+          }
+        }
+      },
+      "Rules": {
+        "type": "object",
+        "description": "Rules",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "All of them",
+            "items": {
+              "$ref": "#/components/schemas/Rule"
+            }
+          }
+        }
+      },
+      "Genres": {
+        "type": "object",
+        "description": "Genres",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "All of them",
+            "items": {
+              "$ref": "#/components/schemas/Genre"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -606,3 +606,9 @@ table.sizes { width: 100%; }
 
 .twins td.found { white-space: normal; min-width: 12rem; width: auto; }
 @media (max-width: 40rem) { .twins td.found { flex-basis: 100%; min-width: 0; } }
+.key { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .6rem 0; border-top: 1px solid var(--line); }
+.key > div { min-width: 0; overflow-wrap: anywhere; }
+.endpoints { width: 100%; }
+.endpoints code { white-space: nowrap; }
+.new-key label:not(.check) input { display: block; width: 100%; margin-top: .3rem; }
+@media (max-width: 40rem) { .endpoints code { white-space: normal; overflow-wrap: anywhere; } }

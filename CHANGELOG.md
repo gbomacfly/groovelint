@@ -3,6 +3,25 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.8.0] - 2026-12-26
+
+### Added
+- An API for scripts and other programs under `/api/v1/`: numbers, problems, rules, genres, files with their tags and
+  changes, as well as starting scans and backups, applying previews and undoing changes. It is described with OpenAPI 3.1
+  in `docs/openapi.json`, also on your own server. (#34)
+- *Settings → API* creates keys: one per program, for reading, for starting tasks or for changing files. The guide
+  has an example for Home Assistant. (#34)
+- `groovelint config` checks the configuration file. (#34)
+
+### Changed
+- `groovelint.toml` now contains the version of its format. Existing files stay valid. Names of settings, rules and
+  fields of the API stay from now on; the guide says what you can rely on. (#34)
+- Databases of all versions since 0.1 are part of the tests: they are brought up to date, and old changes can still be
+  undone. (#34)
+
+### Fixed
+- Two requests for a backup at the same moment no longer make two. (#34)
+
 ## [0.7.2] - 2026-12-26
 
 ### Added

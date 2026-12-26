@@ -4,6 +4,7 @@
 pub mod access;
 pub mod activity;
 pub mod analysis;
+pub mod api;
 pub mod backups;
 pub mod covers;
 pub mod duplicates;
@@ -31,6 +32,7 @@ mod thumbs;
 pub mod tidy;
 
 use crate::backup::Paths;
+use crate::keys::Keys;
 use crate::login::Login;
 use crate::look::{self, Theme};
 use crate::report::{report, Misplaced, Report};
@@ -146,6 +148,9 @@ pub struct App {
     /// Only one change of the configuration or the view at a time.
     changes: Mutex<()>,
     pub login: Login,
+    pub keys: Keys,
+    /// One request to change files at a time.
+    api: Mutex<()>,
     paths: Paths,
     backups: Mutex<backups::Backups>,
     backup_now: Sender<()>,
@@ -309,6 +314,7 @@ pub fn serve(o: Options) -> Result<()> {
         crate::backup::clean_workspaces(&paths);
     }
     let login = Login::load(&o.db_file)?;
+    let keys = Keys::load(&o.db_file)?;
     introduce(&o, &view.config, &login, &paths)?;
     let interrupted = apply::recover(&o.db)?;
     if interrupted > 0 {
@@ -328,6 +334,8 @@ pub fn serve(o: Options) -> Result<()> {
     let language = view.config.notify.language();
     let app = Arc::new(App {
         login,
+        keys,
+        api: Mutex::new(()),
         backups: Mutex::new(backups::Backups {
             running: false,
             state: crate::backup::State::load(&paths),
@@ -848,7 +856,9 @@ fn router(app: Arc<App>) -> Router {
         .route("/backup/remove", post(backups::remove))
         .route("/backup/test", post(backups::test))
         .route("/backup/file/{name}", get(backups::download))
+        .route("/api", get(api::page).post(api::save))
         .route("/api/report", get(api_report))
+        .nest(api::ROOT, api::routes())
         .route("/health", get(|| async { "ok" }))
         .route("/static/{file}", get(static_file))
         .route("/setup", get(setup::start))
