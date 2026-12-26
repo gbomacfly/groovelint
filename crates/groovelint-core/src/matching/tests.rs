@@ -38,6 +38,7 @@ fn release(id: &str, group: &str, songs: &[(&str, i64)]) -> Release {
         artist: "Ann".into(),
         artists: vec![("Ann".into(), "a1".into())],
         length_ms: s * 1000,
+        ..Song::default()
     };
     Release {
         id: id.into(),

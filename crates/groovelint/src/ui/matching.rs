@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::server::matching::{Found, Overview, Row, Subject};
-use groovelint_core::matching::{Part, Release, Tone};
+use groovelint_core::matching::{Names, Part, Release, Tone};
 
 pub use crate::server::matching::possible;
 
@@ -313,6 +313,12 @@ fn take(f: &Found<'_>, r: &Release) -> Html {
                             }
                         }
                     }
+                }
+                label .names { "Names of artists, albums and tracks"
+                    select name="names" {
+                        @for n in Names::ALL { option value=(n.id()) selected[f.take.names == n] { (n.title()) } }
+                    }
+                    span .muted { "Your language is “" (visible(&f.language)) "”, see " a href="/settings#online" { "settings" } ". Titles have other names only where MusicBrainz has a transliterated edition." }
                 }
                 label .check { input type="checkbox" name="first_date" value="1" checked[f.take.first_date];
                     span { "Date of the first edition" @if !r.first_date.is_empty() { " (" (visible(&r.first_date)) ")" } } }

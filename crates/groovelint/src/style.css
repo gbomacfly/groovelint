@@ -483,3 +483,6 @@ fieldset textarea { font: .9rem ui-monospace, monospace; }
   .sound tr { display: block; padding: .5rem 0; border-bottom: 1px solid var(--line); }
   .sound td { display: block; border: 0; padding: .2rem .7rem; }
 }
+fieldset { min-width: 0; }
+.names { display: block; margin-bottom: 1rem; }
+.names select { display: block; width: 100%; max-width: 30rem; margin: .3rem 0; }

@@ -223,6 +223,16 @@ that fits nearly as well. For these, *Take over what is sure* makes one preview.
 leaves out label, barcode and the ID of the edition, and takes the date of the first edition. Everything
 else is listed under *Please have a look*.
 
+**Names in your script or language:** Normally, names are written as on the release. Under *What to take over*
+you can choose instead:
+
+- *in my script, if they are in another one*: "Кино" becomes "Kino", everything you can read stays as it is.
+- *in my language, if there is such a name*: also "Vienna Philharmonic" becomes "Wiener Philharmoniker".
+
+Your language is the one under *Settings → Information from the internet*. If MusicBrainz knows no name in it,
+names in another script become English. Titles of albums and tracks change only if MusicBrainz has an edition
+with transliterated or translated titles; groovelint does not transliterate by itself.
+
 **Incomplete albums** work as well. If the tags say 2, 5 and 7, groovelint knows that tracks are missing and
 does not look for something with three tracks. They count as sure only if every file fits in title, length
 (5 seconds) and place, and if there are at least three files or the tags name the right number of tracks. The

@@ -2,13 +2,16 @@
 
 use super::musicbrainz::{self as mb, Hit};
 use super::*;
-use groovelint_core::matching::{alike, is_various, Release};
+use groovelint_core::matching::{alike, is_various, Release, Script};
 
 /// Editions that are compared, and how many of the same album.
 const MOST: usize = 6;
 const OF_ONE_ALBUM: usize = 3;
 /// Without anybody watching, a second per question adds up.
 const MOST_IN_BACKGROUND: usize = 3;
+
+/// Transliterations that are tried.
+const MOST_VERSIONS: usize = 2;
 
 /// What to look for.
 #[derive(Debug, Clone, Default)]
@@ -27,13 +30,32 @@ pub struct Sought {
 }
 
 impl Service {
-    /// An edition with all its tracks.
+    /// An edition with all its tracks, and if it is in another script than that of the
+    /// user, with the titles that he can read.
     pub fn release(&self, config: &Online, id: &str) -> Result<Option<Release>, String> {
+        let Some(mut release) = self.plain_release(config, id)? else {
+            return Ok(None);
+        };
+        let script = Script::of_language(&config.language);
+        if release.is_foreign(script) {
+            for id in release.versions.clone().iter().take(MOST_VERSIONS) {
+                // without it, there is still the release itself
+                let other = self.plain_release(config, id).ok().flatten();
+                let other = other.filter(|o| !o.is_foreign(script));
+                if other.is_some_and(|o| release.add_titles(&o)) {
+                    break;
+                }
+            }
+        }
+        Ok(Some(release))
+    }
+
+    fn plain_release(&self, config: &Online, id: &str) -> Result<Option<Release>, String> {
         let Some(id) = mb::id(id) else {
             return Ok(None);
         };
-        let found = self.answer(&format!("release/{id}"), 0, || {
-            let inc = "recordings artist-credits labels release-groups";
+        let found = self.answer(&format!("release/2/{id}"), 0, || {
+            let inc = "recordings artist-credits labels release-groups aliases release-rels";
             let v = self.ask(config, &format!("release/{id}"), &[("inc", inc)])?;
             let release = mb::release(&v);
             Ok(match release.id.is_empty() || release.tracks() == 0 {

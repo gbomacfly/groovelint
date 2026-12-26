@@ -227,7 +227,8 @@
       },
       {
         "title": "Names in the preferred language or script",
-        "body": "Aliases from MusicBrainz."
+        "body": "Aliases from MusicBrainz.",
+        "done": true
       },
       {
         "title": "Pages for artists, albums and genres",

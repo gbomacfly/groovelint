@@ -12,6 +12,9 @@ use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+mod names;
+pub use names::{Alias, Aliases, Names, Script};
+
 /// "Various Artists" at MusicBrainz.
 pub const VARIOUS: &str = "89ad4ac3-39f7-470e-963a-56509c546377";
 /// More files or tracks than this are no album.
@@ -36,6 +39,7 @@ const PAIR: f64 = 0.5;
 const LONGEST: usize = 80;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Release {
     pub id: String,
     /// The album, of which this is one edition.
@@ -54,19 +58,29 @@ pub struct Release {
     pub official: bool,
     pub about: String,
     pub media: Vec<Medium>,
+    /// Other names of all artists on it.
+    pub aliases: Vec<Aliases>,
+    /// Editions with transliterated or translated titles.
+    pub versions: Vec<String>,
+    /// From one of them.
+    pub other_title: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Medium {
     pub format: String,
     pub tracks: Vec<Song>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Song {
     pub id: String,
     pub recording: String,
     pub title: String,
+    /// In another script.
+    pub other_title: String,
     pub artist: String,
     pub artists: Vec<(String, String)>,
     /// 0: unknown.
@@ -106,6 +120,9 @@ pub enum Tone {
     Doubt,
     Bad,
 }
+
+/// Place on the release, disc, number on it, and the track.
+type Numbered<'a> = (usize, (usize, usize, &'a Song));
 
 /// How well a release fits.
 #[derive(Debug, Clone)]
@@ -320,7 +337,7 @@ fn own(f: &File) -> Own {
 }
 
 /// 0 to 1, by title, length and place.
-fn fit(own: &Own, song: (usize, usize, usize, &Song), title: &Name) -> f64 {
+fn fit(own: &Own, song: (usize, usize, usize, &Song), titles: &[Name]) -> f64 {
     let (index, disc, number, song) = song;
     let (mut sum, mut weight) = (0.0, 0.0);
     let mut add = |value: f64, w: f64| {
@@ -328,7 +345,8 @@ fn fit(own: &Own, song: (usize, usize, usize, &Song), title: &Name) -> f64 {
         weight += w;
     };
     if let Some(t) = &own.title {
-        add(t.alike(title), 0.5);
+        let alike = titles.iter().map(|title| t.alike(title));
+        add(alike.fold(0.0, f64::max), 0.5);
     }
     if own.length_ms > 0 && song.length_ms > 0 {
         let off = (own.length_ms - song.length_ms).abs();
@@ -416,18 +434,33 @@ fn sounds(heard: &[Heard], file: usize, song: &Song) -> bool {
     heard.get(file).is_some_and(|h| h.contains(&song.recording))
 }
 
+/// A title, and the one in another script if there is one.
+fn both<'a>(title: &'a str, other: &'a str) -> impl Iterator<Item = &'a str> {
+    std::iter::once(title).chain(Some(other).filter(|o| !o.is_empty()))
+}
+
+fn alike_any(own: &str, title: &str, other: &str) -> f64 {
+    both(title, other)
+        .map(|t| alike(own, t))
+        .fold(0.0, f64::max)
+}
+
 fn pairs(files: &[&File], release: &Release, heard: &[Heard]) -> Vec<Pair> {
     let own: Vec<Own> = files.iter().map(|f| own(f)).collect();
     let songs: Vec<_> = release.songs().enumerate().collect();
     if own.is_empty() || songs.is_empty() || own.len().max(songs.len()) > MOST {
         return Vec::new();
     }
-    let titles: Vec<Name> = songs.iter().map(|(_, s)| Name::new(&s.2.title)).collect();
+    let titles: Vec<Vec<Name>> = songs
+        .iter()
+        .map(|(_, s)| both(&s.2.title, &s.2.other_title).map(Name::new).collect())
+        .collect();
     let fits: Vec<Vec<f64>> = own
         .iter()
         .enumerate()
         .map(|(file, o)| {
-            let one = |(&(i, (d, n, s)), t): (&(usize, (usize, usize, &Song)), &Name)| {
+            let one = |((i, (d, n, s)), t): (&Numbered<'_>, &Vec<Name>)| {
+                let (i, d, n) = (*i, *d, *n);
                 match fit(o, (i, d, n, s), t) {
                     // the sound says more than any tag, but not against the length
                     f if f > 0.0 && sounds(heard, file, s) => 0.9 + f * 0.1,
@@ -558,7 +591,8 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
         .iter()
         .filter_map(|p| {
             let title = album.files[p.file].track.as_ref().ok()?.title.as_deref()?;
-            Some(alike(title, &songs[p.song].2.title))
+            let song = songs[p.song].2;
+            Some(alike_any(title, &song.title, &song.other_title))
         })
         .collect();
     let equal = titled.iter().filter(|a| **a > 0.95).count();
@@ -684,7 +718,8 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
         None => 0.5 + there * 0.5,
     };
     add(there, 15.0);
-    let title = album.title.as_deref().map(|t| alike(t, &release.title));
+    let title = album.title.as_deref();
+    let title = title.map(|t| alike_any(t, &release.title, &release.other_title));
     if let Some(a) = title {
         add(a, 12.0);
         match a {
@@ -700,6 +735,11 @@ pub fn compare(album: &Album<'_>, release: &Release, heard: &[Heard]) -> Match {
         (false, true) => album.artist.as_ref().map(|_| 0.3),
         (false, false) => album.artist.as_deref().map(|own| {
             let single = release.artists.iter().map(|(n, _)| alike(own, n) * 0.95);
+            // the artist may have other names, too
+            let known = |id: &str| release.artists.iter().any(|(_, i)| i == id);
+            let aliases = release.aliases.iter().filter(|a| known(&a.id));
+            let aliases = aliases.flat_map(|a| a.names.iter().map(|n| &n.name).chain([&a.sort]));
+            let single = single.chain(aliases.map(|n| alike(own, n) * 0.95));
             single.fold(alike(own, &release.artist), f64::max)
         }),
     };
@@ -906,6 +946,7 @@ pub struct Take {
     pub fill: Vec<Part>,
     /// The date of the first edition instead of this one.
     pub first_date: bool,
+    pub names: Names,
 }
 
 impl Default for Take {
@@ -916,6 +957,7 @@ impl Default for Take {
             replace,
             fill: vec![Part::Label],
             first_date: false,
+            names: Names::default(),
         }
     }
 }

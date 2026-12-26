@@ -227,6 +227,16 @@ kein anderes Album passt fast genauso gut. Für diese macht *Take over what is s
 Vorschau. Ist die Ausgabe offen, bleiben Label, Barcode und die ID der Ausgabe weg, und das Datum ist das der
 Erstausgabe. Alles andere steht unter *Please have a look*.
 
+**Namen in deiner Schrift oder Sprache:** Normalerweise werden Namen so geschrieben, wie sie auf der
+Veröffentlichung stehen. Unter *What to take over* kannst du stattdessen wählen:
+
+- *in my script, if they are in another one*: Aus „Кино“ wird „Kino“, alles Lesbare bleibt, wie es ist.
+- *in my language, if there is such a name*: Auch aus „Vienna Philharmonic“ wird „Wiener Philharmoniker“.
+
+Deine Sprache ist die unter *Settings → Information from the internet*. Kennt MusicBrainz darin keinen Namen,
+werden Namen in anderer Schrift englisch. Titel von Alben und Tracks ändern sich nur, wenn es bei MusicBrainz
+eine Ausgabe mit umgeschriebenen oder übersetzten Titeln gibt; groovelint schreibt nichts selbst um.
+
 **Unvollständige Alben** gehen auch. Stehen in den Tags die Nummern 2, 5 und 7, weiß groovelint, dass Tracks
 fehlen, und sucht nicht nach etwas mit drei Tracks. Als sicher gelten sie nur, wenn jede Datei in Titel, Länge
 (5 Sekunden) und Position passt und es mindestens drei Dateien sind oder die Tags die richtige Trackzahl

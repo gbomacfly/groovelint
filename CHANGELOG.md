@@ -3,6 +3,17 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.5.4] - 2026-12-26
+
+### Added
+- Matching can write names in your script or language, for example "Kino" instead of "Кино". Artists get the
+  name that MusicBrainz knows for your language, titles those of a transliterated edition if there is one.
+  Without this choice, everything stays as on the release. (#26)
+
+### Changed
+- Matching recognizes albums also if your tags have the names in another script than MusicBrainz, or
+  another known name of the artist. (#26)
+
 ## [0.5.3] - 2026-12-25
 
 ### Added

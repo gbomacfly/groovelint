@@ -2,7 +2,7 @@
 //! or different simply is not shown.
 
 use super::{Album, Artist, Candidate, Group, Track};
-use groovelint_core::matching::{Medium, Release, Song};
+use groovelint_core::matching::{Alias, Aliases, Medium, Release, Song};
 use serde_json::Value;
 
 pub fn text(v: &Value, key: &str) -> String {
@@ -298,6 +298,50 @@ fn artists(v: &Value) -> Vec<(String, String)> {
     list(v, "artist-credit").map(one).collect()
 }
 
+/// Every artist on it once, with the names that are in use.
+fn aliases(v: &Value) -> Vec<Aliases> {
+    let tracks = || list(v, "media").flat_map(|m| list(m, "tracks"));
+    let recordings = tracks().map(|t| &t["recording"]);
+    let all = std::iter::once(v).chain(tracks()).chain(recordings);
+    let mut out: Vec<Aliases> = Vec::new();
+    for a in all
+        .flat_map(|x| list(x, "artist-credit"))
+        .map(|c| &c["artist"])
+    {
+        let id = text(a, "id");
+        if id.is_empty() || out.iter().any(|o| o.id == id) {
+            continue;
+        }
+        let usable = |n: &&Value| {
+            // no typing errors and no birth names
+            let kind = n["type"].as_str().unwrap_or("Artist name");
+            kind == "Artist name" && n["ended"] != true && !text(n, "name").is_empty()
+        };
+        let name = |n: &Value| Alias {
+            name: text(n, "name"),
+            locale: text(n, "locale"),
+            primary: n["primary"] == true,
+        };
+        out.push(Aliases {
+            id,
+            sort: text(a, "sort-name"),
+            person: a["type"] == "Person",
+            names: list(a, "aliases").filter(usable).map(name).collect(),
+        });
+    }
+    out
+}
+
+/// Editions that have the same titles in another script or language.
+fn versions(v: &Value) -> Vec<String> {
+    let same = |r: &&Value| r["type"] == "transl-tracklisting";
+    let other = |r: &Value| id(&text(&r["release"], "id"));
+    list(v, "relations")
+        .filter(same)
+        .filter_map(other)
+        .collect()
+}
+
 /// One edition of an album with all its tracks.
 pub fn release(v: &Value) -> Release {
     let song = |t: &Value| {
@@ -320,6 +364,7 @@ pub fn release(v: &Value) -> Release {
             id: text(t, "id"),
             recording: text(recording, "id"),
             title: from("title"),
+            other_title: String::new(),
             artist,
             artists: by,
             length_ms: length.unwrap_or(0).max(0),
@@ -351,6 +396,9 @@ pub fn release(v: &Value) -> Release {
         official: v["status"] == "Official",
         about: text(v, "disambiguation"),
         media: list(v, "media").map(medium).collect(),
+        aliases: aliases(v),
+        versions: versions(v),
+        other_title: String::new(),
     }
 }
 

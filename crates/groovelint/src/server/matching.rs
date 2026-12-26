@@ -7,7 +7,7 @@ use crate::online::matching::Sought;
 use crate::online::Progress;
 use groovelint_core::album::Album;
 use groovelint_core::db::{File, MatchResult};
-use groovelint_core::matching::{self, Match, Part, Ranked, Release, Take, MOST};
+use groovelint_core::matching::{self, Match, Names, Part, Ranked, Release, Take, MOST};
 
 /// Albums of one preview for many.
 const MAX_ALBUMS: usize = 200;
@@ -124,6 +124,7 @@ pub struct Found<'a> {
     pub take: Take,
     pub locked: bool,
     pub can_listen: bool,
+    pub language: String,
     /// Files that nobody has listened to.
     pub new: usize,
 }
@@ -227,11 +228,17 @@ pub(super) async fn part(State(app): State<Arc<App>>, Query(s): Query<Subject>) 
             .order
             .iter()
             .position(|(i, _)| Some(&releases[*i].id) == s.release.as_ref());
+        let shown = shown.unwrap_or(0);
+        // the page shows what would be written
+        if let Some((i, _)) = ranked.order.get(shown) {
+            releases[*i] = releases[*i].named(config.matching.names, &config.online.language);
+        }
         Ok(ui::matching::part(&Found {
             subject: &s,
             album: &album,
             sought,
-            shown: shown.unwrap_or(0),
+            shown,
+            language: config.online.language.clone(),
             releases,
             ranked,
             rejected,
@@ -259,6 +266,10 @@ fn take_from(form: &[(String, String)]) -> Take {
         replace: Vec::new(),
         fill: Vec::new(),
         first_date: field(form, "first_date").is_some(),
+        names: Names::ALL
+            .into_iter()
+            .find(|n| field(form, "names") == Some(n.id()))
+            .unwrap_or_default(),
     };
     for p in Part::ALL {
         match field(form, p.id()) {
@@ -326,6 +337,7 @@ pub(super) async fn decide(State(app): State<Arc<App>>, body: Bytes) -> Reply {
                 }
                 let (heard, _) = sound::known(&app, &album);
                 let found = matching::compare(&album, &release, &heard);
+                let release = release.named(take.names, &config.online.language);
                 let root = &all.library.path;
                 let (plans, left) = matching::plan(root, &album, &release, &found, &take, true);
                 let title = format!(
@@ -616,6 +628,7 @@ fn plan_sure(app: &App, folder: &str, incomplete: bool) -> Result<Response> {
         planned += 1;
         let root = &all.library.path;
         let edition = !row.result.editions;
+        let release = release.named(config.matching.names, &config.online.language);
         let (plans, _) = matching::plan(root, &album, &release, &found, &config.matching, edition);
         let mut db = lock(&app.db);
         let id = match run {

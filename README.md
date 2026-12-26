@@ -189,6 +189,7 @@ acoustid_user = ""                # and your own, both free from acoustid.org
 replace = ["title", "artist", "album", "album_artist", "numbers", "date", "ids"]   # replaces your tags
 fill = ["label"]                  # only where there is nothing
 first_date = false                # true: date of the first edition
+names = "as_released"             # or "my_script" (Kino, not Кино) or "my_language"; see [online] language
 
 [sort]                            # what is in [ ] vanishes if its field is empty
 album = "<genre>/<album artist>/<album>[ (<year>)]/<track> - <title>"

@@ -3037,6 +3037,102 @@ fn imagesize(data: &[u8]) -> u32 {
     image::load_from_memory(data).unwrap().width()
 }
 
+/// A Russian album: with Latin names if somebody wants them.
+#[test]
+fn names_in_my_script() {
+    use serde_json::json;
+    const SONGS: [(&str, &str); 3] = [
+        ("Группа крови", "Gruppa krovi"),
+        ("Закрой", "Zakroy"),
+        ("Война", "Voyna"),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("music/Kino/Gruppa");
+    fs::create_dir_all(&folder).unwrap();
+    for (i, (_, title)) in SONGS.iter().enumerate() {
+        let path = folder.join(format!("{}.mp3", i + 1));
+        fs::write(&path, SILENCE).unwrap();
+        let tags = [
+            (Field::Artist, "KINO".to_owned()),
+            (Field::Album, "Gruppa krovi".to_owned()),
+            (Field::Title, title.to_lowercase()),
+            (Field::TrackNumber, (i + 1).to_string()),
+        ];
+        let tags = tags.into_iter().map(|(f, v)| (f, vec![v]));
+        edit::write(&path, 1, &tags.collect()).unwrap();
+    }
+    let length = groovelint_core::read_track(&folder.join("1.mp3"))
+        .unwrap()
+        .duration_ms;
+    let net = Internet::start(move |path, _| {
+        let artist = json!([{"name": "Кино", "artist": {"id": ANN, "name": "Кино", "sort-name": "Kino", "type": "Group",
+            "aliases": [{"name": "Kino", "locale": "en", "primary": true, "type": "Artist name"},
+                {"name": "Kinno", "locale": null, "primary": null, "type": "Search hint"}]}}]);
+        let release = |id: usize, latin: bool| {
+            let title = |i: usize| if latin { SONGS[i].1 } else { SONGS[i].0 };
+            let track = |i| {
+                json!({"id": uuid(3, i), "title": title(i), "length": length,
+                "recording": {"id": uuid(4, i)}, "artist-credit": artist})
+            };
+            json!({"id": uuid(1, id), "title": title(0), "status": if latin { "Pseudo-Release" } else { "Official" },
+                "date": "1988", "artist-credit": artist, "release-group": {"id": uuid(2, 1)},
+                "relations": [{"type": "transl-tracklisting", "release": {"id": uuid(1, 3 - id)}}],
+                "media": [{"format": "Vinyl", "track-count": 3, "tracks": (0..3).map(track).collect::<Vec<_>>()}]})
+        };
+        let v = match path {
+            p if p.contains(&uuid(1, 1)) => release(1, false),
+            p if p.contains(&uuid(1, 2)) => release(2, true),
+            p if p.contains("/ws/2/release?") => json!({"releases": [release(1, false)]}),
+            _ => return None,
+        };
+        Some(v.to_string().into_bytes())
+    });
+    let config = dir.path().join("groovelint.toml");
+    let s = Server::start_with(dir, &net.address);
+    s.allow_changes();
+    let text = fs::read_to_string(&config).unwrap();
+    let test = format!(
+        "{text}\n[online]\nenabled = true\nmusicbrainz = {:?}\n",
+        net.address
+    );
+    fs::write(&config, test).unwrap();
+    let here = encode(&[
+        ("lib", "1"),
+        ("folder", "Kino/Gruppa"),
+        ("album", "Gruppa krovi"),
+    ]);
+    let part = || s.get(&format!("/match/part?{here}")).body;
+    let found = part();
+    assert!(
+        found.contains("Hardly any doubt") && found.contains("Закрой"),
+        "{found}"
+    );
+    let id = uuid(1, 1);
+    let plan = |names: &str| {
+        let all = "title=replace&artist=replace&album=replace&album_artist=replace&remember=1";
+        let form = format!("{here}&action=plan&release={id}&{all}&names={names}");
+        let a = s.post("/match/album", &form);
+        let run = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        run.unwrap_or_else(|| panic!("{}", a.body)).to_owned()
+    };
+    let run = plan("as_released");
+    assert!(s.get(&run).body.contains("Закрой"));
+    s.post(&run, "action=discard");
+    let run = plan("my_script");
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    let t = groovelint_core::read_track(&s.music().join("Kino/Gruppa/2.mp3")).unwrap();
+    assert_eq!(
+        (t.title.as_deref(), t.artist.as_deref()),
+        (Some("Zakroy"), Some("Kino"))
+    );
+    // it is remembered, and the page shows what would be written
+    assert!(fs::read_to_string(&config)
+        .unwrap()
+        .contains("names = \"my_script\""));
+    assert!(!part().contains("Закрой"));
+}
+
 /// Seconds of a tone, 8 kHz.
 fn tone(path: &Path, seconds: u32) {
     let samples = seconds * 8000;
