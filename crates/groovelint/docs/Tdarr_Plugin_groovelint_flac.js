@@ -1,0 +1,1 @@
+../../../docs/tdarr/Tdarr_Plugin_groovelint_flac.js

@@ -14,7 +14,7 @@ use groovelint_core::n;
 use serde_json::{json, Map, Value};
 
 pub const ROOT: &str = "/api/v1";
-const DESCRIPTION: &str = include_str!("../../../../docs/openapi.json");
+const DESCRIPTION: &str = include_str!("../../docs/openapi.json");
 const PER_PAGE: usize = 100;
 const MOST: usize = 1000;
 

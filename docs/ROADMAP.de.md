@@ -331,7 +331,10 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 
 ### v1.5: Gefunden werden
 - Vorlagen für Unraid und TrueNAS
-- Homebrew-Tap, `.deb` mit systemd-Unit, crates.io
+- **Fertig in v0.20.0:** Homebrew-Tap, `.deb` mit systemd-Dienst, crates.io mit `cargo binstall`, Docker Hub
+- AUR (Arch Linux)
+- Verzeichnisse für MCP-Server
+- Mit genug Sternen: offizielles Homebrew (225 bei eigener Einreichung) und awesome-rust (50, oder 2000 Downloads auf crates.io)
 - Skript für Proxmox (community-scripts), frühestens ab 22.06.2027 und mit 600 Sternen
 - Einträge bei awesome-selfhosted (frühestens ab 23.04.2027), selfh.st und anderen Verzeichnissen
 
@@ -377,7 +380,8 @@ services:
 |---|---|
 | Release-Binaries (Linux statisch, macOS) | v0.1 |
 | Docker Compose | v0.2 |
-| Homebrew-Tap, `.deb` mit systemd-Unit, crates.io / `cargo binstall`, Proxmox-LXC | geplant für v1.5 |
+| Homebrew-Tap, `.deb` mit systemd-Dienst, crates.io / `cargo binstall` | v0.20 |
+| AUR, Skript für Proxmox-LXC | geplant für v1.5 |
 
 ## Was die bliss-Nutzer wollten
 

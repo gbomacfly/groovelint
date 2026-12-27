@@ -27,12 +27,12 @@ impl Chapter {
 }
 
 static ENGLISH: LazyLock<Vec<Chapter>> = LazyLock::new(|| {
-    let text = include_str!("../../../../docs/GUIDE.md");
+    let text = include_str!("../../docs/GUIDE.md");
     book(text, text)
 });
 static GERMAN: LazyLock<Vec<Chapter>> = LazyLock::new(|| {
-    let text = include_str!("../../../../docs/GUIDE.de.md");
-    book(text, include_str!("../../../../docs/GUIDE.md"))
+    let text = include_str!("../../docs/GUIDE.de.md");
+    book(text, include_str!("../../docs/GUIDE.md"))
 });
 
 pub fn chapters() -> &'static [Chapter] {

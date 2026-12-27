@@ -9,8 +9,8 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 const BUILT_IN: &[(&str, &str)] = &[
-    ("en", include_str!("../../../locales/en.toml")),
-    ("de", include_str!("../../../locales/de.toml")),
+    ("en", include_str!("../locales/en.toml")),
+    ("de", include_str!("../locales/de.toml")),
 ];
 
 #[derive(Debug, Deserialize)]

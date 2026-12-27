@@ -3,6 +3,16 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.20.0] - 2026-12-28
+
+### Added
+- Installing without Docker: `brew install gbomacfly/tap/groovelint` on the Mac, a `.deb` with a systemd service for Debian and Ubuntu, and
+  `cargo binstall groovelint` or `cargo install groovelint` from crates.io. (#103)
+- Releases are on Docker Hub, too, with the same tags as on ghcr.io. (#138)
+
+### Fixed
+- The programs for macOS are in the releases again. They were missing in 0.18.0 and 0.19.0, because GitHub had no Mac free. (#103)
+
 ## [0.19.0] - 2026-12-27
 
 ### Added

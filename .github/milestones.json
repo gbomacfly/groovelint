@@ -626,7 +626,25 @@
       },
       {
         "title": "Homebrew, .deb and crates.io",
-        "body": "Install without Docker: a Homebrew tap for the Mac, a .deb with a systemd unit, and `cargo binstall groovelint`."
+        "body": "Install without Docker: a Homebrew tap for the Mac, a .deb with a systemd unit, and `cargo binstall groovelint`.",
+        "done": true
+      },
+      {
+        "title": "Images on Docker Hub",
+        "body": "Many look for images only there. The same tags as on ghcr.io, for every release.",
+        "done": true
+      },
+      {
+        "title": "Package for Arch Linux (AUR)",
+        "body": "`groovelint-bin` with the static program from the releases, and the systemd service of the .deb. Check their current rules first."
+      },
+      {
+        "title": "Entry in the directories of MCP servers",
+        "body": "Few programs for music have an interface for assistants. Find out which directories there are and what they want."
+      },
+      {
+        "title": "Official Homebrew and awesome-rust, with enough stars",
+        "body": "homebrew/core wants 225 stars if the owner submits it, 75 if somebody else does, or many forks or watchers. awesome-rust wants 50 stars or 2000 downloads on crates.io. Check both again before submitting."
       }
     ]
   },

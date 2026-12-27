@@ -6,14 +6,17 @@ if [[ ${GITHUB_REF_TYPE:-} == tag && $GITHUB_REF_NAME != "v$version" ]]; then
     echo "tag $GITHUB_REF_NAME does not match version $version" >&2
     exit 1
 fi
+host=$(rustc -vV | sed -n 's/^host: //p')
 for target in ${TARGETS//,/ }; do
     cargo build --release --locked --target "$target"
     dist=target/dist-$target
     rm -rf "$dist"
     mkdir -p "$dist"
     cp "target/$target/release/groovelint" README.md README.de.md CHANGELOG.md LICENSE "$dist"
-    # smoke test; an Intel binary need not run on an Apple Silicon runner
-    if [[ $target != x86_64-apple-darwin ]]; then "$dist/groovelint" --version; fi
+    # smoke test, where this computer can run it
+    if [[ ${target%%-*} == "${host%%-*}" ]]; then "$dist/groovelint" --version; fi
+    # Apple Silicon refuses programs without a valid signature, the linker makes one
+    if [[ $target == aarch64-apple-darwin ]]; then codesign --verify --verbose "$dist/groovelint"; fi
     # speed of the packed binary: static builds have been far slower before
     if [[ $target == *-linux-musl ]]; then
         if [[ ! -d target/bench-lib ]]; then
@@ -28,6 +31,13 @@ for target in ${TARGETS//,/ }; do
     file=groovelint-v$version-$target.tar.gz
     tar czf "$file" -C "$dist" .
     shasum -a 256 "$file" >"$file.sha256"
+    case $target in
+        x86_64-unknown-linux-musl) arch=amd64 ;;
+        aarch64-unknown-linux-musl) arch=arm64 ;;
+        *) continue ;;
+    esac
+    packaging/deb/build.sh "$dist/groovelint" "$version" "$arch"
+    shasum -a 256 "groovelint_${version}_$arch.deb" >"groovelint_${version}_$arch.deb.sha256"
 done
 # release text: the section of this version
 awk -v v="$version" '/^## \[/ { if (f) exit; if (index($0, "## [" v "]") == 1) { f = 1; next } } f' CHANGELOG.md >notes.md

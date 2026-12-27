@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    if ! getent passwd groovelint >/dev/null; then
+        useradd --system --user-group --home-dir /var/lib/groovelint --no-create-home \
+            --shell /usr/sbin/nologin groovelint
+    fi
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        # after an update, the new version takes over if the old one was running
+        systemctl try-restart groovelint.service || true
+    fi
+    if [ -z "$2" ]; then
+        echo "groovelint: enter your music folder in /etc/default/groovelint, then:"
+        echo "  sudo systemctl enable --now groovelint"
+    fi
+fi

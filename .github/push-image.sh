@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pushes both images for amd64 and arm64 to ghcr.io.
+# Pushes both images for amd64 and arm64 to ghcr.io, and releases to Docker Hub as well.
 set -euo pipefail
 image=ghcr.io/${GITHUB_REPOSITORY,,}
 if [[ $GITHUB_REF_TYPE == tag ]]; then
@@ -28,3 +28,17 @@ for i in "${!tags[@]}"; do
     if [[ ${tags[i]} != -t ]]; then tags[i]+=-rclone; fi
 done
 build --target with-rclone "${tags[@]}"
+
+# copies on Docker Hub; only now, so that trouble there cannot hold up the ones above
+if [[ $GITHUB_REF_TYPE != tag ]]; then exit 0; fi
+if [[ -z ${DOCKERHUB_USERNAME:-} || -z ${DOCKERHUB_TOKEN:-} ]]; then
+    echo "::notice::no secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN, nothing goes to Docker Hub"
+    exit 0
+fi
+docker login -u "$DOCKERHUB_USERNAME" --password-stdin <<<"$DOCKERHUB_TOKEN"
+hub=docker.io/${DOCKERHUB_USERNAME,,}/${GITHUB_REPOSITORY#*/}
+for tag in "$version" "${version%.*}" latest; do
+    for kind in "" -rclone; do
+        docker buildx imagetools create -t "$hub:$tag$kind" "$image:$tag$kind"
+    done
+done

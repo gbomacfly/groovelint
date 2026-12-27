@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+fi
+if [ "$1" = purge ] && [ -d /var/lib/groovelint ]; then
+    # it holds everything needed for undo
+    echo "groovelint: the database stays in /var/lib/groovelint. Delete it yourself if you do not need it."
+fi

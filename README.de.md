@@ -99,12 +99,32 @@ Danach `http://<host>:3230` öffnen. Der Benutzer in `docker-compose.yaml` (1000
 `config` und `backup` schreiben und die Musik lesen können. Die Musik ist nur lesend eingebunden.
 Wie groovelint Dateien ändern darf, steht unter [Dateien ändern](#dateien-ändern).
 
+Dieselben Images gibt es auf Docker Hub: `gbomacfly/groovelint`.
+
 > [!IMPORTANT]
 > Ohne Passwort kann jeder in deinem Netz groovelint benutzen. Setz eins unter
 > *Einstellungen → Anmeldung*.
 
-**Binaries** für Linux und macOS: [Releases](https://github.com/gbomacfly/groovelint/releases).
-Aus dem Quellcode: `cargo install --git https://github.com/gbomacfly/groovelint groovelint`.
+**Ohne Docker:**
+
+| | |
+|---|---|
+| Mac | `brew install gbomacfly/tap/groovelint` |
+| Debian, Ubuntu, Proxmox-Container | das `.deb` aus den [Releases](https://github.com/gbomacfly/groovelint/releases), siehe unten |
+| Mit Rust | `cargo binstall groovelint` holt das fertige Programm, `cargo install --locked groovelint` kompiliert es (braucht einen C-Compiler) |
+| Alles andere | Programme für Linux und macOS aus den [Releases](https://github.com/gbomacfly/groovelint/releases) |
+
+Danach startet es `groovelint serve ~/Music`, und `http://127.0.0.1:3230` öffnet es. Das `.deb` bringt einen systemd-Dienst mit:
+
+```sh
+sudo apt install ./groovelint_*_amd64.deb   # oder arm64
+sudo vim /etc/default/groovelint            # dein Musikordner, und wer die Web-UI öffnen darf
+sudo systemctl enable --now groovelint
+```
+
+Der Dienst läuft als Benutzer `groovelint`. Der muss deine Musik lesen können, und schreiben, wenn groovelint Dateien ändern
+soll. Für einen anderen Benutzer: `sudo systemctl edit groovelint` und dort `[Service]` und `User=name` eintragen. Die Datenbank
+liegt in `/var/lib/groovelint` und bleibt, wenn du das Paket entfernst. Für ein Update installierst du das neuere `.deb`.
 
 ## Im Vergleich
 

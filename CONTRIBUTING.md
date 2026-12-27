@@ -46,5 +46,16 @@ that you do not speak German.
 Most of the code was written by an AI, and AI is welcome for contributions, too. You are responsible for what you send:
 read it, try it out, and say so in the pull request.
 
+## Releases
+
+A tag `vX.Y.Z` on a commit that has passed the CI publishes everything: programs, `.deb` and images, then crates.io, and with the
+macOS programs the Homebrew tap. Each of these secrets switches on one place, without it that place is left out:
+
+| Secret | For |
+|---|---|
+| `CARGO_REGISTRY_TOKEN` | crates.io, with the right to publish new crates and updates |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Docker Hub, an access token that may read and write |
+| `TAP_KEY` | the private half of a deploy key of `homebrew-tap` |
+
 By contributing you agree that your work is under the [Apache License 2.0](LICENSE).
 Please read the [code of conduct](CODE_OF_CONDUCT.md), too.

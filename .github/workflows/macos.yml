@@ -13,7 +13,9 @@ jobs:
   macos:
     permissions:
       contents: write
-    runs-on: macos-latest
+    # GitHub has too few with Apple Silicon since November 2026 and cancels after 15 minutes.
+    # This one builds for both, but cannot run the program for Apple Silicon.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,3 +36,9 @@ jobs:
             groovelint-*.tar.gz
             groovelint-*.tar.gz.sha256
           body_path: notes.md
+      - if: github.ref_type == 'tag'
+        name: update the Homebrew tap
+        env:
+          TAP_KEY: ${{ secrets.TAP_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: ./.github/push-tap.sh

@@ -5,8 +5,17 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-# distributed as Docker image and binaries; crates.io follows later
-publish = false
+homepage.workspace = true
+readme = "../../README.md"
+keywords = ["music", "tagger", "mp3", "flac", "self-hosted"]
+categories = ["multimedia::audio", "command-line-utilities"]
+exclude = ["/tests"]
+
+# "cargo binstall groovelint" takes the programs of the releases
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.tar.gz"
+pkg-fmt = "tgz"
+bin-dir = "{ bin }{ binary-ext }"
 
 [dependencies]
 anyhow.workspace = true

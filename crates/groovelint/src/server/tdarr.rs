@@ -22,7 +22,7 @@ const PAGE: usize = 500;
 /// Files that are sent to Tdarr at once.
 const BATCH: usize = 50;
 /// For Tdarr, so that it converts without loss.
-pub const PLUGIN: &str = include_str!("../../../../docs/tdarr/Tdarr_Plugin_groovelint_flac.js");
+pub const PLUGIN: &str = include_str!("../../docs/Tdarr_Plugin_groovelint_flac.js");
 const AGENT: &str = concat!("groovelint/", env!("CARGO_PKG_VERSION"));
 
 type Outcome<T = ()> = std::result::Result<T, String>;

@@ -1,11 +1,14 @@
 [package]
 name = "groovelint-core"
-description = "Library model and tag reading for groovelint"
+description = "The inner parts of groovelint: reading and writing tags, scanning, rules. Changes without notice"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+homepage.workspace = true
+keywords = ["music", "tags", "id3"]
+categories = ["multimedia::audio"]
+exclude = ["/tests", "/testdata", "/examples"]
 
 [dependencies]
 deunicode = "1.6"

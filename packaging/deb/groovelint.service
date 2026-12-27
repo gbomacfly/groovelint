@@ -1,0 +1,28 @@
+[Unit]
+Description=groovelint, looks after your music library
+Documentation=https://gbomacfly.github.io/groovelint/
+After=network-online.target remote-fs.target
+Wants=network-online.target
+
+[Service]
+User=groovelint
+Environment=HOME=/var/lib/groovelint
+Environment=GROOVELINT_DB=/var/lib/groovelint/groovelint.db
+EnvironmentFile=/etc/default/groovelint
+ExecStart=/usr/bin/groovelint serve $GROOVELINT_MUSIC
+StateDirectory=groovelint
+StateDirectoryMode=0750
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+# /usr, /boot and /etc cannot be written, the music can
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -37,6 +37,8 @@ jobs:
         env:
           TARGETS: ${{ matrix.target }}
         run: ./.github/pack.sh
+      - name: test the Debian package
+        run: ./packaging/deb/test.sh groovelint_*.deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binary-${{ matrix.arch }}
@@ -48,6 +50,8 @@ jobs:
           files: |
             groovelint-*.tar.gz
             groovelint-*.tar.gz.sha256
+            groovelint_*.deb
+            groovelint_*.deb.sha256
           body_path: notes.md
 
   # Tags: x.y.z, x.y and latest. Pushes to main: edge. Pull requests: test only.
@@ -77,6 +81,9 @@ jobs:
         if: github.event_name != 'pull_request'
         env:
           TOKEN: ${{ github.token }}
+          # without them, the image goes to ghcr.io only
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: ./.github/push-image.sh
 
   lint:
@@ -91,5 +98,24 @@ jobs:
           components: clippy, rustfmt
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --release --locked -- -D warnings
-      - run: shellcheck bench/*.sh .github/*.sh
+      # the crates have to compile without the rest of the repository
+      - run: cargo package --locked -p groovelint-core -p groovelint
+      - run: shellcheck bench/*.sh .github/*.sh packaging/*/*.sh packaging/deb/{postinst,prerm,postrm}
       - run: docker compose config --quiet
+
+  # Last, because a version on crates.io can never be taken back.
+  crates:
+    if: github.ref_type == 'tag'
+    needs: [linux, image, lint]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # no job needs git credentials
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
+      - name: publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: ./.github/publish-crates.sh

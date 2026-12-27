@@ -1,0 +1,15 @@
+# Settings of the groovelint service. After a change: sudo systemctl restart groovelint
+
+# Your music folder. Several with a space between them, those with a space in the name in quotes:
+# GROOVELINT_MUSIC="/srv/music '/srv/more music'"
+GROOVELINT_MUSIC=
+
+# 127.0.0.1: only this computer can open the web UI.
+# 0.0.0.0: everybody in your network can. Then set a password under Settings, Login.
+GROOVELINT_LISTEN=127.0.0.1:3230
+
+# Hours between two scans, 0 = only on request
+GROOVELINT_SCAN_HOURS=6
+
+# Backups every night into this folder, best on another disk. The user groovelint must be able to write there.
+#GROOVELINT_BACKUP=/srv/backup/groovelint
