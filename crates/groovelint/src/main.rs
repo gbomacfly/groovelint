@@ -29,8 +29,8 @@ use std::time::{Duration, Instant};
 #[global_allocator]
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-/// A linter for your music library. Changes files only in the web UI, and only if
-/// you have allowed it there.
+/// Checks, tags, sorts and looks after your music library. Changes files only in the web
+/// UI, and only if you have allowed it there.
 ///
 /// Exit codes: 0 = fine, 1 = `check` found problems, 2 = error.
 #[derive(Parser)]

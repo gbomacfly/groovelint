@@ -93,6 +93,9 @@ pub(super) fn step(form: &[(String, String)]) -> Answer<Step> {
                 _ => return Err(t!("Choose a direction.").to_owned()),
             },
         },
+        "load" => Step::LoadMarker {
+            replace: on("l.replace"),
+        },
         "id3v2" => Step::Id3v2 {
             version: raw("version").parse().unwrap_or(0),
         },
@@ -107,7 +110,7 @@ pub(super) async fn page(State(app): State<Arc<App>>) -> Reply {
     Ok(html(page.await?))
 }
 
-fn refuse(text: &str) -> Response {
+pub(super) fn refuse(text: &str) -> Response {
     let page = html(ui::message(t!("This does not work"), text));
     (StatusCode::BAD_REQUEST, page).into_response()
 }

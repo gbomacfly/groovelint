@@ -550,6 +550,50 @@ pub fn write_head(path: &Path, change: i64, head: &Head) -> Result<()> {
     replace(path, change, |temp| build(path, temp, format, wanted))
 }
 
+fn is_traktor(f: &id3v2::Frame) -> bool {
+    f.id == *b"PRIV" && f.data.starts_with(crate::traktor::OWNER)
+}
+
+/// What Traktor has written into the file, without the name in front of it.
+pub(crate) fn traktor(path: &Path) -> Result<Option<Vec<u8>>> {
+    if !has_id3v2(path) {
+        return Err(
+            t!("this only works for files with ID3v2 tags, such as MP3 and AIFF").to_owned(),
+        );
+    }
+    let mut file = context(t!("reading the file"), File::open(path))?;
+    let head = head_in(&mut file, format(path).ok_or(tr(UNSUPPORTED))?)?;
+    let head = head.into_iter().flat_map(|h| h.frames);
+    let mut found = head.filter(is_traktor);
+    Ok(found
+        .next()
+        .map(|f| f.data[crate::traktor::OWNER.len()..].to_vec()))
+}
+
+/// Whether Traktor has written its data into the file.
+pub fn knows_traktor(path: &Path) -> bool {
+    traktor(path).is_ok_and(|d| d.is_some())
+}
+
+/// Replaces the list of cue points in it.
+pub(crate) fn write_traktor(path: &Path, change: i64, list: &[u8], size: usize) -> Result<()> {
+    let mut new = head_of(path)?;
+    let frame = new.frames.iter_mut().find(|f| is_traktor(f));
+    let frame = frame.ok_or_else(|| t!("the file has no data of Traktor").to_owned())?;
+    let owner = crate::traktor::OWNER;
+    let data = crate::traktor::with_list(&frame.data[owner.len()..], list, size)?;
+    frame.data = [owner, &data].concat();
+    let wanted = Wanted {
+        fields: &Fields::new(),
+        pictures: None,
+        id3v1: None,
+        items: None,
+        head: Some(&new),
+    };
+    let format = format(path).ok_or(tr(UNSUPPORTED))?;
+    replace(path, change, |temp| build(path, temp, format, wanted))
+}
+
 /// Everything the tag parser finds, to compare two versions of a tag.
 fn all_values(path: &Path) -> Result<Vec<String>> {
     let file = context(t!("reading tags"), crate::lenient::read(path))?;

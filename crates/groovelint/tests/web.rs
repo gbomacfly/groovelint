@@ -3752,12 +3752,13 @@ fn small_library(files: &[(&str, &str, &str, &str)]) -> Server {
         fs::create_dir_all(full.parent().unwrap()).unwrap();
         fs::write(&full, SILENCE).unwrap();
         let one = |v: &str| vec![v.to_owned()];
-        let tags: Fields = [
+        let mut tags: Fields = [
             (Field::Artist, one(artist)),
             (Field::Title, one(title)),
             (Field::Genre, one(genre)),
         ]
         .into();
+        tags.retain(|_, v| !v[0].is_empty());
         edit::write(&full, 1, &tags).unwrap();
     }
     fs::create_dir_all(dir.path().join("music")).unwrap();
@@ -7048,4 +7049,295 @@ fn every_problem_has_a_way_out() {
 
     let page = s.get("/?rule=cover-missing").body;
     assert!(page.contains("href=\"/covers\""), "{page}");
+}
+
+/// Renames one file like the script; the answer is JSON.
+fn rename(s: &Server, file: &str, name: &str) -> serde_json::Value {
+    let a = s.request(
+        "POST",
+        "/files/rename",
+        "Accept: application/json\r\n",
+        &encode(&[("file", file), ("name", name)]),
+    );
+    serde_json::from_str(&a.body).unwrap()
+}
+
+fn undo(s: &Server, run: &serde_json::Value) {
+    s.post(&format!("/changes/{run}"), "action=undo");
+    s.wait_until_idle();
+}
+
+#[test]
+fn renaming_by_hand() {
+    let s = small_library(&FILES);
+    let music = s.music();
+    fs::write(music.join("A/drei.lrc"), "[00:01.00]la").unwrap();
+    let page = s.get("/files?lib=1&folder=A&file=1%3AA%2Fdrei.mp3").body;
+    assert!(page.contains("id=\"rename-box\"") && page.contains("value=\"drei\""));
+
+    let a = rename(&s, "1:A/drei.mp3", " Neu: 3 ");
+    s.wait_until_idle();
+    assert_eq!(a["file"], "1:A/Neu - 3.mp3", "{a}");
+    assert!(music.join("A/Neu - 3.mp3").exists() && !music.join("A/drei.mp3").exists());
+    assert!(music.join("A/Neu - 3.lrc").exists(), "lyrics come along");
+    assert!(s.get("/files?lib=1&folder=A").body.contains("Neu - 3.mp3"));
+    undo(&s, &a["run"]);
+    assert!(music.join("A/drei.mp3").exists() && music.join("A/drei.lrc").exists());
+
+    // only another case
+    let a = rename(&s, "1:A/drei.mp3", "Drei");
+    s.wait_until_idle();
+    assert_eq!(a["file"], "1:A/Drei.mp3");
+    assert!(music.join("A/Drei.mp3").exists() && !music.join("A/drei.mp3").exists());
+
+    let before = tree(&music);
+    for name in ["", "  ", "../x", "a/b", "eins & zwei", "Drei", "..."] {
+        let a = rename(&s, "1:A/Drei.mp3", name);
+        let refused = a["error"].as_str().is_some_and(|e| !e.is_empty());
+        // dots alone get a harmless name
+        assert!(refused || name == "...", "{name}: {a}");
+        if !refused {
+            s.wait_until_idle();
+            undo(&s, &a["run"]);
+        }
+    }
+    assert!(rename(&s, "1:gone.mp3", "x")["error"].is_string());
+    s.wait_until_idle();
+    assert_eq!(tree(&music), before);
+}
+
+#[test]
+fn names_from_tags() {
+    let s = small_library(&FILES);
+    let music = s.music();
+    let run = |form: &[(&str, &str)]| {
+        let a = s.post("/folder/change", &encode(form));
+        let to = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        (a.status, to.unwrap_or_default().to_owned(), a.body)
+    };
+    let form = [
+        ("lib", "1"),
+        ("folder", "A"),
+        ("action", "rename"),
+        ("n.pattern", "<artist> - <title>"),
+    ];
+    assert!(s.get("/folder?lib=1&folder=A").body.contains("n.pattern"));
+    let (status, to, body) = run(&form);
+    assert_eq!(status, 303, "{body}");
+    let preview = s.get(&to).body;
+    assert!(preview.contains("Größe - Eins.mp3") && preview.contains("Wer - Drei.mp3"));
+    assert!(!preview.contains("Vier"), "only this folder");
+    s.post(&to, "action=apply");
+    s.wait_until_idle();
+    assert!(music.join("A/Größe - Eins.mp3").exists() && music.join("B/vier.mp3").exists());
+    s.post(&to, "action=undo");
+    s.wait_until_idle();
+    assert!(music.join("A/eins & zwei.mp3").exists());
+
+    let mut wrong = form;
+    wrong[3].1 = "<artist>/<title>";
+    assert_eq!(run(&wrong).0, 400);
+    wrong[3].1 = "<nonsense>";
+    assert_eq!(run(&wrong).0, 400);
+    // two files must not get the same name
+    wrong[3].1 = "same";
+    let one = run(&wrong);
+    assert!(one.0 == 400 || s.get(&one.1).body.contains("there is already"));
+
+    // the same in the file browser
+    let a = change(
+        &s,
+        &[
+            ("file", "1:B/vier.mp3"),
+            ("action", "rename"),
+            ("n.custom", "<title> (<artist>)"),
+        ],
+    );
+    assert_eq!(a["applied"], false, "{a}");
+    let page = s.get(&format!("/changes/{}", a["run"])).body;
+    assert!(page.contains("Vier (Wer).mp3"), "{page}");
+}
+
+#[test]
+fn sorting_the_page_of_a_folder() {
+    let s = small_library(&[
+        ("A/1.mp3", "b", "Mitte", "x"),
+        ("A/2.mp3", "c", "Anfang", "x"),
+        ("A/3.mp3", "a", "Zuletzt", "x"),
+        ("A/4.mp3", "d", "", "x"),
+    ]);
+    let order = |more: &str| {
+        let page = s.get(&format!("/folder?lib=1&folder=A{more}")).body;
+        let table = page.split("<tbody>").nth(1).unwrap().to_owned();
+        let mut all: Vec<(usize, char)> = "1234"
+            .chars()
+            .map(|c| (table.find(&format!(">{c}.mp3<")).unwrap(), c))
+            .collect();
+        all.sort_unstable();
+        let clear = page.contains("Clear sorting");
+        assert_eq!(clear, !more.is_empty(), "{more}");
+        all.into_iter().map(|(_, c)| c).collect::<String>()
+    };
+    assert_eq!(order(""), "1234");
+    assert_eq!(order("&sort=title"), "2134", "without a value last");
+    assert_eq!(order("&sort=title&desc=1"), "3124");
+    assert_eq!(order("&sort=artist"), "3124");
+    assert_eq!(order("&sort=file&desc=1"), "4321");
+    assert!(s
+        .get("/files?lib=1&folder=A&sort=title")
+        .body
+        .contains("Clear sorting"));
+    assert!(!s
+        .get("/files?lib=1&folder=A")
+        .body
+        .contains("Clear sorting"));
+}
+
+#[test]
+fn colours_and_explanations() {
+    let s = small_library(&FILES);
+    let path = s.music().join("A/drei.mp3");
+    let field = |n: &str| Field::by_id(n).or(Field::typed(n)).unwrap();
+    let color = field("beaTunes_COLOR");
+    let tags: Fields = [(color, vec!["00b8ff".to_owned()])].into();
+    edit::write(&path, 1, &tags).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let page = s.get("/files?lib=1&folder=A&file=1%3AA%2Fdrei.mp3").body;
+    assert!(page.contains("type=\"color\" value=\"#00b8ff\""), "{page}");
+    assert!(page.contains("help.beatunes.com"), "explained, with a link");
+    let id = color.id();
+    let set = |new: &str| {
+        change(
+            &s,
+            &[
+                ("file", "1:A/drei.mp3"),
+                ("action", "save"),
+                (&format!("o.{id}"), "00b8ff"),
+                (&format!("f.{id}"), new),
+            ],
+        )
+    };
+    for wrong in ["blue", "00b8f", "00b8fg", "red; blue"] {
+        assert!(
+            set(wrong)["error"].as_str().unwrap().contains("colour"),
+            "{wrong}"
+        );
+    }
+    assert!(set("ff0000")["run"].is_i64());
+    s.wait_until_idle();
+    let now = edit::others(&path).unwrap();
+    assert_eq!(now[&color], ["ff0000"]);
+}
+
+/// A sound file in which Traktor has left a beat grid: a second of silence, then a tone.
+fn known_to_traktor(path: &Path, grid: f64, bpm: f32) {
+    let part = |name: &[u8; 4], count: u32, data: &[u8]| {
+        let length = (data.len() as u32).to_le_bytes();
+        [&name[..], &length, &count.to_le_bytes(), data].concat()
+    };
+    let name: Vec<u8> = "AutoGrid"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    let mut cues = [1_u32, 1, 8].map(u32::to_le_bytes).concat();
+    cues.extend(name);
+    cues.extend([0_i32, 4].map(i32::to_le_bytes).concat());
+    cues.extend([grid, 0.0].map(f64::to_le_bytes).concat());
+    cues.extend([-1_i32, 0].map(i32::to_le_bytes).concat());
+    let inner = |sum: u32| {
+        let head = part(b"RDH ", 1, &part(b"SKHC", 0, &sum.to_le_bytes()));
+        let body = [
+            part(b"MPBH", 0, &bpm.to_le_bytes()),
+            part(b"PEUC", 0, &cues),
+        ];
+        part(
+            b"DMRT",
+            2,
+            &[head, part(b"ATAD", 2, &body.concat())].concat(),
+        )
+    };
+    let sum = inner(0)[8..].iter().map(|b| u32::from(*b)).sum();
+    let data = [&b"TRAKTOR4\0"[..], &inner(sum), &[0; 200]].concat();
+    let safe = |n: usize| [n >> 21, n >> 14, n >> 7, n].map(|b| (b & 0x7f) as u8);
+    let frame = [&b"PRIV"[..], &safe(data.len()), &[0, 0], &data].concat();
+    let mut tag = [&b"ID3\x04\0\0"[..], &safe(frame.len()), &frame].concat();
+    if !tag.len().is_multiple_of(2) {
+        tag.push(0);
+    }
+    let sound: Vec<u8> = (0..88_200)
+        .map(|i| match i < 44_100 {
+            true => 0_i16,
+            false => ((f64::from(i) * 0.06).cos() * 9000.0) as i16,
+        })
+        .flat_map(i16::to_le_bytes)
+        .collect();
+    let chunk = |name: &[u8; 4], data: &[u8]| {
+        [&name[..], &(data.len() as u32).to_le_bytes(), data].concat()
+    };
+    let mut format = [1_u16, 1].map(u16::to_le_bytes).concat();
+    format.extend([44_100_u32, 88_200].map(u32::to_le_bytes).concat());
+    format.extend([2_u16, 16].map(u16::to_le_bytes).concat());
+    let all = [
+        chunk(b"fmt ", &format),
+        chunk(b"data", &sound),
+        chunk(b"id3 ", &tag),
+    ];
+    let wave = [&b"WAVE"[..], &all.concat()].concat();
+    fs::write(path, chunk(b"RIFF", &wave)).unwrap();
+}
+
+#[test]
+fn load_markers_for_traktor() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("music/Set");
+    fs::create_dir_all(&folder).unwrap();
+    // lines at 270, 770, 1270 …; the tone begins at 1000
+    known_to_traktor(&folder.join("known.wav"), 270.0, 120.0);
+    fs::write(folder.join("other.mp3"), SILENCE).unwrap(); // stays out
+    let s = Server::start_in(dir);
+    s.allow_changes();
+    let folder = s.music().join("Set");
+    let before = folder_contents(&folder);
+    assert!(s
+        .get("/folder?lib=1&folder=Set")
+        .body
+        .contains("Load marker"));
+
+    let form = encode(&[("lib", "1"), ("folder", "Set"), ("action", "load")]);
+    let a = s.post("/folder/change", &form);
+    assert_eq!(a.status, 303, "{}", a.body);
+    let to = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+    let to = to.unwrap().to_owned();
+    let page = s.get(&to).body;
+    assert!(
+        page.contains("0.770 s") || page.contains("1.270 s"),
+        "{page}"
+    );
+    s.post(&to, "action=apply");
+    s.wait_until_idle();
+    let after = folder_contents(&folder);
+    assert_ne!(after, before);
+    // there is one now
+    assert_eq!(s.post("/folder/change", &form).status, 400);
+    let run = to.rsplit('/').next().unwrap();
+    let api = s.get(&format!("/changes/{run}")).body;
+    assert!(api.contains("Load marker for Traktor"));
+
+    // tags written afterwards leave it alone
+    let title: Fields = [(Field::Title, vec!["Neu".to_owned()])].into();
+    edit::write(&folder.join("known.wav"), 9, &title).unwrap();
+    assert!(edit::knows_traktor(&folder.join("known.wav")));
+    edit::write(
+        &folder.join("known.wav"),
+        10,
+        &[(Field::Title, Vec::new())].into(),
+    )
+    .unwrap();
+
+    s.post(&to, "action=undo");
+    s.wait_until_idle();
+    let page = s.get(&to).body;
+    assert!(!page.contains("could not"), "{page}");
+    assert_eq!(s.post("/folder/change", &form).status, 303, "gone again");
 }

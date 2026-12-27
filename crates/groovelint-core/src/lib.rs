@@ -1,5 +1,6 @@
 //! Library model, scanner, checks and changes. Only `edit` writes to music files.
 
+pub mod about;
 pub mod album;
 pub mod analysis;
 pub mod apply;
@@ -36,6 +37,7 @@ pub mod tdarr;
 pub mod text;
 pub mod tidy;
 mod track;
+pub mod traktor;
 pub mod trash;
 mod walk;
 

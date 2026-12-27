@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::server::files::{Entry, Listing, Panel, Place, Shown, ROWS};
+use groovelint_core::about::{self, About};
 use groovelint_core::db::Column;
 use groovelint_core::edit::Field;
 use groovelint_core::i18n::tr;
@@ -82,6 +83,15 @@ fn url(p: &Place) -> String {
     format!("/files?{}", q.finish())
 }
 
+/// Opens the browser with this folder.
+pub fn folder_url(library: i64, folder: &str) -> String {
+    url(&Place {
+        lib: Some(library),
+        folder: folder.to_owned(),
+        ..Place::default()
+    })
+}
+
 /// Opens the browser with this file.
 pub fn file_url(library: i64, path: &str) -> String {
     url(&Place {
@@ -137,7 +147,10 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
                             label .check { input type="checkbox" name="sub" value="1" checked[p.sub.is_some()]; span { (t!("Subfolders")) } }
                         }
                         span .muted #count { (t!("{} files", l.total)) }
-                        @if let Some(to) = about(view, p) { a href=(to) { (t!("About it")) } }
+                        @if p.sort != Column::Order {
+                            a .button data-go data-keep href=(url(&Place { sort: Column::Order, desc: None, ..start.clone() })) title=(t!("Back to the order of the album: folder, disc, track")) { (t!("Clear sorting")) }
+                        }
+                        @if let Some(to) = about_url(view, p) { a href=(to) { (t!("About it")) } }
                         @if let (true, Some(to)) = (view.config.has(Feature::Export) && l.total > 0, export(p)) { a href=(to) { (t!("Export")) } }
                         details .columns-menu {
                             summary { (t!("Columns")) }
@@ -174,7 +187,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
 }
 
 /// The page of the library for what is chosen on the left.
-fn about(view: &View, p: &Place) -> Option<String> {
+fn about_url(view: &View, p: &Place) -> Option<String> {
     use groovelint_core::overview::Kind;
     let value = p.value.as_deref().filter(|v| !v.is_empty())?;
     let kind = match p.view.as_str() {
@@ -220,6 +233,7 @@ fn keys() -> Html {
         ("P", t!("listen, pause")),
         (". ,", t!("10 seconds ahead, back; Shift . is 30")),
         ("/", t!("search")),
+        ("F2", t!("rename the file")),
     ];
     html! { dl { @for (k, text) in keys { dt { (k) } dd { (text) } } } }
 }
@@ -367,6 +381,52 @@ fn narrow(f: Field) -> bool {
     )
 }
 
+/// Who writes something and what it is for, when pointing at it or tapping it.
+fn tip(name: &str) -> Html {
+    let Some(About { who, what, link }) = about::about(name) else {
+        return html! {};
+    };
+    html! {
+        span .tip {
+            " " span .mark tabindex="0" role="button" aria-label=(t!("What is this?")) { (who) " ⓘ" }
+            span .bubble role="note" {
+                @if !who.is_empty() { strong { (who) } " " }
+                (tr(what)) " "
+                a href=(link) target="_blank" rel="noreferrer" tabindex="-1" { (t!("Read more")) }
+            }
+        }
+    }
+}
+
+/// Line by line, with what is invisible made visible.
+fn lines(text: &str) -> Html {
+    let text = text.replace("\r\n", "\n").replace('\r', "\n");
+    html! { @for (i, line) in text.trim_end().split('\n').enumerate() { @if i > 0 { br; } (visible(line)) } }
+}
+
+/// Renaming in place of the name; without the ending, which has to stay.
+fn rename(id: &str, name: &str) -> Html {
+    let (stem, ending) = match name.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s, format!(".{e}")),
+        _ => (name, String::new()),
+    };
+    html! {
+        details .rename #rename-box {
+            summary title=(t!("Rename (F2)")) {
+                h2 { (visible(name)) }
+                span .pencil aria-label=(t!("Rename")) { "✎" }
+                span .cancel { (t!("Cancel")) }
+            }
+            div {
+                input type="hidden" name="file" value=(id) form="rename";
+                input #new-file-name type="text" name="name" value=(stem) form="rename" required maxlength="200" spellcheck="false" autocapitalize="off" aria-label=(t!("New name"));
+                span .muted { (ending) }
+                button form="rename" { (t!("Rename")) }
+            }
+        }
+    }
+}
+
 fn input(f: Field, shown: &Shown, id: &str) -> Html {
     let name = f.id();
     let (text, different) = match shown {
@@ -377,8 +437,14 @@ fn input(f: Field, shown: &Shown, id: &str) -> Html {
     html! {
         div .field .narrow[narrow(f)] data-field=(name) {
             label for=(id) { (tr(f.name())) }
+            @if matches!(f, Field::Other(_)) { (tip(f.name())) }
             input type="hidden" name={ "o." (name) } value=(text);
-            @if f == Field::Comment || text.contains('\n') {
+            @if about::holds_color(f.name(), text) {
+                div .color {
+                    input type="color" value=(format!("#{}", if about::is_color(text) { text.trim_start_matches('#') } else { "808080" })) aria-label=(t!("Choose a colour"));
+                    input type="text" id=(id) name={ "f." (name) } value=(text) spellcheck="false" placeholder=[hint] maxlength="7" pattern="#?[0-9a-fA-F]{6}" title=(t!("Six digits from 0 to 9 and a to f, such as 00b8ff"));
+                }
+            } @else if f == Field::Comment || text.contains('\n') {
                 textarea id=(id) name={ "f." (name) } rows="2" placeholder=[hint] { (text) }
             } @else {
                 input type="text" id=(id) name={ "f." (name) } value=(text) spellcheck="false" placeholder=[hint];
@@ -396,6 +462,7 @@ pub fn panel(p: &Panel) -> Html {
     }
     let one = p.files.len() == 1;
     html! {
+        @if one && !p.locked { form #rename method="post" action="/files/rename" autocomplete="off" {} }
         form #tags method="post" action="/files/change" autocomplete="off" {
             @for (id, _) in &p.files { input type="hidden" name="file" value=(id); }
             @if one {
@@ -423,7 +490,8 @@ pub fn panel(p: &Panel) -> Html {
                 }
             }
             @if let Some((lib, f, c)) = &p.listen { (songs(c, *lib, f, &p.songs)) }
-            h2 { @if one { (visible(&p.files[0].1)) } @else { (t!("{} files", p.files.len())) } }
+            @if one && !p.locked { (rename(&p.files[0].0, &p.files[0].1)) }
+            @else { h2 { @if one { (visible(&p.files[0].1)) } @else { (t!("{} files", p.files.len())) } } }
             @if let Some(d) = &p.details { p .muted { (d.sound) } }
             @if let Some(e) = &p.problem { p .notice { (visible(e)) } }
             @if p.locked {
@@ -469,7 +537,7 @@ pub fn panel(p: &Panel) -> Html {
                     button name="action" value="group" disabled[p.locked] { (t!("Preview")) }
                 }
             }
-            @for (kind, title, inputs) in tools::all(!one).into_iter().filter(|(k, ..)| (*k != "id3v1" || p.mp3) && (*k != "id3v2" || p.id3v2) && (*k != "names" || p.file_names)) {
+            @for (kind, title, inputs) in tools::all(!one).into_iter().filter(|(k, ..)| (*k != "id3v1" || p.mp3) && (*k != "id3v2" || p.id3v2) && (*k != "load" || p.traktor) && (*k != "names" || p.file_names)) {
                 details {
                     summary { (title) }
                     (inputs)
@@ -477,10 +545,15 @@ pub fn panel(p: &Panel) -> Html {
                     button name="action" value=(kind) data-fill[fill] disabled[p.locked] { @if fill { (t!("Fill in")) } @else { (t!("Preview")) } }
                 }
             }
+            details {
+                summary { (t!("File name from the tags")) }
+                (tools::rename())
+                button name="action" value="rename" disabled[p.locked] { (t!("Preview")) }
+            }
             @if let Some(d) = p.details.as_ref().filter(|d| !d.others.is_empty()) {
                 details {
                     summary { (t!("Other data: {}", d.others.len())) }
-                    dl .others { @for (k, v) in &d.others { dt { (visible(k)) } dd { (visible(&v.chars().take(300).collect::<String>())) } } }
+                    dl .others { @for (k, v) in &d.others { div { dt { (visible(k)) (tip(k)) } dd { (lines(&v.chars().take(300).collect::<String>())) } } } }
                 }
             }
         }

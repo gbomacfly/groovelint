@@ -452,6 +452,7 @@ fn changed(c: &Change) -> Value {
         Values::Tags(_) | Values::Items { .. } | Values::Id3 { .. } => "tags",
         Values::Embedded { .. } => "pictures",
         Values::Version { .. } => "id3_version",
+        Values::Cues { .. } => "traktor_cues",
         Values::Place { .. } => "place",
         Values::File { .. } => "file",
     };

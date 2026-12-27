@@ -1,28 +1,53 @@
-# groovelint – a linter for your music library
+# groovelint
+
+**Your music library, in order.** Check, tag, sort and complete it, and take it to your players and DJ software.
 
 [![CI](https://github.com/gbomacfly/groovelint/actions/workflows/ci.yml/badge.svg)](https://github.com/gbomacfly/groovelint/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/gbomacfly/groovelint)](https://github.com/gbomacfly/groovelint/releases)
+[![Docker](https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ed?logo=docker&logoColor=white)](https://github.com/gbomacfly/groovelint/pkgs/container/groovelint)
+[![Guide](https://img.shields.io/badge/guide-online-0b6b5d)](https://gbomacfly.github.io/groovelint/)
+[![Rust](https://img.shields.io/badge/made%20with-Rust-b7410e?logo=rust)](Cargo.toml)
+[![Languages](https://img.shields.io/badge/languages-English%20%7C%20Deutsch-555)](docs/TRANSLATING.md)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 **English** · [Deutsch](README.de.md)
 
-Define rules for your music library, see which albums break them, fix them after a
-preview. Self-hosted, written in Rust, built for speed. The idea comes from
-[bliss](https://www.blisshq.com/); groovelint is an independent project and shares no
-code with it.
+groovelint is a self-hosted web app that looks after a music collection. It finds what is wrong, fixes it after a preview,
+fills in what is missing, puts new music in its place and keeps your players informed. It began as a linter,
+hence the name.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/problems-dark.png">
   <img src="docs/images/problems-light.png" alt="List of albums with problems such as missing covers, gaps in the track numbers and different spellings">
 </picture>
 
-- **Check:** missing tags and covers, damaged files, fake lossless files, gaps, different spellings and more, with rules you can switch off
-- **Fix:** edit tags of many files, merge genres, remove duplicates, change covers, sort files into folders
-- **Complete:** compare albums with MusicBrainz, find covers online, recognize files by their sound, detect BPM and key
-- **Use:** playlists, smart playlists, a player, copies for DJ software and USB sticks
+| | |
+|---|---|
+| **Check** | 17 rules for tags, covers, numbering, spelling, damaged files and more; each can be switched off or ignored for a folder |
+| **Fix** | one click for many problems, tag editor for thousands of files, genres, covers, renaming, search and replace |
+| **Complete** | compare with MusicBrainz, recognize by sound, covers online, BPM and key |
+| **Tidy up** | sort into folders by your template, find duplicates by their sound, unmask fake lossless files |
+| **Automate** | inbox for new music, action groups, backups, notifications, API |
+| **Use** | search, pages for artists and albums, player, playlists that fill themselves, copies for USB sticks and DJ drives |
+| **DJs** | keeps cue points and beat grids of Traktor and Serato, sets load markers for Traktor, explains the fields of other programs |
+| **Connect** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Tdarr, Home Assistant |
+
+## Why groovelint
+
+- **Nothing gets lost.** Every change can be undone, also weeks later, and tools for many files show a preview first. The new file is built beside the old one,
+  compared with it, and takes its place in one step. A power failure in the middle leaves a whole file.
+- **It leaves alone what it does not know.** In MP3 files, everything but the changed field stays the same byte for byte.
+- **Fast.** 50,000 tracks are read in seconds, and read again in less than one, see [Benchmarks](#benchmarks).
+- **Private.** Read-only until you allow changes, nothing goes to the internet until you switch it on, no account, no tracking.
+- **Small.** One program with everything in it, no other services, no database server. The standard image holds only that.
+- **You need not search.** Every page has its chapter of the guide, in English and German, also offline.
+- **Only what you want.** Every feature can be switched off, a wizard asks at the first start.
+- **All common formats, for reading and writing:** MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV, AIFF, AAC, APE, Musepack, WavPack,
+  DSF and DFF.
 
 > [!NOTE]
-> **Read-only until you allow changes**, and nothing is sent to the internet until you switch it on. Every
-> change has a preview and can be undone. Plan: [Roadmap (German)](docs/ROADMAP.de.md).
+> The idea comes from [bliss](https://www.blisshq.com/); groovelint is an independent project and shares no code with it.
+> What comes next: [Roadmap (German)](docs/ROADMAP.de.md) and [milestones](https://github.com/gbomacfly/groovelint/milestones).
 
 <details>
 <summary>More pictures</summary>
@@ -65,6 +90,24 @@ To let groovelint change files, see [Changing files](#changing-files).
 
 **Binaries** for Linux and macOS: [Releases](https://github.com/gbomacfly/groovelint/releases).
 From source: `cargo install --git https://github.com/gbomacfly/groovelint groovelint`.
+
+## Benchmarks
+
+50,012 tracks in 4,119 albums, on two cores of a rented server (Xeon, 2.1 GHz):
+
+| | |
+|---|---|
+| First scan, all tags and covers | 1.6 s |
+| Scan again, nothing changed | 0.3 s |
+| Check all rules | 0.3 s |
+| Page with all problems | 1 ms |
+| File browser, grouped by genre | 17 ms |
+| Search in everything | 0.14 s |
+| Memory of the server after all of this | 80 MB |
+| Database | 13 MB |
+
+These are synthetic files with little sound in them, already in the cache of the system, so this is what groovelint itself
+needs. With real music, the first scan mostly waits for the drive. Try it yourself: `bench/scan.sh 50000`.
 
 ## Usage
 
@@ -137,7 +180,7 @@ it also shows what MusicBrainz and Wikipedia know. See the [guide](docs/GUIDE.md
 
 **Files** is a file browser with a tag editor: choose files with the mouse or the keyboard,
 edit their tags on the right, undo with one click. Tools for many files at once: search and replace,
-upper and lower case, clean up, copy and build fields, number tracks. A player lets you listen to them.
+upper and lower case, clean up, copy and build fields, number tracks, rename files after their tags. A player lets you listen to them.
 
 **Actions** are several of these steps under one name, with one preview and one undo.
 

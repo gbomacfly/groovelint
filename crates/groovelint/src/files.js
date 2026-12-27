@@ -56,8 +56,11 @@ function guarded(action) {
 
 // ---- navigation without reloading
 let visit = 0;
-async function go(url, push = true, focus = "") {
+// `keep`: what is selected stays so, as far as it is in the new list
+async function go(url, push = true, focus = "", keep = false) {
   const mine = ++visit;
+  const chosen = keep ? ids() : [];
+  const cursor = current;
   let page;
   try {
     const r = await fetch(url);
@@ -76,6 +79,13 @@ async function go(url, push = true, focus = "") {
   if (sameSide) $("#groups").scrollTop = side;
   dirty = false;
   start();
+  const still = rows().map((r) => r.dataset.file).filter((id) => chosen.includes(id));
+  if (still.length) {
+    for (const r of rows()) mark(r, still.includes(r.dataset.file));
+    setCursor(still.includes(cursor) ? cursor : still[0]);
+    anchor = current;
+    show();
+  }
   if (focus) $(focus)?.focus();
 }
 addEventListener("popstate", () => go(location.href, false));
@@ -86,7 +96,8 @@ browser.addEventListener("click", (e) => {
   if (link && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
     e.preventDefault();
     const side = link.closest("#groups");
-    guarded(() => go(link.href, true, side ? "#groups .on, #groups a" : "#list"));
+    const sorting = !!link.closest("thead") || link.hasAttribute("data-keep");
+    guarded(() => go(link.href, true, side ? "#groups .on, #groups a" : "#list", sorting));
   }
 });
 let typing;
@@ -240,11 +251,21 @@ document.addEventListener("keydown", (e) => {
     return dirty ? save(then) : then();
   }
   if (e.key === "Escape") {
+    if (e.target.id === "new-file-name") {
+      e.preventDefault();
+      $("#rename-box").open = false;
+      return $("#rename-box summary").focus();
+    }
     if (!$("#suggestions")?.hidden && $("#suggestions")) return closeSuggestions();
     if (inPanel || text) {
       e.preventDefault();
       return $("#list").focus({ preventScroll: true });
     }
+  }
+  if (e.key === "F2" && $("#rename-box")) {
+    e.preventDefault();
+    $("#rename-box").open = true;
+    return $("#new-file-name").focus();
   }
   if (e.key === "/" && !text) {
     e.preventDefault();
@@ -341,6 +362,17 @@ function take(input, value) {
 }
 browser.addEventListener("input", (e) => {
   if (!e.target.closest("#tags")) return;
+  const color = e.target.closest(".color");
+  if (color) {
+    const [picker, text] = $$("input", color);
+    // as it was written before: with # or without it, in small letters or not
+    if (e.target === picker) {
+      const like = text.defaultValue;
+      const value = /[A-F]/.test(like) ? picker.value.toUpperCase() : picker.value;
+      text.value = like.startsWith("#") ? value : value.slice(1);
+      changed(text);
+    } else if (/^#?[0-9a-f]{6}$/i.test(text.value)) picker.value = "#" + text.value.replace("#", "").toLowerCase();
+  }
   if (/^[fx]\./.test(e.target.name)) changed(e.target);
   if (e.target.name.startsWith("new.")) {
     e.target.closest(".field").classList.toggle("changed", !!$("#tags [name='new.value']").value);
@@ -405,6 +437,7 @@ async function save(then) {
   const form = $("#tags");
   if (!form || saving) return;
   if (!dirty) return then?.();
+  if (!form.reportValidity()) return;
   saving = true;
   closeSuggestions();
   try {
@@ -430,10 +463,62 @@ async function save(then) {
     saving = false;
   }
 }
+// ---- the name of the file
+async function rename(data) {
+  if (saving) return;
+  saving = true;
+  try {
+    const answer = await post(base + "/files/rename", data);
+    if (answer.error) return toast(answer.error);
+    const o = await finished(answer.run);
+    if (o.failed) {
+      await refresh();
+      return toast(o.messages.join(" "), [], true);
+    }
+    await follow(answer.file);
+    toast(_("Renamed."), [[_("Undo"), async () => {
+      await post(base + "/changes/" + answer.run, { action: "undo" }).catch(() => {});
+      const back = await finished(answer.run);
+      await follow(back.done ? answer.file : data.get("file"));
+      toast(back.done ? _("Not everything could be restored: {}", back.messages.join(" ")) : _("Restored."));
+    }]]);
+  } catch {
+    toast(_("The server is not reachable."));
+  } finally {
+    saving = false;
+  }
+}
+// the list anew, with the file under its new name
+async function follow(id) {
+  const url = new URL(location.href);
+  url.searchParams.delete("file");
+  const keep = $("#list").scrollTop;
+  await go(url.href, false);
+  $("#list").scrollTop = keep;
+  for (const r of rows()) mark(r, r.dataset.file === id);
+  anchor = id;
+  setCursor(id);
+  await load([id]);
+  $("#list").focus({ preventScroll: true });
+}
+browser.addEventListener("toggle", (e) => {
+  if (e.target.id !== "rename-box") return;
+  const input = $("#new-file-name");
+  if (e.target.open) {
+    input.focus();
+    input.select();
+  } else input.value = input.defaultValue;
+}, true);
+
 browser.addEventListener("submit", async (e) => {
   if (e.target.matches("form[data-go]")) {
     e.preventDefault();
     return submitSearch(e.target, true);
+  }
+  if (e.target.id === "rename") {
+    e.preventDefault();
+    const data = new FormData(e.target);
+    return guarded(() => rename(data));
   }
   if (e.target.id !== "tags") return;
   e.preventDefault();

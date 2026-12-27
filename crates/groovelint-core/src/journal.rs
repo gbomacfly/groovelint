@@ -5,6 +5,7 @@ use crate::db::{Db, Error, Result};
 use crate::edit::{self, Field, Fields, Head, Items, Pictures, Raw};
 use crate::is_audio;
 use crate::sort::beside;
+use crate::traktor;
 use rusqlite::{params, OptionalExtension, Row, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -115,6 +116,12 @@ pub enum Values {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         head: Option<Box<Head>>,
     },
+    /// The cue points that Traktor has written into the file, as hexadecimal digits, and
+    /// the size of all its data.
+    Cues {
+        cues: String,
+        size: usize,
+    },
     /// Where a file is, relative to the music folder. The first place is only for
     /// showing it: the real one, which need not be valid UTF-8, is the path of the plan.
     Place {
@@ -156,6 +163,7 @@ impl Values {
                 };
                 edit::tidy(a) == edit::tidy(b) && sorted(x) == sorted(y)
             }
+            (Self::Cues { cues: a, .. }, Self::Cues { cues: b, .. }) => a == b,
             _ => self == other,
         }
     }
@@ -167,6 +175,7 @@ impl Values {
             Self::Embedded { .. }
             | Self::File { .. }
             | Self::Place { .. }
+            | Self::Cues { .. }
             | Self::Version { .. } => None,
         }
     }
@@ -181,6 +190,11 @@ impl Values {
             Self::Version { .. } => {
                 let id3v2 = edit::id3v2_version(path).ok_or("the file has no ID3v2 tag")?;
                 (Self::Version { id3v2, head: None }, Vec::new())
+            }
+            Self::Cues { .. } => {
+                let data = edit::traktor(path)?.ok_or("the file has no data of Traktor")?;
+                let (list, size) = traktor::list_of(&data)?;
+                (traktor::values(&list, size), Vec::new())
             }
             Self::Items { tags, .. } => {
                 let found = edit::read(path, tags.keys().copied())?;
@@ -234,6 +248,11 @@ impl Values {
                 Ok(_) => Err("the tag could not be converted".to_owned()),
                 Err(e) => Err(e),
             },
+            Self::Cues { cues, size } => {
+                let damaged = || Error::Message("damaged cue points in the journal".to_owned());
+                let list = traktor::from_hex(cues).ok_or_else(damaged)?;
+                edit::write_traktor(path, change, &list, *size)
+            }
             Self::File { file } => {
                 let data = file.as_ref().map(picture).transpose()?;
                 edit::write_file(path, change, data.as_deref())

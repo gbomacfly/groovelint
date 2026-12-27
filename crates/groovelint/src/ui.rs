@@ -37,7 +37,7 @@ use groovelint_core::album::{album_folder, key, order_of, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
 use groovelint_core::config::{Config, CoverSource, Feature, Ignore};
 use groovelint_core::cue::{self, Song};
-use groovelint_core::db::{File, Library};
+use groovelint_core::db::{Column, File, Library};
 use groovelint_core::edit::id3v1::{self, Sync};
 use groovelint_core::edit::Fields;
 use groovelint_core::filename::SUGGESTIONS;
@@ -45,9 +45,11 @@ use groovelint_core::fixes;
 use groovelint_core::i18n::{self, tr};
 use groovelint_core::is_cover;
 use groovelint_core::journal::{Change, Hash, Run, Status, Values};
-use groovelint_core::t;
+use groovelint_core::playlist;
 use groovelint_core::text::visible;
+use groovelint_core::traktor;
 use groovelint_core::trash;
+use groovelint_core::{n, t};
 use maud::{html, Html, DOCTYPE};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -482,15 +484,70 @@ pub fn duration(ms: i64) -> String {
     format!("{}:{:02}", s / 60, s % 60)
 }
 
+/// Columns of the page of a folder.
+const FOLDER_COLUMNS: [(&str, Column); 10] = [
+    (n!("Disc"), Column::Disc),
+    (n!("No."), Column::Track),
+    (n!("Title"), Column::Title),
+    (n!("Artist"), Column::Artist),
+    (n!("Album"), Column::Album),
+    (n!("Album artist"), Column::AlbumArtist),
+    (n!("Genre"), Column::Genre),
+    (n!("Date"), Column::Date),
+    (n!("Length"), Column::Length),
+    (n!("File"), Column::File),
+];
+
+/// Which folder is shown, and how.
+pub struct FolderPlace<'a> {
+    pub lib: &'a Library,
+    pub folder: &'a str,
+    pub sort: Column,
+    pub desc: bool,
+    pub locked: bool,
+    /// Whether Traktor knows the files.
+    pub traktor: bool,
+}
+
+impl FolderPlace<'_> {
+    fn sorted(&self, by: Column, desc: bool) -> String {
+        let mut to = folder_url(self.lib.id, self.folder);
+        if by != Column::Order {
+            let name = serde_json::to_value(by).unwrap_or_default();
+            to += &format!("&sort={}", name.as_str().unwrap_or_default());
+        }
+        if desc {
+            to += "&desc=1";
+        }
+        to
+    }
+
+    /// Files without a value stay last, whatever the direction.
+    fn order<'f>(&self, files: &[&'f File]) -> Vec<&'f File> {
+        let mut all = files.to_vec();
+        if self.sort == Column::Order {
+            all.sort_by_cached_key(|f| (order_of(f), &f.path));
+            return all;
+        }
+        all.sort_by_cached_key(|f| playlist::auto::order(f, self.sort));
+        if self.desc {
+            let empty = |f: &&File| playlist::auto::order(f, self.sort).0;
+            let end = all.iter().position(empty).unwrap_or(all.len());
+            all[..end].reverse();
+        }
+        all
+    }
+}
+
 pub fn folder(
     app: &App,
     view: &View,
-    lib: &Library,
-    folder: &str,
+    place: &FolderPlace<'_>,
     albums: &[(Album<'_>, Vec<Finding>)],
 ) -> Html {
     let c = &view.config;
-    let here = folder_url(lib.id, folder);
+    let (lib, folder) = (place.lib, place.folder);
+    let here = place.sorted(place.sort, place.desc);
     let name = album_name(albums[0].0.kind, albums[0].0.title.as_deref());
     // an exception for the whole music folder would switch everything off
     let can_ignore = !folder.is_empty();
@@ -502,11 +559,7 @@ pub fn folder(
                 p { a href="/" { (t!("All problems")) } }
                 p .path { (visible(&lib.path.join(folder).to_string_lossy())) }
                 @for (i, (album, findings)) in albums.iter().enumerate() {
-                    @let files = {
-                        let mut all = album.files.clone();
-                        all.sort_by_cached_key(|f| (order_of(f), &f.path));
-                        all
-                    };
+                    @let files = place.order(&album.files);
                     @let affected: BTreeSet<&str> =
                         findings.iter().flat_map(|f| &f.files).map(String::as_str).collect();
                     section .album {
@@ -569,12 +622,19 @@ pub fn folder(
                             }
                         }
                     }
+                    @if i == 0 { (folder_tools(c, place)) }
                     div .scroll {
-                        table {
+                        table .sorted {
                             thead { tr {
                                 @if c.has(Feature::Listen) { th { span .sr { (t!("Listen")) } } }
-                                th { (t!("Disc")) } th { (t!("No.")) } th { (t!("Title")) } th { (t!("Artist")) } th { (t!("Album")) }
-                                th { (t!("Album artist")) } th { (t!("Genre")) } th { (t!("Date")) } th { (t!("Length")) } th { (t!("File")) }
+                                @for (title, by) in FOLDER_COLUMNS {
+                                    @let on = place.sort == by;
+                                    th aria-sort=[on.then_some(if place.desc { "descending" } else { "ascending" })] {
+                                        a href=(place.sorted(by, on && !place.desc)) title=(t!("Sort by this column")) {
+                                            (tr(title)) @if on { @if place.desc { " ↓" } @else { " ↑" } }
+                                        }
+                                    }
+                                }
                             } }
                             tbody {
                                 @for f in &files {
@@ -610,6 +670,36 @@ pub fn folder(
             (player(c))
         },
     )
+}
+
+/// What can be done with all files of a folder, above the list.
+fn folder_tools(c: &Config, place: &FolderPlace<'_>) -> Html {
+    let tool = |action: &str, title: &str, inputs: Html| {
+        html! {
+            details .tool {
+                summary { (title) }
+                form method="post" action="/folder/change" {
+                    input type="hidden" name="lib" value=(place.lib.id);
+                    input type="hidden" name="folder" value=(place.folder);
+                    (inputs)
+                    @if place.locked { p .notice { (t!("groovelint may not change files here yet. Allow it in the")) " " a href="/settings" { (t!("settings")) } "." } }
+                    button .primary name="action" value=(action) disabled[place.locked] { (t!("Preview")) }
+                }
+            }
+        }
+    };
+    html! {
+        div .folder-tools {
+            @if place.sort != Column::Order {
+                a .button href=(place.sorted(Column::Order, false)) title=(t!("Back to the order of the album: folder, disc, track")) { (t!("Clear sorting")) }
+            }
+            @if c.has(Feature::Files) {
+                a .button href=(files::folder_url(place.lib.id, place.folder)) { (t!("Edit in the file browser")) }
+                (tool("rename", t!("File names from the tags"), tools::rename()))
+                @if place.traktor { (tool("load", t!("Load marker for Traktor"), tools::load())) }
+            }
+        }
+    }
 }
 
 /// Starts a file in the player at the bottom; only there with JavaScript.
@@ -1371,6 +1461,15 @@ fn difference(run: i64, c: &Change) -> Html {
         }
         (Values::Version { id3v2: old, .. }, Values::Version { id3v2: new, .. }) => {
             html! { del { "ID3v2." (old) } " → ID3v2." (new) }
+        }
+        (Values::Cues { cues: old, .. }, Values::Cues { cues: new, .. }) => {
+            let at =
+                |c: &str| traktor::load_of(c).map(|ms| t!("{} s", format!("{:.3}", ms / 1000.0)));
+            html! {
+                span .muted { (t!("Load marker for Traktor")) ": " }
+                @if let Some(o) = at(old) { del { (o) } " → " }
+                (at(new).unwrap_or_default())
+            }
         }
         (Values::Place { .. }, Values::Place { place, .. }) if before != after => {
             sort::place(place)

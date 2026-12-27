@@ -72,6 +72,10 @@ Dort kannst du:
 
 - viele Probleme mit einem Klick und Vorschau beheben, siehe unten,
 - mit *Cover ändern* ein Cover wählen,
+- die Liste mit einem Klick auf eine Spalte sortieren, ein zweiter Klick dreht sie um; *Sortierung löschen* führt zurück
+  zur Reihenfolge des Albums,
+- alle Dateien nach ihren Tags benennen, siehe [Umbenennen](#umbenennen),
+- einen Load-Marker setzen, wenn [Traktor](#load-marker-für-traktor) die Dateien kennt,
 - eine Regel für diesen Ordner oder Künstler ignorieren. Die Ausnahmen stehen unter *Einstellungen*.
 
 Der Knopf *Beheben* erscheint, wo das Album selbst oder die Dateinamen sagen, was richtig ist:
@@ -179,7 +183,11 @@ Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Speichern* schreibt
 | ← → | zwischen Gruppen und Dateien wechseln |
 | P | aktuelle Datei anhören, Pause |
 | . und , | 10 Sekunden vor, zurück; Umschalt . springt 30 vor |
+| F2 | Datei umbenennen |
 | / | suchen |
+
+Ein Klick auf eine Spalte sortiert die Liste, ein zweiter dreht sie um. *Sortierung löschen* führt zurück zur
+Reihenfolge des Albums: Ordner, Disc, Track.
 
 **Anhören:** Der Knopf auf dem Bild einer Datei oder `P` startet den Player am unteren Rand. Er läuft
 weiter, während du andere Dateien wählst oder Tags änderst. Mit *Weiterspielen* folgt danach die nächste
@@ -190,16 +198,18 @@ Unter den Tags stehen Werkzeuge für die gewählten Dateien, alle mit Vorschau:
 
 | Werkzeug | Wofür |
 |---|---|
-| Action group | mehrere Schritte auf einmal, [siehe unten](#aktionsgruppen) |
-| Search and replace | Suchen und Ersetzen in einem Feld oder den Hauptfeldern, auch mit regulären Ausdrücken |
-| Upper and lower case | `Every Word`, `Only the first`, `UPPER CASE`, `lower case` |
-| Clean up | überflüssige Leerzeichen und Codes wie `&amp;` |
-| Copy a field | z. B. Künstler nach Album-Künstler, auf Wunsch nur wo es leer ist |
-| Build a field from others | z. B. `<artist> - <title>` als Kommentar |
-| From the file name | automatisch oder mit Muster |
-| ID3v1 and ID3v2 | die beiden Tags einer MP3 abgleichen |
-| ID3 version | in ID3v2.3 oder ID3v2.4 umwandeln, [siehe unten](#id3v1-und-id3v2) |
-| Number the tracks | in der Reihenfolge der Liste, pro Ordner, mit Gesamtzahl |
+| Aktionsgruppe | mehrere Schritte auf einmal, [siehe unten](#aktionsgruppen) |
+| Suchen und ersetzen | Suchen und Ersetzen in einem Feld oder den Hauptfeldern, auch mit regulären Ausdrücken |
+| Groß- und Kleinschreibung | `Jedes Wort Groß`, `Nur das erste`, `GROSSBUCHSTABEN`, `kleinbuchstaben` |
+| Aufräumen | überflüssige Leerzeichen und Codes wie `&amp;` |
+| Feld kopieren | z. B. Künstler nach Album-Künstler, auf Wunsch nur wo es leer ist |
+| Feld aus anderen bilden | z. B. `<artist> - <title>` als Kommentar |
+| Aus dem Dateinamen | automatisch oder mit Muster |
+| ID3v1 und ID3v2 | die beiden Tags einer MP3 abgleichen |
+| ID3-Version | in ID3v2.3 oder ID3v2.4 umwandeln, [siehe unten](#id3v1-und-id3v2) |
+| Tracks nummerieren | in der Reihenfolge der Liste, pro Ordner, mit Gesamtzahl |
+| Load-Marker für Traktor | nur für Dateien, die Traktor kennt, [siehe unten](#load-marker-für-traktor) |
+| Dateiname aus den Tags | [siehe unten](#umbenennen) |
 
 Künstler, Album-Künstler, Komponist, Remixer, Genre und eigene Felder können mehrere Werte haben:
 Trenne sie mit einem Semikolon. Viele Player und DJ-Programme zeigen nur den ersten Künstler. Ist das
@@ -210,8 +220,42 @@ bei dir so, schreib `A feat. B` oder `A & B` als einen Wert.
 du *anderes Feld …* und gibst den Namen ein. Groß- und Kleinschreibung ist bei Namen egal. Sind mehr
 als 40 Dateien gewählt, erscheinen nur die Hauptfelder.
 
+Felder mit einer Farbe, z. B. `beaTunes_COLOR`, haben einen Farbwähler. Etwas anderes als eine Farbe wird
+nicht angenommen.
+
 *Andere Daten* zeigt, was sonst noch in der Datei steckt, z. B. von Traktor, Serato oder iTunes.
-groovelint ändert das nicht.
+groovelint ändert das nicht, bis auf den Load-Marker für Traktor.
+
+Hinter vielen dieser Namen steht, wer sie schreibt, mit einem ⓘ. Zeig darauf oder tipp es an, dann steht da,
+wofür der Eintrag gut ist, mit einem Link zum Weiterlesen. Steht dort nichts, kennt groovelint den Eintrag nicht.
+
+### Umbenennen
+
+**Eine Datei:** Klick rechts auf den Stift ✎ hinter ihrem Namen oder drück `F2`. Die Endung bleibt. Es passiert
+sofort, mit Undo. Zeichen, die auf anderen Systemen Ärger machen, werden ersetzt, `:` z. B. durch `-`.
+
+**Mehrere Dateien, nach ihren Tags:** *Dateiname aus den Tags* unter den Tags im Dateibrowser oder der
+entsprechende Knopf auf der Seite eines Ordners. Wähl ein Muster wie `[<disc>-]<track> - <title>` oder schreib ein
+eigenes mit den [Feldern vom Sortieren](#dateien-sortieren). Es gibt immer eine Vorschau.
+
+Die Dateien bleiben in ihrem Ordner; zum Verschieben ist [Sortieren](#dateien-sortieren) da. Songtexte und
+Cue-Sheets mit demselben Namen kommen mit. Eine Datei bleibt, wie sie ist, wenn der neue Name vergeben ist, ein Tag
+dafür fehlt oder in ihrem Ordner nichts verschoben werden darf.
+
+### Load-Marker für Traktor
+
+Mit einem Load-Marker startet Traktor an einer bestimmten Stelle, wenn es einen Track lädt. groovelint setzt
+ihn auf den **Gridpunkt, der dem ersten Ton am nächsten liegt**: Die Stille am Anfang fällt weg, und der Track
+beginnt trotzdem auf dem Beat.
+
+- Traktor muss den Track analysiert und das Beatgrid in die Datei geschrieben haben. Ohne Beatgrid bleibt die Datei weg.
+- MP3, AIFF und WAV gehen.
+- Beatgrid, Cue-Punkte und Loops bleiben. Auch ein vorhandener Marker bleibt, außer du willst ihn versetzen.
+- In Traktor muss *Initially cue to Load Marker* an sein, in den Einstellungen unter *Loading*.
+- Schließ Traktor vorher. Bei Tracks, die schon in seiner Collection sind, nimmt es vielleicht lieber, was es
+  selbst weiß. **Probier es zuerst mit einem Track.**
+
+Der Marker bekommt den ersten freien Hotcue, wie in Traktor. Undo stellt her, was vorher da war.
 
 ## Genres
 

@@ -20,7 +20,7 @@ build() {
         --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
         --label "org.opencontainers.image.version=$version" \
         --label "org.opencontainers.image.licenses=Apache-2.0" \
-        --label "org.opencontainers.image.description=A linter for your music library" .
+        --label "org.opencontainers.image.description=Checks, tags, sorts and looks after your music library, with preview and undo" .
 }
 build "${tags[@]}"
 # the same tags with "-rclone" at the end

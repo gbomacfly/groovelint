@@ -1,6 +1,7 @@
 //! The file browser and editing by hand.
 
 use super::*;
+use groovelint_core::about;
 use groovelint_core::cue::Song;
 use groovelint_core::db::{Browse, Column, File, Group};
 use groovelint_core::edit::{Details, Field, Fields};
@@ -14,7 +15,7 @@ pub const ROWS: usize = 500;
 /// Entries of the list on the left.
 const ENTRIES: usize = 500;
 /// Files changed at once.
-const MAX_FILES: usize = 5000;
+pub(super) const MAX_FILES: usize = 5000;
 /// Above this, only what the scan knows is shown for several files.
 const READ_ALL: usize = 40;
 const SUGGESTIONS: usize = 12;
@@ -89,6 +90,8 @@ pub struct Panel {
     pub mp3: bool,
     /// Whether a file has the tags of MP3 files.
     pub id3v2: bool,
+    /// Whether Traktor knows a file.
+    pub traktor: bool,
     pub groups: Vec<String>,
     /// The tool that reads file names.
     pub file_names: bool,
@@ -212,7 +215,7 @@ fn values(db: &Db, group: Group, find: &str) -> Result<Vec<Entry>> {
 }
 
 /// The files that are named in a form and known to the scan.
-fn known(app: &App, names: &[String]) -> Result<Vec<(Library, File)>> {
+pub(super) fn known(app: &App, names: &[String]) -> Result<Vec<(Library, File)>> {
     let db = lock(&app.db);
     let mut out = Vec::new();
     for name in names.iter().take(MAX_FILES) {
@@ -284,6 +287,9 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
     }
     let all = all.unwrap_or_default();
     panel.own = files.len() <= READ_ALL;
+    let traktor = |(l, f): &(Library, File)| edit::knows_traktor(&l.path.join(&f.path));
+    // for many files, a few of them have to do
+    panel.traktor = files.iter().take(READ_ALL).any(traktor);
     if panel.own {
         let read =
             |(l, f): &(Library, File)| edit::others(&l.path.join(&f.path)).unwrap_or_default();
@@ -346,6 +352,19 @@ pub(super) fn typed(field: Field, text: &str) -> Vec<String> {
     parts.map(str::to_owned).collect()
 }
 
+/// Only a colour may get into a field for colours.
+fn color(f: Field, old: Option<&str>, new: &[String]) -> std::result::Result<(), String> {
+    let wrong = |v: &&String| !about::is_color(v);
+    match new.iter().find(wrong) {
+        Some(v) if about::holds_color(f.name(), old.unwrap_or_default()) => Err(t!(
+            "{}: “{}” is not a colour. It needs six digits from 0 to 9 and a to f, such as 00b8ff.",
+            tr(f.name()),
+            v
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// What the buttons of the form ask for, with a title.
 fn wanted(
     app: &App,
@@ -384,6 +403,7 @@ fn wanted(
             (None, Some(new), Some(old)) if plain(new) != plain(old) => typed(f, new),
             _ => continue,
         };
+        color(f, part("o"), &values)?;
         steps.push(Step::Set { field: f, values });
         names.push(tr(f.name()));
     }
@@ -394,6 +414,7 @@ fn wanted(
         if value.is_empty() {
             return Err(t!("The new field {} needs a value.", tr(f.name())));
         }
+        color(f, None, &typed(f, value))?;
         steps.push(Step::Set {
             field: f,
             values: typed(f, value),
@@ -439,6 +460,14 @@ fn store(app: &App, form: &[(String, String)]) -> Result<std::result::Result<(i6
         let files = known(app, &chosen_files(form))?;
         let added = playlists::add(app, form, &files)?;
         return Ok(added.map(|run| (run, true)));
+    }
+    if field(form, "action") == Some("rename") {
+        let names = chosen_files(form);
+        if names.len() > MAX_FILES {
+            return Ok(Err(t!("At most {} files at once.", MAX_FILES)));
+        }
+        let run = rename::from_tags(app, form, &known(app, &names)?)?;
+        return Ok(run.map(|run| (run, false)));
     }
     let (steps, title) = match wanted(app, form) {
         Ok(w) => w,

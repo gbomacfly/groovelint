@@ -1,6 +1,6 @@
 [package]
 name = "groovelint"
-description = "A linter for your music library: rules, checks and safe fixes"
+description = "Checks, tags, sorts and looks after your music library, with preview and undo"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -70,6 +70,9 @@ There you can:
 
 - fix many problems with one click and a preview, see below,
 - choose a cover with *Change cover*,
+- sort the list by a click on a column, a second click turns it round; *Clear sorting* leads back to the order of the album,
+- name all files after their tags, see [Renaming](#renaming),
+- set a load marker, if [Traktor](#load-marker-for-traktor) knows the files,
 - ignore a rule for this folder or artist. The exceptions are listed under *Settings*.
 
 The button *Fix* appears where the album itself or the file names say what is right:
@@ -174,7 +177,11 @@ to undo; *Preview* shows the changes first. Several genres are separated by a se
 | ← → | switch between groups and files |
 | P | listen to the current file, pause |
 | . and , | 10 seconds ahead, back; Shift . is 30 ahead |
+| F2 | rename the file |
 | / | search |
+
+A click on a column sorts the list, a second click turns it round. *Clear sorting* leads back to the order of
+the album: folder, disc, track.
 
 **Listening:** the button on the picture of a file, or `P`, starts the player at the bottom. It goes on
 while you select other files or edit tags. With *Play on*, the next file of the list follows. The browser
@@ -195,6 +202,8 @@ Below the tags there are tools for the selected files, all with a preview:
 | ID3v1 and ID3v2 | bring the two tags of an MP3 together |
 | ID3 version | convert to ID3v2.3 or ID3v2.4, [see below](#id3v1-and-id3v2) |
 | Number the tracks | in the order of the list, per folder, with total |
+| Load marker for Traktor | only for files Traktor knows, [see below](#load-marker-for-traktor) |
+| File name from the tags | [see below](#renaming) |
 
 Artist, album artist, composer, remixer, genre and your own fields can have several values: separate
 them with a semicolon. Many players and DJ programs only show the first artist, so write
@@ -205,8 +214,42 @@ it to remove it, or add a field of your own with a name and a value. In the tool
 field …* and enter its name. Upper and lower case do not matter in names. With more than 40 files
 selected, only the main fields are shown.
 
+Fields that hold a colour, such as `beaTunes_COLOR`, have a colour picker. Anything else than a colour is
+refused.
+
 *Other data* shows what else is in the file, for example from Traktor, Serato or iTunes. groovelint
-does not change it.
+does not change it, apart from the load marker for Traktor.
+
+Behind many of these names stands who writes them, with an ⓘ. Point at it or tap it, and it says what the
+entry is for, with a link to read more. If nothing stands there, groovelint does not know the entry.
+
+### Renaming
+
+**One file:** click the pencil ✎ behind its name on the right, or press `F2`. The ending stays. It happens at
+once, with undo. Characters that cause trouble on other systems are replaced, `:` by `-` for example.
+
+**Several files, from their tags:** *File name from the tags* below the tags in the file browser, or the button of
+the same kind on the page of a folder. Choose a pattern such as `[<disc>-]<track> - <title>` or write your own
+with the [fields for sorting](#sorting-files). There is always a preview.
+
+The files stay in their folder; to move them, use [Sort](#sorting-files). Lyrics and cue sheets with the same name
+come along. A file stays as it is if its new name is taken, if a tag for it is missing, or if its folder is one in
+which nothing may be moved.
+
+### Load marker for Traktor
+
+With a load marker, Traktor starts at a certain point when it loads a track. groovelint sets it on the **line
+of the beat grid that is nearest to the first tone**, so the silence at the beginning is skipped and the track
+still starts on the beat.
+
+- Traktor must have analyzed the track and written the beat grid into the file. Without one, the file is left out.
+- MP3, AIFF and WAV work.
+- Beat grid, cue points and loops stay. A marker that is there already stays too, unless you choose to move it.
+- In Traktor, *Initially cue to Load Marker* has to be on, in the preferences under *Loading*.
+- Close Traktor before. For tracks that are in its collection already, it may prefer what it knows itself.
+  **Try it with one track first.**
+
+The marker takes the first free hotcue, as in Traktor. Undo brings back what was there before.
 
 ## Genres
 

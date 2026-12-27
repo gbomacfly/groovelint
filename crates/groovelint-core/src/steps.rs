@@ -88,6 +88,12 @@ pub enum Step {
     Id3v2 {
         version: u8,
     },
+    /// A load marker for Traktor, on the line of the beat grid nearest to the first tone.
+    LoadMarker {
+        /// Also where there is one already.
+        #[serde(default)]
+        replace: bool,
+    },
     /// Old name = new name; the empty name stands for files without a genre.
     Genres {
         map: BTreeMap<String, String>,
@@ -186,6 +192,7 @@ impl Step {
             Self::Id3v1 { sync } => sync.describe().to_owned(),
             Self::Id3v2 { version } => t!("Convert to ID3v2.{}", version),
             Self::Genres { map } => t!("Merge {} genres", map.len()),
+            Self::LoadMarker { .. } => t!("Load marker for Traktor").to_owned(),
         }
     }
 
@@ -532,9 +539,19 @@ pub fn plan(files: &[(&Path, &File)], steps: &[Step]) -> Result<Planned, String>
         Step::Id3v2 { version } => Some(*version),
         _ => None,
     });
+    let load = steps.iter().rev().find_map(|s| match s {
+        Step::LoadMarker { replace } => Some(*replace),
+        _ => None,
+    });
     let only = |test: fn(&Step) -> bool| steps.iter().all(test);
-    let only_sync = only(|s| matches!(s, Step::Id3v1 { .. } | Step::Id3v2 { .. }));
-    let only_version = only(|s| matches!(s, Step::Id3v2 { .. }));
+    let only_load = only(|s| matches!(s, Step::LoadMarker { .. }));
+    let only_sync = only(|s| {
+        matches!(
+            s,
+            Step::Id3v1 { .. } | Step::Id3v2 { .. } | Step::LoadMarker { .. }
+        )
+    });
+    let only_version = only(|s| matches!(s, Step::Id3v2 { .. } | Step::LoadMarker { .. }));
 
     // the place of each file in its folder and in the whole list
     let mut folders: BTreeMap<(&Path, Option<&Path>), usize> = BTreeMap::new();
@@ -571,6 +588,14 @@ pub fn plan(files: &[(&Path, &File)], steps: &[Step]) -> Result<Planned, String>
                 before: value(old),
                 after: value(new),
             });
+        }
+        if let Some(replace) = load.filter(|_| edit::has_id3v2(&f.path)) {
+            match crate::traktor::plan(library, &f.path, replace) {
+                Ok(p) => plans.extend(p),
+                // among other steps, a file that Traktor does not know is no news
+                Err(e) if only_load => left_out.push(format!("{name}: {e}")),
+                Err(_) => {}
+            }
         }
         if only_version || (only_sync && !mp3) {
             continue;

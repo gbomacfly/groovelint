@@ -205,6 +205,9 @@ fn feature_of(path: &str) -> Option<Feature> {
     if path == "/cover/edit" || path == "/cover/online" {
         return Some(Feature::Covers);
     }
+    if path == "/folder/change" {
+        return Some(Feature::Files);
+    }
     match path.split('/').nth(1)? {
         "library" => Some(Feature::Library),
         "files" => Some(Feature::Files),

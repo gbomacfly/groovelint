@@ -334,7 +334,7 @@ impl Automatic {
 }
 
 /// Files without a value come last.
-fn order(f: &File, by: Column) -> (bool, String, i64, i64, String) {
+pub fn order(f: &File, by: Column) -> (bool, String, i64, i64, String) {
     let path = f.path.to_string_lossy().to_lowercase();
     let Ok(t) = &f.track else {
         return (true, String::new(), 0, 0, path);

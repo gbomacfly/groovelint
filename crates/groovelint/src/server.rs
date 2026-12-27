@@ -26,6 +26,7 @@ pub mod place;
 pub mod playlists;
 pub mod programs;
 pub mod quality;
+mod rename;
 pub mod search;
 pub mod setup;
 pub mod smart;
@@ -53,7 +54,7 @@ use groovelint_core::album::group;
 use groovelint_core::check::{check, Covers, REQUIRED, RULES};
 use groovelint_core::config::{Config, CoverSource, Feature, Ignore, Online};
 use groovelint_core::cover::image_type;
-use groovelint_core::db::{Db, Library};
+use groovelint_core::db::{Column, Db, Library};
 use groovelint_core::i18n::{self, Language};
 use groovelint_core::journal::Plan;
 use groovelint_core::notify::Event;
@@ -809,6 +810,7 @@ fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/folder", get(folder))
+        .route("/folder/change", post(rename::in_folder))
         .route("/cover", get(cover))
         .route("/covers", get(covers::overview).post(covers::plan_all))
         .route("/covers/online", post(online_covers::change))
@@ -844,6 +846,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/files/outcome", get(files::outcome))
         .route("/files/suggest", get(files::suggest))
         .route("/files/name", post(files::from_name))
+        .route("/files/rename", post(rename::one))
         .route("/picture/{run}/{hash}", get(covers::picture))
         .route("/search", get(search::page))
         .route("/settings", get(settings).post(save_settings))
@@ -1006,6 +1009,9 @@ async fn index(State(app): State<Arc<App>>, uri: Uri, Query(filter): Query<Filte
 struct FolderQuery {
     lib: i64,
     folder: String,
+    #[serde(default)]
+    sort: Column,
+    desc: Option<String>,
 }
 
 async fn folder(State(app): State<Arc<App>>, Query(q): Query<FolderQuery>) -> Reply {
@@ -1041,7 +1047,19 @@ async fn folder(State(app): State<Arc<App>>, Query(q): Query<FolderQuery>) -> Re
                 "There is no music in this folder (any more)."
             )));
         }
-        Ok(html(ui::folder(&app, &view, lib, &q.folder, &albums)))
+        // a look into a few files is enough to know who works with them
+        let some = albums.iter().flat_map(|(a, _)| &a.files).take(5);
+        let place = ui::FolderPlace {
+            lib,
+            folder: &q.folder,
+            sort: q.sort,
+            desc: q.desc.is_some(),
+            locked: !view.config.may_write(&lib.path),
+            traktor: some
+                .into_iter()
+                .any(|f| edit::knows_traktor(&lib.path.join(&f.path))),
+        };
+        Ok(html(ui::folder(&app, &view, &place, &albums)))
     })
     .await
 }

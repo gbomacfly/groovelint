@@ -264,7 +264,7 @@ main.browser { max-width: none; display: grid; grid-template-columns: 15rem minm
 .field > label:first-child::first-letter { text-transform: uppercase; }
 .field > input[type=text], .field textarea { display: block; width: 100%; margin: 0; padding: .3rem .5rem; font-size: .92rem; background: var(--bg); }
 .field textarea { resize: vertical; }
-.field.changed > input[type=text], .field.changed textarea { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.field.changed > input[type=text], .field.changed .color input[type=text], .field.changed textarea { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
 .field.new { display: grid; grid-template-columns: 2fr 3fr; gap: .3rem; }
 .field.new > label:first-child { grid-column: 1 / -1; }
 .own > .fields { margin-top: .4rem; }
@@ -284,6 +284,37 @@ main.browser { max-width: none; display: grid; grid-template-columns: 15rem minm
 .others { margin: 0; overflow-wrap: anywhere; }
 .others dt { color: var(--muted); font-size: .8rem; }
 .others dd { margin: 0 0 .4rem; }
+.others > div { position: relative; }
+.field:has(> .tip) > label:first-child { display: inline; }
+.tip { font-size: .78rem; }
+.tip .mark { color: var(--accent); cursor: help; }
+.tip .bubble { display: none; position: absolute; z-index: 7; left: 0; right: 0; margin-top: 0; padding: .6rem .75rem; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--card); color: var(--text); font-size: .85rem; line-height: 1.4; box-shadow: 0 6px 20px rgb(0 0 0 / .18); }
+.tip:hover .bubble, .tip:focus-within .bubble { display: block; }
+.color { display: flex; gap: .4rem; }
+.color input[type=color] { flex: none; width: 2.6rem; height: auto; min-height: 2rem; padding: .15rem; cursor: pointer; }
+.color input[type=text] { flex: 1; min-width: 0; padding: .3rem .5rem; font-size: .92rem; background: var(--bg); }
+.color input:invalid { border-color: var(--error, #c33); }
+.panel details.rename { padding: 0; border: 0; font-size: inherit; }
+.rename > summary { display: flex; gap: .5rem; align-items: baseline; list-style: none; }
+.rename > summary::-webkit-details-marker { display: none; }
+.rename .pencil { color: var(--accent); font-size: 1.1rem; }
+.rename .cancel, .rename[open] .pencil { display: none; }
+.rename[open] .cancel { display: inline; margin-left: auto; flex: none; color: var(--accent); font-size: .85rem; }
+.rename > div { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: .3rem 0 .6rem; }
+.rename > div input[type=text] { flex: 1 1 12rem; min-width: 0; padding: .3rem .5rem; background: var(--bg); }
+.folder-tools { display: flex; flex-wrap: wrap; align-items: start; gap: .5rem; margin: 1rem 0 .5rem; }
+.tool > summary { list-style: none; width: fit-content; padding: .35rem .8rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card);
+  font-size: .9rem; cursor: pointer; }
+.tool > summary:hover { border-color: var(--accent); }
+.tool input[type=text], .tool select { max-width: 100%; box-sizing: border-box; }
+.tool > summary::-webkit-details-marker { display: none; }
+.tool { min-width: 0; }
+.tool[open] { flex: 1 1 100%; max-width: 44rem; }
+.tool form { margin-top: .5rem; padding: .9rem 1rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.tool form > * + * { margin-top: .6rem; }
+.sorted th a { color: inherit; text-decoration: none; white-space: nowrap; }
+.sorted th a:hover { text-decoration: underline; }
 #suggestions { position: absolute; z-index: 6; left: 0; right: 0; max-height: 15rem; overflow-y: auto; border: 1px solid var(--line);
   border-radius: 6px; background: var(--card); box-shadow: 0 6px 20px rgb(0 0 0 / .18); }
 #suggestions li { padding: .35rem .6rem; font-size: .92rem; cursor: pointer; }
@@ -408,7 +439,7 @@ main.wide { max-width: none; }
 .play { display: none; }
 .plays .play { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; padding: 0; border-radius: 50%; font-size: .75rem; line-height: 1; }
 .play.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-#files .c-picture { position: relative; }
+#files td.c-picture { position: relative; }
 #files .play { position: absolute; left: .6rem; top: 50%; width: 36px; height: 36px; transform: translateY(-50%); border: 0; border-radius: 4px;
   background: rgb(0 0 0 / .5); color: #fff; opacity: 0; }
 #files tr:hover .play, #files tr.cursor .play, #files .play.on { opacity: 1; }

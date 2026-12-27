@@ -3,6 +3,30 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.11.0] - 2026-12-27
+
+### Added
+- The list on the page of a folder can be sorted by every column. *Clear sorting*, there and in the file browser, leads back
+  to the order of the album. (#79)
+- *More fields* and *Other data* explain what the entries of other programs mean: who writes them and what for, with a
+  link. Known are, among others, Traktor, Serato, beaTunes, Mixed In Key, iTunes, Windows Media Player and ReplayGain. (#80)
+- Fields for colours, such as `beaTunes_COLOR`, have a colour picker, and nothing but a colour gets in. (#81)
+- Rename a file with the pencil behind its name in the file browser, or with `F2`. Lyrics and cue sheets come along, and
+  it can be undone. (#82)
+- *File name from the tags*, for the selected files in the file browser and for all files on the page of a folder, with six
+  patterns or your own, and a preview. (#82)
+- Load marker for Traktor: Traktor starts at the first tone when it loads a track, on the line of the beat grid nearest to
+  it. For files in which Traktor has left a beat grid, also as a step of an action group. (#83)
+
+### Changed
+- README and descriptions say what groovelint has become, with measured speeds. (#84)
+
+### Fixed
+- Selected files in the file browser stay selected when the list is sorted. (#79)
+- The head of the list in the file browser is no longer covered by a picture when scrolling. (#79)
+- Line breaks in *Other data* are line breaks, instead of `<U+000A>`. (#80)
+- A file can be renamed to the same name in other capitals. (#82)
+
 ## [0.10.0] - 2026-12-27
 
 ### Added

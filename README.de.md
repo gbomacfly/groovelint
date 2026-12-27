@@ -1,28 +1,53 @@
-# groovelint – ein Linter für deine Musiksammlung
+# groovelint
+
+**Deine Musiksammlung, in Ordnung.** Prüfen, taggen, sortieren, ergänzen und an Player und DJ-Software weitergeben.
 
 [![CI](https://github.com/gbomacfly/groovelint/actions/workflows/ci.yml/badge.svg)](https://github.com/gbomacfly/groovelint/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/gbomacfly/groovelint)](https://github.com/gbomacfly/groovelint/releases)
+[![Docker](https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ed?logo=docker&logoColor=white)](https://github.com/gbomacfly/groovelint/pkgs/container/groovelint)
+[![Anleitung](https://img.shields.io/badge/Anleitung-online-0b6b5d)](https://gbomacfly.github.io/groovelint/)
+[![Rust](https://img.shields.io/badge/made%20with-Rust-b7410e?logo=rust)](Cargo.toml)
+[![Sprachen](https://img.shields.io/badge/Sprachen-Deutsch%20%7C%20English-555)](docs/TRANSLATING.md)
+[![Lizenz](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 [English](README.md) · **Deutsch**
 
-Regeln für die Musiksammlung festlegen, Alben mit Verstößen sehen und nach einer Vorschau
-reparieren. Selbst gehostet, in Rust, auf Geschwindigkeit ausgelegt. Die Idee stammt von
-[bliss](https://www.blisshq.com/); groovelint ist ein eigenständiges Projekt und enthält
-keinen Code davon.
+groovelint ist eine selbst gehostete Web-App, die sich um deine Musiksammlung kümmert. Es findet, was nicht stimmt,
+behebt es nach einer Vorschau, ergänzt, was fehlt, legt neue Musik an ihren Platz und sagt deinen Playern Bescheid.
+Angefangen hat es als Linter, daher der Name.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/de/problems-dark.png">
   <img src="docs/images/de/problems-light.png" alt="Liste von Alben mit Problemen wie fehlenden Covern, Lücken in der Nummerierung und verschiedenen Schreibweisen">
 </picture>
 
-- **Prüfen:** fehlende Tags und Cover, beschädigte Dateien, unechte FLACs, Lücken, verschiedene Schreibweisen und mehr, jede Regel abschaltbar
-- **Reparieren:** Tags vieler Dateien ändern, Genres zusammenführen, Duplikate entfernen, Cover tauschen, Dateien in Ordner sortieren
-- **Ergänzen:** Alben mit MusicBrainz vergleichen, Cover online finden, Dateien am Klang erkennen, BPM und Tonart finden
-- **Nutzen:** Playlists, Smart Playlists, Player, Kopien für DJ-Software und USB-Sticks
+| | |
+|---|---|
+| **Prüfen** | 17 Regeln für Tags, Cover, Nummerierung, Schreibweisen, defekte Dateien und mehr, jede abschaltbar oder pro Ordner ausnehmbar |
+| **Beheben** | ein Klick für viele Probleme, Tag-Editor für Tausende Dateien, Genres, Cover, Umbenennen, Suchen und Ersetzen |
+| **Ergänzen** | Abgleich mit MusicBrainz, Erkennen am Klang, Cover aus dem Netz, BPM und Tonart |
+| **Aufräumen** | in Ordner nach deiner Vorlage sortieren, Duplikate am Klang finden, falsche FLACs entlarven |
+| **Automatisch** | Eingangsordner für neue Musik, Aktionsgruppen, Backups, Benachrichtigungen, API |
+| **Nutzen** | Suche, Seiten für Künstler und Alben, Player, Playlists, die sich selbst füllen, Kopien für USB-Sticks und DJ-Laufwerke |
+| **DJs** | erhält Cue-Punkte und Beatgrids von Traktor und Serato, setzt Load-Marker für Traktor, erklärt Felder anderer Programme |
+| **Verbinden** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Tdarr, Home Assistant |
+
+## Warum groovelint
+
+- **Nichts geht verloren.** Jede Änderung lässt sich zurücknehmen, auch Wochen später, und Werkzeuge für viele Dateien zeigen vorher eine Vorschau. Die neue Datei entsteht neben der
+  alten, wird mit ihr verglichen und nimmt in einem Schritt ihren Platz ein. Fällt mittendrin der Strom aus, bleibt eine ganze Datei.
+- **Was es nicht kennt, lässt es in Ruhe.** In MP3-Dateien bleibt alles außer dem geänderten Feld Byte für Byte gleich.
+- **Schnell.** 50.000 Tracks sind in Sekunden eingelesen, beim nächsten Mal in weniger als einer, siehe [Benchmarks](#benchmarks).
+- **Privat.** Liest nur, bis du Änderungen erlaubst, schickt nichts ins Internet, bis du es einschaltest, kein Konto, kein Tracking.
+- **Klein.** Ein Programm, in dem alles steckt, ohne weitere Dienste und ohne Datenbankserver. Im Standard-Image ist nur das.
+- **Man muss nicht suchen.** Jede Seite hat ihr Kapitel der Anleitung, auf Deutsch und Englisch, auch offline.
+- **Nur, was du willst.** Jede Funktion ist abschaltbar, beim ersten Start fragt ein Assistent.
+- **Alle gängigen Formate, lesen und schreiben:** MP3, FLAC, M4A, Ogg Vorbis, Opus, WAV, AIFF, AAC, APE, Musepack, WavPack,
+  DSF und DFF.
 
 > [!NOTE]
-> **Liest nur, bis du Änderungen erlaubst**, und schickt nichts ins Internet, bis du es einschaltest. Jede
-> Änderung hat eine Vorschau und lässt sich zurücknehmen. Plan: [Roadmap](docs/ROADMAP.de.md).
+> Die Idee stammt von [bliss](https://www.blisshq.com/); groovelint ist ein eigenständiges Projekt und enthält keinen Code davon.
+> Was als Nächstes kommt: [Roadmap](docs/ROADMAP.de.md) und [Meilensteine](https://github.com/gbomacfly/groovelint/milestones).
 
 <details>
 <summary>Mehr Bilder</summary>
@@ -65,6 +90,24 @@ Wie groovelint Dateien ändern darf, steht unter [Dateien ändern](#dateien-änd
 
 **Binaries** für Linux und macOS: [Releases](https://github.com/gbomacfly/groovelint/releases).
 Aus dem Quellcode: `cargo install --git https://github.com/gbomacfly/groovelint groovelint`.
+
+## Benchmarks
+
+50.012 Tracks in 4.119 Alben, auf zwei Kernen eines gemieteten Servers (Xeon, 2,1 GHz):
+
+| | |
+|---|---|
+| Erster Scan, alle Tags und Cover | 1,6 s |
+| Erneuter Scan ohne Änderungen | 0,3 s |
+| Alle Regeln prüfen | 0,3 s |
+| Seite mit allen Problemen | 1 ms |
+| Dateibrowser, nach Genre gruppiert | 17 ms |
+| Suche über alles | 0,14 s |
+| Speicher des Servers nach alldem | 80 MB |
+| Datenbank | 13 MB |
+
+Das sind künstliche Dateien mit wenig Ton, die schon im Cache des Systems lagen. Die Zahlen zeigen also, was groovelint selbst
+braucht. Bei echter Musik wartet der erste Scan vor allem auf das Laufwerk. Selbst messen: `bench/scan.sh 50000`.
 
 ## Benutzung
 
@@ -139,7 +182,7 @@ Auf Wunsch zeigt sie auch, was MusicBrainz und Wikipedia wissen. Mehr in der
 
 **Dateien** ist ein Dateibrowser mit Tag-Editor: Dateien mit Maus oder Tastatur wählen, rechts
 die Tags ändern, mit einem Klick zurücknehmen. Werkzeuge für viele Dateien: Suchen und Ersetzen,
-Groß- und Kleinschreibung, Aufräumen, Felder kopieren und zusammensetzen, Tracks nummerieren.
+Groß- und Kleinschreibung, Aufräumen, Felder kopieren und zusammensetzen, Tracks nummerieren, Dateien nach ihren Tags benennen.
 Mit dem Player kannst du sie anhören.
 
 **Aktionen** sind mehrere dieser Schritte unter einem Namen, mit einer Vorschau und einem Undo.

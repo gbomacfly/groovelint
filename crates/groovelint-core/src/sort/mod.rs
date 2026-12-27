@@ -757,8 +757,10 @@ pub fn plan_but(
 pub fn relocate(library: &Path, files: &[File], mut moves: Vec<(PathBuf, PathBuf)>) -> Vec<Plan> {
     let mut taken: HashSet<String> = files.iter().map(|f| lower(&f.path)).collect();
     moves.retain(|(from, to)| {
-        let free = library.join(to).symlink_metadata().is_err();
-        from != to && to.to_str().is_some() && free && taken.insert(lower(to))
+        // "rock.mp3" can become "Rock.mp3", also on a drive to which both are the same
+        let same = lower(from) == lower(to);
+        let free = same || library.join(to).symlink_metadata().is_err();
+        from != to && to.to_str().is_some() && free && (taken.insert(lower(to)) || same)
     });
     let map: HashMap<&Path, &Path> = moves
         .iter()
@@ -767,6 +769,109 @@ pub fn relocate(library: &Path, files: &[File], mut moves: Vec<(PathBuf, PathBuf
     let more = companions(library, files, &map);
     moves.extend(more);
     place_plans(library, &moves)
+}
+
+/// Patterns for names of files, for choosing.
+pub const NAMES: [&str; 6] = [
+    "[<disc>-]<track> - <title>",
+    "[<disc>-]<track> - <artist> - <title>",
+    "<artist> - <title>",
+    "[<disc>-]<track>-<title>",
+    "<title>",
+    "<album artist> - <album> - [<disc>-]<track> - <title>",
+];
+
+/// New names for `some` of the files from their tags; they stay in their folders. `kept`:
+/// what must keep its name.
+pub fn rename(
+    library: &Path,
+    files: &[File],
+    some: &HashSet<PathBuf>,
+    pattern: &str,
+    kept: impl Fn(&Path) -> bool,
+) -> Result<(Vec<Plan>, Vec<String>), String> {
+    if pattern.contains('/') {
+        return Err(t!("A name has no “/”. To move files, use the page “Sort”.").to_owned());
+    }
+    let template = Template::parse(pattern)?;
+    let mut moves = Vec::new();
+    let mut left_out = Vec::new();
+    for a in &album::group(files) {
+        if !a.files.iter().any(|f| some.contains(&f.path)) {
+            continue;
+        }
+        let discs: BTreeSet<Option<u32>> = a
+            .tracks()
+            .map(|(f, t)| number(disc_of(f, t).as_deref()))
+            .collect();
+        let several = discs.len() > 1 || discs.iter().any(|d| *d > Some(1));
+        let common = Common::of(a);
+        for f in a.files.iter().filter(|f| some.contains(&f.path)) {
+            let mut leave = |why: &str| {
+                left_out.push(format!("{}: {why}", f.path.display()));
+            };
+            if kept(&f.path) {
+                leave(t!("this folder stays as it is, see the settings"));
+                continue;
+            }
+            let mut t = match &f.track {
+                Ok(t) => t.clone(),
+                Err(e) => {
+                    leave(&t!("cannot be read: {}", e));
+                    continue;
+                }
+            };
+            t.disc_number = match several {
+                true => disc_of(f, &t),
+                false => None,
+            };
+            let new = match a.kind {
+                Kind::Loose => Common::single(&t).fill(&template, f, &t),
+                _ => common.fill(&template, f, &t),
+            };
+            match new {
+                Ok(name) => moves.push((f.path.clone(), f.path.with_file_name(name))),
+                Err(e) => leave(&e),
+            }
+        }
+    }
+    moves.retain(|(from, to)| from != to);
+    let plans = relocate(library, files, moves.clone());
+    let planned: BTreeSet<&Path> = plans.iter().map(|p| p.path.as_path()).collect();
+    for (from, to) in moves.iter().filter(|(f, _)| !planned.contains(f.as_path())) {
+        left_out.push(format!(
+            "{}: {}",
+            from.display(),
+            t!("there is already {}", to.display())
+        ));
+    }
+    Ok((plans, left_out))
+}
+
+/// Another name for one file, as typed, without its ending. What belongs to it comes along.
+pub fn rename_one(
+    library: &Path,
+    files: &[File],
+    file: &Path,
+    typed: &str,
+) -> Result<(PathBuf, Vec<Plan>), String> {
+    let typed = typed.trim();
+    if typed.contains('/') {
+        return Err(t!("A name has no “/”. To move files, use the page “Sort”.").to_owned());
+    }
+    let mut new = name(typed).ok_or(t!("Enter a name."))?;
+    if let Some(e) = file.extension() {
+        new = format!("{new}.{}", e.to_string_lossy());
+    }
+    let to = file.with_file_name(new);
+    if to == file {
+        return Err(t!("The file has this name already.").to_owned());
+    }
+    let plans = relocate(library, files, vec![(file.to_path_buf(), to.clone())]);
+    if plans.is_empty() {
+        return Err(t!("there is already {}", to.display()));
+    }
+    Ok((to, plans))
 }
 
 fn place_plans(library: &Path, moves: &[(PathBuf, PathBuf)]) -> Vec<Plan> {

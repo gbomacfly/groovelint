@@ -375,6 +375,36 @@
         "title": "Tracks in the order of the album, and saved changes are visible",
         "body": "Sorted by disc and track number. After saving, open pages show the new state.",
         "done": true
+      },
+      {
+        "title": "Sort the page of a folder by every column",
+        "body": "A click on a column sorts, a button leads back to the order of the album, also in the file browser.",
+        "done": true
+      },
+      {
+        "title": "Explain the fields and data of other programs",
+        "body": "Who writes TRAKTOR4, iTunNORM or SpectralSpreadMean, and what for, with a link.",
+        "done": true
+      },
+      {
+        "title": "Colour picker for fields with a colour",
+        "body": "Such as beaTunes_COLOR. Nothing but a colour is accepted.",
+        "done": true
+      },
+      {
+        "title": "Rename files by hand and from their tags",
+        "body": "A pencil behind the name in the file browser, and patterns for many files, also on the page of a folder.",
+        "done": true
+      },
+      {
+        "title": "Load marker for Traktor",
+        "body": "On the line of the beat grid nearest to the first tone, with preview and undo.",
+        "done": true
+      },
+      {
+        "title": "README and descriptions that say what groovelint has become",
+        "body": "More than a linter by now. Advantages, benchmarks, badges and topics.",
+        "done": true
       }
     ]
   },

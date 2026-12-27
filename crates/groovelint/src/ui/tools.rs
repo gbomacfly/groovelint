@@ -4,6 +4,7 @@ use super::*;
 use groovelint_core::edit::id3v1::Sync;
 use groovelint_core::edit::Field;
 use groovelint_core::i18n::tr;
+use groovelint_core::sort;
 use groovelint_core::t;
 
 pub fn id(f: Field) -> String {
@@ -134,6 +135,7 @@ pub fn all(several: bool) -> Vec<(&'static str, &'static str, Html)> {
             }
         },
     ));
+    out.push(("load", t!("Load marker for Traktor"), load()));
     if several {
         out.push((
             "number",
@@ -146,6 +148,29 @@ pub fn all(several: bool) -> Vec<(&'static str, &'static str, Html)> {
         ));
     }
     out
+}
+
+/// Where Traktor starts when it loads a track.
+pub fn load() -> Html {
+    html! {
+        p .hint { (t!("Traktor then starts at the first tone when it loads the track: on the line of the beat grid nearest to it. Needs a beat grid from Traktor in the file.")) }
+        (check("l.replace", t!("Move the marker where there is one already"), false))
+        p .hint {
+            (t!("In Traktor, “Initially cue to Load Marker” has to be on. For tracks that are in its collection already, Traktor may keep what it knows; try it with one first."))
+            " " a href="https://www.native-instruments.com/ni-tech-manuals/traktor-pro-manual/en/advanced-usage-tutorials" target="_blank" rel="noreferrer" { (t!("Manual of Traktor")) }
+        }
+    }
+}
+
+/// New names from the tags.
+pub fn rename() -> Html {
+    html! {
+        select .wide name="n.pattern" aria-label=(t!("Pattern")) {
+            @for s in sort::NAMES { option value=(s) { (s) } }
+        }
+        input .wide type="text" name="n.custom" placeholder=(t!("or your own pattern")) aria-label=(t!("Your own pattern")) spellcheck="false";
+        p .hint { (t!("What stands in [ ] is left out if the tag is empty, the disc also if there is only one. The files stay in their folder; lyrics and cue sheets come along.")) }
+    }
 }
 
 /// Only for groups; in the file browser one simply types.
