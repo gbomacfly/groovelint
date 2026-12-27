@@ -111,7 +111,7 @@ fn settings(c: &Duplicates, apart: usize) -> Html {
                     legend { (t!("What stays")) }
                     p .muted { (t!("Without a wish of yours: lossless before lossy, then the higher quality, then the file with more tags, then the older one.")) }
                     label { (t!("File types that stay first, such as aiff, flac")) input type="text" name="formats" value=(c.formats.join(", ")) spellcheck="false"; }
-                    label { (t!("Folders whose files stay first, one per line")) textarea name="folders" rows="3" spellcheck="false" { (c.folders.join("\n")) } }
+                    label { (t!("Folders whose files stay first, one per line")) textarea name="folders" data-folders="relative" rows="3" spellcheck="false" { (c.folders.join("\n")) } }
                 }
                 fieldset {
                     legend { (t!("Trash")) }

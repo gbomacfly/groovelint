@@ -64,7 +64,7 @@ pub fn index(app: &App, view: &View, rows: &[Row], counts: &[(usize, i64)]) -> H
                 (smart::overview(&lists.automatic, counts))
                 h2 { (t!("New playlists")) }
                 form .add method="post" action="/playlists/settings" {
-                    label { (t!("Folder, relative to the music folder")) input type="text" name="folder" value=(lists.folder) spellcheck="false"; }
+                    label { (t!("Folder, relative to the music folder")) input type="text" name="folder" data-folders="relative" value=(lists.folder) spellcheck="false"; }
                     label { (t!("Format")) (formats("format", lists.format, &Format::ALL)) }
                     p .muted { (t!("M3U8 fits most programs. Smart playlists need M3U8 or M3U.")) }
                     button { (t!("Save")) }

@@ -120,6 +120,113 @@ if (activity) {
   }, 2000);
 }
 
+// how long ago something was is not enough to find it again
+for (const time of document.querySelectorAll("time[data-at]")) {
+  const at = new Date(time.dataset.at * 1000);
+  const today = at.toDateString() === new Date().toDateString();
+  const day = today ? {} : { day: "2-digit", month: "2-digit", year: "numeric" };
+  time.dateTime = at.toISOString();
+  time.textContent = at.toLocaleString(document.documentElement.lang, { ...day, hour: "2-digit", minute: "2-digit" });
+}
+// the server may live in another time zone
+const from = document.querySelector('.since input[name="from"]');
+from?.form.addEventListener("submit", () => {
+  from.form.elements.at.value = Math.floor(new Date(from.value).getTime() / 1000);
+});
+// genres that are probably the same
+for (const pick of document.querySelectorAll("[data-pick]")) {
+  pick.hidden = false;
+  pick.addEventListener("click", () => {
+    const own = new Set(pick.closest("li").querySelectorAll("input"));
+    for (const box of pick.form.querySelectorAll('input[name="genre"]')) box.checked = own.has(box);
+    pick.form.elements.target.value = pick.dataset.pick;
+    pick.form.querySelector("button.primary").focus();
+    edited = true;
+  });
+}
+
+// choosing a folder instead of typing it
+let chooser;
+function chooseFolder(field) {
+  const many = field.matches("textarea");
+  const lines = () => field.value.split("\n").map((l) => l.trim()).filter(Boolean);
+  const make = (tag, props, ...inner) => {
+    const e = Object.assign(document.createElement(tag), props);
+    e.append(...inner);
+    return e;
+  };
+  chooser?.remove();
+  const way = make("p", { className: "way" });
+  const list = make("ul", {});
+  const close = make("button", { type: "button", textContent: many ? _("Done") : _("Cancel") });
+  chooser = make("dialog", { className: "chooser" }, make("h2", { textContent: _("Choose a folder") }), way, list, make("div", { className: "actions" }, close));
+  close.onclick = () => chooser.close();
+  chooser.addEventListener("close", () => field.focus());
+  const value = (f) => f[field.dataset.folders];
+  const plus = (f) => {
+    const b = make("button", { type: "button", className: "plus" });
+    const show = () => {
+      const there = many && lines().includes(value(f));
+      b.textContent = there ? "✓" : "+";
+      b.classList.toggle("on", there);
+      b.title = there ? _("Remove {}", f.name) : _("Choose {}", f.name);
+      b.setAttribute("aria-label", b.title);
+    };
+    b.onclick = () => {
+      if (many) {
+        const all = lines();
+        field.value = (all.includes(value(f)) ? all.filter((l) => l !== value(f)) : [...all, value(f)]).join("\n");
+      } else {
+        field.value = value(f);
+      }
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      many ? show() : chooser.close();
+    };
+    show();
+    return b;
+  };
+  const open = async (at) => {
+    let found;
+    try {
+      const answer = await fetch(`${base}/folders?at=${encodeURIComponent(at)}`);
+      if (answer.status === 401) return location.reload();
+      // a folder that is not there any more: from the beginning
+      if (!answer.ok) return at ? open("") : list.replaceChildren(make("li", { textContent: _("There are no folders here.") }));
+      found = await answer.json();
+    } catch {
+      return list.replaceChildren(make("li", { textContent: _("Server not reachable") }));
+    }
+    const link = (f) => make("button", { type: "button", className: "open", textContent: f.name, onclick: () => open(f.whole) });
+    way.replaceChildren(...found.way.flatMap((f, i) => (i ? [" / ", link(f)] : [link(f)])));
+    // the folder one is in; the whole music as a relative path would be empty
+    const here = found.way.at(-1);
+    if (here && value(here)) way.append(" ", plus(here));
+    const rows = found.folders.map((f) => make("li", {}, link(f), value(f) ? plus(f) : ""));
+    list.replaceChildren(...(rows.length ? rows : [make("li", { className: "muted", textContent: _("There are no folders here.") })]));
+    list.scrollTop = 0;
+  };
+  document.body.append(chooser);
+  chooser.showModal();
+  // where the last one is, if the whole path is known
+  const last = many ? lines().at(-1) : "";
+  open(last?.startsWith("/") ? last.replace(/\/[^/]*\/?$/, "") : "");
+}
+for (const field of document.querySelectorAll("[data-folders]")) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "choose";
+  // in a row of fields there is only room for the sign
+  const tight = field.closest(".merge");
+  button.textContent = tight ? "+" : "+ " + _("Choose a folder");
+  if (tight) button.setAttribute("aria-label", (button.title = _("Choose a folder")));
+  button.addEventListener("click", (e) => {
+    e.preventDefault();
+    chooseFolder(field);
+  });
+  // beside the label, so that a click on its text does not press the button
+  (field.closest("label") ?? field).after(button);
+}
+
 // the search for everything: "/" or Ctrl+K
 const seek = document.getElementById("seek");
 document.addEventListener("keydown", (e) => {

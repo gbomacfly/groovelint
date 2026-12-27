@@ -23,6 +23,7 @@ pub mod programs;
 pub mod quality;
 pub mod search;
 pub mod setup;
+pub mod since;
 pub mod smart;
 pub mod sort;
 pub mod sound;
@@ -472,11 +473,11 @@ fn tag(value: Option<&str>) -> Html {
     let spaces = |s: &str| "␣".repeat(s.chars().count());
     html! {
         @if v.contains('\0') { (visible(&v.replace('\0', " / "))) }
-        @else if core.is_empty() { mark { (spaces(v)) } }
+        @else if core.is_empty() { mark title=(t!("Space at the beginning or the end")) { (spaces(v)) } }
         @else {
-            @if start > 0 { mark { (spaces(&v[..start])) } }
+            @if start > 0 { mark title=(t!("Space at the beginning or the end")) { (spaces(&v[..start])) } }
             (visible(core))
-            @if start + core.len() < v.len() { mark { (spaces(&v[start + core.len()..])) } }
+            @if start + core.len() < v.len() { mark title=(t!("Space at the beginning or the end")) { (spaces(&v[start + core.len()..])) } }
         }
     }
 }
@@ -995,6 +996,9 @@ pub fn genres(app: &App, view: &View) -> Html {
     for (genre, n) in view.report.genres.iter().filter(|(g, _)| !g.is_empty()) {
         groups.entry(key(genre)).or_default().push((genre, *n));
     }
+    let alike = groups.values().filter(|g| g.len() > 1).count();
+    let names = groovelint_core::genre::similar(&view.report.genres);
+    let spaces = (view.report.genres.keys()).any(|g| g.trim() != g && !g.trim().is_empty());
     let returned: usize = (c.genre_map.keys())
         .filter_map(|g| view.report.genres.get(g))
         .sum();
@@ -1044,6 +1048,14 @@ pub fn genres(app: &App, view: &View) -> Html {
                         }
                         button .primary { (t!("Preview")) }
                     }
+                    @if alike > 0 {
+                        div .legend .row {
+                            span .swatch aria-hidden="true" {}
+                            span { (t!("Highlighted: probably the same genre in different spellings, {} times here. The arrow ticks them and fills in the name.", alike)) }
+                            a .button href="/genres/mapping?suggest=1" { (t!("Merge all of them at once")) }
+                        }
+                    }
+                    @if spaces { p .legend { mark { "␣" } " " (t!("This mark is a space at the beginning or the end, which is invisible otherwise.")) } }
                     ul .genres {
                         @if without > 0 {
                             li {
@@ -1061,6 +1073,9 @@ pub fn genres(app: &App, view: &View) -> Html {
                                         span { (tag(Some(genre))) " " span .muted { (n) } }
                                     }
                                 }
+                                @if let Some(name) = group.iter().find_map(|(g, _)| names.get(*g)).filter(|_| group.len() > 1) {
+                                    button .pick type="button" data-pick=(name) hidden title=(t!("Tick these spellings and enter “{}” as the new genre", visible(name))) { "→ " (visible(name)) }
+                                }
                             }
                         }
                     }
@@ -1073,7 +1088,7 @@ pub fn genres(app: &App, view: &View) -> Html {
 fn folder_input(value: &str) -> Html {
     html! {
         label { (t!("Only in this folder"))
-            input type="text" name="folder" value=(value) placeholder=(t!("everywhere")) autocomplete="off";
+            input type="text" name="folder" value=(value) placeholder=(t!("everywhere")) autocomplete="off" data-folders="relative";
         }
     }
 }
@@ -1286,6 +1301,23 @@ fn pager(url: &str, current: usize, pages: usize) -> Html {
     }
 }
 
+/// One below the other, also on wide monitors: the order is what matters.
+fn log<'a>(runs: impl IntoIterator<Item = &'a Run>) -> Html {
+    html! {
+        ol .log {
+            @for r in runs {
+                li {
+                    a href={ "/changes/" (r.id) } {
+                        span .when { (ago(r.when())) time data-at=(r.when()) {} }
+                        strong { (visible(&r.title)) }
+                        span .muted { (run_state(r)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn runs(app: &App, view: &View, runs: &[Run], current: usize, pages: usize) -> Html {
     page(
         t!("Changes"),
@@ -1294,21 +1326,20 @@ pub fn runs(app: &App, view: &View, runs: &[Run], current: usize, pages: usize) 
             main {
                 h1 { (t!("Changes")) }
                 @if runs.is_empty() { p .muted { (t!("Nothing has been changed yet.")) } }
-                ul .albums {
-                    @for r in runs {
-                        li {
-                            a href={ "/changes/" (r.id) } {
-                                strong { (visible(&r.title)) }
-                                small { (ago(r.created)) }
-                            }
-                            span { (run_state(r)) }
-                        }
-                    }
-                }
+                @if runs.iter().any(crate::server::since::possible) || current > 0 { (since::form()) }
+                (log(runs))
                 (pager("/changes", current, pages))
             }
         },
     )
+}
+
+/// What there is beside a change.
+pub struct Around {
+    /// So many files belong in another folder now.
+    pub elsewhere: usize,
+    /// Whether something was changed after it.
+    pub later: bool,
 }
 
 pub fn run(
@@ -1318,7 +1349,7 @@ pub fn run(
     changes: &[Change],
     folders: &BTreeMap<PathBuf, usize>,
     current: usize,
-    elsewhere: usize,
+    &Around { elsewhere, later }: &Around,
 ) -> Html {
     let url = format!("/changes/{}", run.id);
     let here = match current {
@@ -1398,6 +1429,7 @@ pub fn run(
                     }
                     @if done > 0 {
                         (action("undo", None, "", &t!("Undo all {}", done), busy || !locked.is_empty()))
+                        @if later { a .button href={ "/changes/since?run=" (run.id) } { (t!("Undo this and everything after it")) } }
                     }
                     @if !run.started { (action("discard", None, "", t!("Discard"), false)) }
                 } }

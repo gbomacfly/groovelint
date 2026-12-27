@@ -265,6 +265,10 @@ do not have yet, change or remove entries, fill in similar spellings, or edit th
 preview* shows what would happen to them. Upper and lower case matter: `techno` and `Techno` are two
 genres.
 
+**Highlighted genres** are probably the same one in different spellings, such as `Techno` and `techno`. The arrow below them ticks
+the group and fills in the most frequent spelling. *Merge all of them at once* leads to the mapping with all groups filled
+in. The mark `␣` is a space at the beginning or the end of a genre.
+
 A list of allowed genres under *Settings* switches on the rule `genre-unknown`.
 
 ## Tags from file names
@@ -572,7 +576,7 @@ again. Protect folders that [Lidarr](#lidarr) manages: it would take moved files
 a folder of its own for each album, so use *Artist first* there.
 
 **Folders that stay as they are:** Under *Other programs → Rules* you can name folders in which nothing is moved, with the
-whole path as groovelint sees it, such as `/music/Lidarr`. That is for music that another program manages, and for
+whole path as groovelint sees it, such as `/music/Lidarr`, or choose them with `+`. That is for music that another program manages, and for
 recordings of your own to which other programs refer. Folders in it are included, and tags can still be changed. The page
 *Sort* lists them.
 
@@ -789,6 +793,11 @@ written before you confirm.
 *Changes* lists every run with its files. You can undo a single file or the whole run, even after a
 restart or months later. If another program has changed the file since, groovelint refuses and leaves
 it alone.
+
+**Everything since a point in time:** *Take back several* on the same page offers the last hour, 3 hours or 24 hours, or a day
+and time of your choice. What counts is when a change was applied. You see the list first, then the changes go back one
+after the other, the last one first. To go back to just before a certain change, open it and choose *Undo this and
+everything after it*.
 
 ## Activity
 

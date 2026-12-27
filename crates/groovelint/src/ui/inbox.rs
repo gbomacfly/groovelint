@@ -160,7 +160,7 @@ pub fn edit(app: &App, view: &View, i: &Inbox, f: &Form<'_>) -> Html {
                     div .cards {
                         fieldset {
                             legend { (t!("Folder")) }
-                            label { (t!("Folder, relative to the music folder")) input .wide type="text" name="folder" required value=(i.folder) placeholder=(t!("for example: Inbox/Techno")) spellcheck="false"; }
+                            label { (t!("Folder, relative to the music folder")) input .wide type="text" name="folder" data-folders="relative" required value=(i.folder) placeholder=(t!("for example: Inbox/Techno")) spellcheck="false"; }
                             p .muted { (t!("It is created if it is not there. It can be on another drive: in Docker, mount it into the music folder, for example")) " " code { "./consume:/music/Consume" } "." }
                             label { (t!("Wait until nothing has changed for so many minutes")) input type="number" name="quiet" min="0" max="10000" required value=(i.quiet_minutes); }
                             p .muted { (t!("So that nothing happens to an album that is still being copied. Files such as .part always wait.")) }
@@ -209,7 +209,7 @@ pub fn edit(app: &App, view: &View, i: &Inbox, f: &Form<'_>) -> Html {
                                 select name="sort" { @for t in Target::ALL { option value=(t.id()) selected[t == i.sort] { (target(&t)) } } }
                             }
                             p .muted { (t!("Other templates than those of the page “Sort” only make sense if you do not have files in other places reported or sorted there.")) }
-                            label { (t!("Folder for unclear files, relative to the music folder")) input .wide type="text" name="unclear" value=(i.unclear) placeholder=(t!("empty: they stay in the inbox")) spellcheck="false"; }
+                            label { (t!("Folder for unclear files, relative to the music folder")) input .wide type="text" name="unclear" data-folders="relative" value=(i.unclear) placeholder=(t!("empty: they stay in the inbox")) spellcheck="false"; }
                         }
                     }
                     div .actions {

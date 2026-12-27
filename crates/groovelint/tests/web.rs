@@ -2256,6 +2256,7 @@ fn new_files_are_sorted() {
     let run = s.get("/changes").body;
     let run = run
         .split("href=\"/changes/")
+        .filter(|p| !p.starts_with("since"))
         .nth(1)
         .unwrap()
         .split('"')
@@ -4578,6 +4579,106 @@ fn inbox_as_consume_folder() {
     s.wait_until_idle();
     wait_for("the empty folder stays", || inbox.is_dir());
     assert!(s.get("/changes").body.contains("recognized by sound"));
+}
+
+/// Several changes of the same file go back in the right order, to the last byte.
+#[test]
+fn take_back_since() {
+    let s = Server::start(1);
+    s.allow_changes();
+    let file = s.music().join("Since/a.mp3");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, SILENCE).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let save = |old: &str, new: &str| {
+        let form = [
+            ("file", "1:Since/a.mp3"),
+            ("action", "save"),
+            ("o.title", old),
+            ("f.title", new),
+        ];
+        let run = change(&s, &form)["run"].to_string();
+        s.wait_until_idle();
+        run
+    };
+    save("", "One");
+    let one = fs::read(&file).unwrap();
+    let second = save("One", "Two");
+    save("Two", "Three");
+
+    // this one and what came after it
+    let page = s.get(&format!("/changes/since?run={second}")).body;
+    assert!(page.contains("2 changes go back"), "{page}");
+    assert!(s.get("/changes").body.contains("/changes/since?minutes=60"));
+    assert!(s
+        .get(&format!("/changes/{second}"))
+        .body
+        .contains("/changes/since?run="));
+    let ids = |page: &str| -> Vec<(String, String)> {
+        let all = page.split("name=\"run\" value=\"").skip(1);
+        all.map(|p| ("run".into(), p.split('"').next().unwrap().into()))
+            .collect()
+    };
+    let undo = |page: &str| {
+        let ids = ids(page);
+        let form: Vec<(&str, &str)> = ids.iter().map(|(a, b)| (&**a, &**b)).collect();
+        assert_eq!(s.post("/changes/since", &encode(&form)).status, 303);
+        s.wait_until_idle();
+    };
+    undo(&page);
+    assert!(fs::read(&file).unwrap() == one);
+
+    // everything
+    let page = s.get("/changes/since?minutes=60").body;
+    assert_eq!(ids(&page).len(), 1);
+    undo(&page);
+    // the empty tag it began with is gone, the sound is the same
+    assert!(fs::read(&file).unwrap() == SILENCE[20..]);
+    assert!(s
+        .get("/changes/since?from=2020-01-01T10:00")
+        .body
+        .contains("nothing has been changed"));
+    assert!(s
+        .get("/changes/since?at=99999999999")
+        .body
+        .contains("nothing has been changed"));
+    for wrong in ["", "?from=x", "?run=999"] {
+        assert_eq!(s.get(&format!("/changes/since{wrong}")).status, 400);
+    }
+
+    // folders to choose from
+    let found: serde_json::Value = serde_json::from_str(&s.get("/folders").body).unwrap();
+    let all = found["folders"].as_array().unwrap();
+    assert!(all.iter().any(|f| f["relative"] == "Since"), "{found}");
+    assert_eq!(s.get("/folders?at=/").status, 404);
+}
+
+/// Genres that look the same are explained, not only coloured.
+#[test]
+fn similar_genres_say_why() {
+    let s = Server::start(1);
+    let folder = s.music().join("Similar");
+    fs::create_dir_all(&folder).unwrap();
+    for (n, genre) in ["Techno", "techno", " Techno", " Techno"]
+        .iter()
+        .enumerate()
+    {
+        let file = folder.join(format!("{n}.mp3"));
+        fs::write(&file, SILENCE).unwrap();
+        edit::write(
+            &file,
+            1,
+            &[(Field::Genre, vec![(*genre).to_owned()])].into(),
+        )
+        .unwrap();
+    }
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let page = s.get("/genres").body;
+    assert!(page.contains("Highlighted: probably the same genre"));
+    assert!(page.contains("data-pick=\"Techno\""));
+    assert!(page.contains("This mark is a space"));
 }
 
 /// Tracks are listed as on the album, and who saves something sees that.

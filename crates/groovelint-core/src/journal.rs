@@ -296,9 +296,19 @@ pub struct Run {
     pub counts: Vec<(Status, usize)>,
     /// Since when it can no longer be undone, because the data is gone; 0: it is there.
     pub cleaned: i64,
+    /// When it was applied last; 0: never.
+    pub applied: i64,
 }
 
 impl Run {
+    /// When it changed files, or when the preview was made.
+    pub fn when(&self) -> i64 {
+        match self.started {
+            true => self.applied,
+            false => self.created,
+        }
+    }
+
     pub fn count(&self, status: Status) -> usize {
         let found = self.counts.iter().find(|(s, _)| *s == status);
         found.map_or(0, |(_, n)| *n)
@@ -553,11 +563,27 @@ impl Db {
         Ok(out)
     }
 
+    /// What was applied at that time or later, the last one first. Only that order leads
+    /// back when several of them changed the same file.
+    pub fn runs_since(&self, time: i64) -> Result<Vec<Run>> {
+        let sql =
+            "SELECT id FROM run WHERE started = 1 AND applied >= ?1 ORDER BY applied DESC, id DESC";
+        let mut q = self.conn.prepare(sql)?;
+        let ids = q.query_map([time], |r| r.get(0))?;
+        let ids: Vec<i64> = ids.collect::<rusqlite::Result<_>>()?;
+        let runs = ids.into_iter().map(|id| self.run(id));
+        Ok(runs
+            .collect::<Result<Vec<_>>>()?
+            .into_iter()
+            .flatten()
+            .collect())
+    }
+
     pub fn run(&self, id: i64) -> Result<Option<Run>> {
         let run = self
             .conn
             .query_row(
-                "SELECT created, title, started, remember, cleaned FROM run WHERE id = ?1",
+                "SELECT created, title, started, remember, cleaned, applied FROM run WHERE id = ?1",
                 [id],
                 |r| {
                     Ok(Run {
@@ -568,6 +594,7 @@ impl Db {
                         remember: split(&r.get::<_, String>(3)?),
                         counts: Vec::new(),
                         cleaned: r.get(4)?,
+                        applied: r.get(5)?,
                     })
                 },
             )

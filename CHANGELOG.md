@@ -3,6 +3,26 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.13.0] - 2026-12-27
+
+### Added
+- Take back everything since a point in time: the last hour, 3 hours or 24 hours, or since a day and time of your choice, under
+  *Changes → Take back several*. On the page of a change, *Undo this and everything after it*. You see before what goes
+  back. (#123)
+- Folders can be chosen instead of typed, with `+`, wherever a folder of your music is asked for: folders that stay as they are,
+  *Only in this folder*, inboxes, playlists and duplicates. (#125)
+
+### Changed
+- *Genres* says why some are highlighted: they are probably the same genre in different spellings. One click ticks such a group
+  and fills in the name, or all of them are merged at once. The mark for spaces is explained as well. (#124)
+- *Changes* shows the time of day, too, and when something was applied instead of when its preview was made. (#123)
+
+### Fixed
+- Among similar genres, a spelling with a space around it is never suggested as the new name. (#124)
+- On wide monitors, *Changes* is a list again, one below the other with time, title and result, instead of two columns next to
+  each other. *Problems* gets a second column only from nine albums. Single boxes and input fields no longer stretch across
+  the whole monitor. (#122)
+
 ## [0.12.0] - 2026-12-27
 
 ### Added

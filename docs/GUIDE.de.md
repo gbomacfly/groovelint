@@ -271,6 +271,10 @@ Zuordnung als Text bearbeiten (`Techhouse → Tech House`, eine pro Zeile), zum 
 Speichern ändert keine Dateien, *Speichern und Vorschau* zeigt, was mit ihnen passieren würde. Groß- und
 Kleinschreibung zählt: `techno` und `Techno` sind zwei Genres.
 
+**Farbig hinterlegte Genres** sind vermutlich dasselbe in verschiedenen Schreibweisen, etwa `Techno` und `techno`. Der Pfeil
+darunter hakt die Gruppe an und trägt die häufigste Schreibweise ein. *Alle auf einmal zusammenführen* öffnet die Zuordnung,
+in der alle Gruppen schon eingetragen sind. Das Zeichen `␣` ist ein Leerzeichen am Anfang oder Ende eines Genres.
+
 Eine Liste erlaubter Genres unter *Einstellungen* schaltet die Regel `genre-unknown` ein.
 
 ## Tags aus Dateinamen
@@ -587,7 +591,7 @@ Dateien neu suchen. Schütz Ordner, die [Lidarr](#lidarr) verwaltet: Es hielte v
 fehlend. Jellyfin will für jedes Album einen eigenen Ordner; nimm dort *Künstler zuerst*.
 
 **Ordner, die bleiben, wie sie sind:** Unter *Andere Programme → Regeln* kannst du Ordner nennen, in denen nichts
-verschoben wird, mit dem ganzen Pfad, wie groovelint ihn sieht, zum Beispiel `/music/Lidarr`. Das ist für Musik gedacht,
+verschoben wird, mit dem ganzen Pfad, wie groovelint ihn sieht, zum Beispiel `/music/Lidarr`, oder mit `+` auswählen. Das ist für Musik gedacht,
 die ein anderes Programm verwaltet, und für eigene Aufnahmen, auf die andere Programme verweisen. Unterordner sind
 dabei, und Tags lassen sich weiter ändern. Die Seite *Sortieren* führt sie auf.
 
@@ -812,6 +816,11 @@ Vor deiner Bestätigung wird nichts geschrieben.
 *Änderungen* listet jeden Lauf mit seinen Dateien. Du kannst eine einzelne Datei oder den ganzen Lauf
 zurücknehmen, auch nach einem Neustart oder Monate später. Hat ein anderes Programm die Datei seitdem
 geändert, lehnt groovelint ab und lässt sie in Ruhe.
+
+**Alles seit einem Zeitpunkt:** *Mehrere zurücknehmen* auf derselben Seite bietet die letzte Stunde, 3 oder 24 Stunden oder
+Tag und Uhrzeit deiner Wahl. Es zählt, wann eine Änderung angewendet wurde. Du siehst zuerst die Liste, dann gehen die
+Änderungen nacheinander zurück, die letzte zuerst. Willst du auf den Stand direkt vor einer bestimmten Änderung, öffne sie
+und wähle *Diese und alle späteren zurücknehmen*.
 
 ## Aktivität
 

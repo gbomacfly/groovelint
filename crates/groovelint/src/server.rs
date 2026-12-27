@@ -11,6 +11,7 @@ pub mod covers;
 pub mod duplicates;
 pub mod export;
 pub mod files;
+mod folders;
 pub mod groups;
 pub mod help;
 pub mod inbox;
@@ -30,6 +31,7 @@ pub mod quality;
 mod rename;
 pub mod search;
 pub mod setup;
+pub mod since;
 pub mod smart;
 pub mod sort;
 pub mod sound;
@@ -829,6 +831,7 @@ fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/folder", get(folder))
+        .route("/folders", get(folders::list))
         .route("/folder/change", post(rename::in_folder))
         .route("/cover", get(cover))
         .route("/covers", get(covers::overview).post(covers::plan_all))
@@ -914,6 +917,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/export/start", post(export::start))
         .route("/export/stop", post(export::stop))
         .route("/changes", get(runs))
+        .route("/changes/since", get(since::page).post(since::undo))
         .route("/changes/{run}", get(run).post(run_action))
         .route("/status", get(status))
         .route("/activity", get(activity::page).post(activity::drop))
@@ -1588,6 +1592,7 @@ async fn run(
         };
         let changes = db.changes(id, q.page.saturating_mul(ui::PER_PAGE), ui::PER_PAGE)?;
         let folders = db.new_folders(id)?;
+        let later = run.started && db.runs_since(run.applied)?.iter().any(|r| r.id != id);
         // older ones do not say what is where now
         let newest = db.runs(0, 1)?.first().is_some_and(|r| r.id == id);
         drop(db);
@@ -1595,7 +1600,8 @@ async fn run(
             true => sort::elsewhere(&app, &view.config, &run)?,
             false => 0,
         };
-        let page = ui::run(&app, &view, &run, &changes, &folders, q.page, elsewhere);
+        let around = ui::Around { elsewhere, later };
+        let page = ui::run(&app, &view, &run, &changes, &folders, q.page, &around);
         Ok(html(page))
     })
     .await

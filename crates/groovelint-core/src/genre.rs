@@ -118,8 +118,10 @@ pub fn similar(counts: &BTreeMap<String, usize>) -> BTreeMap<String, String> {
     }
     let mut out = BTreeMap::new();
     for group in groups.into_values() {
-        let most = group.iter().map(|(_, n)| *n).max();
-        let best = group.iter().find(|(_, n)| Some(*n) == most);
+        // never one with a space around it, that is a mistake however frequent it is
+        let rank = |(g, n): &(&String, usize)| (g.trim() == g.as_str(), *n);
+        let most = group.iter().map(rank).max();
+        let best = group.iter().find(|x| Some(rank(x)) == most);
         if let Some((best, _)) = best {
             let others = group.iter().filter(|(g, _)| g != best);
             out.extend(others.map(|(g, _)| ((*g).clone(), (*best).clone())));
