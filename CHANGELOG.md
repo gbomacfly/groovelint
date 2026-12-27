@@ -3,6 +3,14 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.17.1] - 2026-12-27
+
+### Changed
+- *Settings → MCP* shows the keys that exist already, with their right and last use, and leads to them. (#135)
+
+### Fixed
+- Searching for `ACDC` finds AC/DC: signs within a name do not have to be typed. (#136)
+
 ## [0.17.0] - 2026-12-27
 
 ### Added

@@ -23,6 +23,15 @@ pub(super) fn about(r: Right) -> &'static str {
     }
 }
 
+/// Name, right and last use of a key.
+pub(super) fn facts(k: &crate::keys::Key) -> Html {
+    html! {
+        strong { (visible(&k.name)) } br;
+        span .muted { (title(k.right)) " · " (t!("created {}", date(k.created))) " · "
+            @if k.used == 0 { (t!("never used")) } @else { (t!("last used {}", date(k.used))) } }
+    }
+}
+
 fn date(seconds: u64) -> String {
     day(i64::try_from(seconds).unwrap_or(0))
 }
@@ -55,15 +64,11 @@ pub fn page(app: &App, view: &View, address: &str, new: Option<&Result<String, S
                 }
                 div .cards {
                     section .group {
-                        h2 { (t!("Your keys")) }
+                        h2 #keys { (t!("Your keys")) }
                         @if keys.is_empty() { p .muted { (t!("There are no keys yet.")) } }
                         @for k in &keys {
                             div .key {
-                                div {
-                                    strong { (visible(&k.name)) } br;
-                                    span .muted { (title(k.right)) " · " (t!("created {}", date(k.created))) " · "
-                                        @if k.used == 0 { (t!("never used")) } @else { (t!("last used {}", date(k.used))) } }
-                                }
+                                div { (facts(k)) }
                                 form method="post" action="/api" {
                                     input type="hidden" name="name" value=(k.name);
                                     button name="action" value="remove" aria-label=(t!("Delete the key {}", visible(&k.name))) { (t!("Delete")) }

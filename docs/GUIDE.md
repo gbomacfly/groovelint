@@ -1487,7 +1487,8 @@ Under *Settings → MCP*, choose what the assistant may do:
 | Start tasks (recommended) | also start scans and backups and **prepare** changes. Applying them stays with you, in the web UI |
 | Change files | also apply its previews and undo changes, in folders where you have allowed changing files |
 
-groovelint shows the key only once, together with examples in which it is already filled in. Unlike the [API](#api), MCP always
+groovelint shows the key only once, together with examples in which it is already filled in. Keys that exist already are
+listed there with their right and last use. Unlike the [API](#api), MCP always
 needs a key, also without a [password](#login). The keys are the same as those of the API; delete them there.
 
 ### Claude Code

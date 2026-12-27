@@ -30,6 +30,22 @@ pub fn simple(text: &str) -> String {
     }
 }
 
+/// Without signs within words: "ac/dc" is "acdc", and "m.u.s.e" is "muse".
+fn tight(text: &str) -> String {
+    let good = |c: &char| c.is_alphanumeric() || c.is_whitespace();
+    text.chars().filter(good).collect()
+}
+
+/// Whether the word is in the text, as it is or without signs. Both are `simple` already.
+fn has(text: &str, word: &str) -> bool {
+    if text.contains(word) {
+        return true;
+    }
+    let bare = tight(word);
+    // of "?!" nothing would be left, and that is everywhere
+    !bare.is_empty() && tight(text).contains(&bare)
+}
+
 /// What somebody is looking for.
 pub struct Wanted {
     whole: String,
@@ -49,27 +65,33 @@ impl Wanted {
 
     /// Whether all words are in there; they have to be `simple` already.
     pub fn all_in(&self, text: &str) -> bool {
-        self.words.iter().all(|w| text.contains(w.as_str()))
+        self.words.iter().all(|w| has(text, w))
     }
 
     /// All words are in the name or in what is `beside` it, and at least one in the name.
     /// The smaller, the better.
     pub fn rank(&self, name: &str, beside: &str) -> Option<u8> {
         let name = simple(name);
-        if !self.words.iter().any(|w| name.contains(w.as_str())) {
+        if !self.words.iter().any(|w| has(&name, w)) {
             return None;
         }
         if !self.all_in(&name) && !self.all_in(&format!("{name}\n{}", simple(beside))) {
             return None;
         }
         // the beginning of a word, not somewhere in it
+        let bare = tight(&name);
         let begins = |w: &str| {
-            let mut places = name.match_indices(w);
-            places.any(|(i, _)| !name[..i].ends_with(char::is_alphanumeric))
+            let at = |text: &str, w: &str| {
+                let mut places = text.match_indices(w);
+                places.any(|(i, _)| !text[..i].ends_with(char::is_alphanumeric))
+            };
+            at(&name, w) || at(&bare, &tight(w))
         };
+        let whole = tight(&self.whole);
+        let same = !whole.trim().is_empty();
         Some(match () {
-            () if name == self.whole => 0,
-            () if name.starts_with(&self.whole) => 1,
+            () if name == self.whole || same && bare == whole => 0,
+            () if name.starts_with(&self.whole) || same && bare.starts_with(&whole) => 1,
             () if self.words.iter().any(|w| begins(w)) => 2,
             () => 3,
         })
@@ -194,6 +216,14 @@ mod tests {
             rank("avener lines", "Fade Out Lines", "The Avener"),
             Some(2)
         );
+        // signs within a name do not have to be typed
+        for q in ["ACDC", "AC/DC", "ac-dc"] {
+            assert_eq!(rank(q, "AC/DC", ""), Some(0), "{q}");
+            assert_eq!(rank(&format!("{q} live"), "Live", "AC/DC"), Some(2), "{q}");
+        }
+        assert_eq!(rank("ac dc", "AC/DC", ""), Some(2));
+        assert_eq!(rank("muse", "M.U.S.E & DJ San", ""), Some(1));
+        assert_eq!(rank("?!", "Anything", ""), None);
         // only the artist fits: that is no hit for the album
         assert_eq!(rank("avener", "Fade Out Lines", "The Avener"), None);
         assert_eq!(rank("avener x", "Fade Out Lines", "The Avener"), None);

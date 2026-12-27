@@ -7926,6 +7926,13 @@ fn assistants_through_mcp() {
     let run = mcp_key(&s, "Claude", "run");
     let all = mcp_key(&s, "Butler", "change");
 
+    // the keys that are there already, but never the keys themselves
+    let page = s.get("/ai").body;
+    for text in ["href=\"/api#keys\"", "Butler", "never used"] {
+        assert!(page.contains(text), "{text}");
+    }
+    assert!(!page.contains(&read) && s.get("/api").body.contains("id=\"keys\""));
+
     // nobody gets in without a key, also if there is no password
     for headers in ["", "Authorization: Bearer groovelint_no\r\n"] {
         assert_eq!(s.request("POST", "/mcp", headers, "{}").status, 401);

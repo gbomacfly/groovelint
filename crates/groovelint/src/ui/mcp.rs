@@ -1,12 +1,13 @@
 //! How to connect an assistant, and what it may do then.
 
-use super::api::{about, title};
+use super::api::{about, facts, title};
 use super::*;
 use crate::keys::Right;
 use crate::server::mcp::TOOLS;
 
 /// `new`: a key that has just been created, or why there is none.
 pub fn page(app: &App, view: &View, address: &str, new: Option<&Result<String, String>>) -> Html {
+    let keys = app.keys.all();
     let key = match new {
         Some(Ok(key)) => key.as_str(),
         _ => "KEY",
@@ -50,10 +51,19 @@ pub fn page(app: &App, view: &View, address: &str, new: Option<&Result<String, S
                         }
                         div .actions { button .primary { (t!("Create a key")) } }
                     }
-                    p .muted { (t!("You can take keys away again under")) " " a href="/api" { (t!("API")) } "." }
+                    @if !keys.is_empty() {
+                        h3 { (t!("Your keys")) }
+                        @for k in &keys { div .key { div { (facts(k)) } } }
+                        p { a href="/api#keys" { (t!("Manage and delete keys")) } }
+                    }
                 }
                 section .group {
                     h2 { "2. " (t!("Connect the assistant")) }
+                    @if !matches!(new, Some(Ok(_))) {
+                        p { (t!("Put your key in place of KEY.")) " "
+                            @if !keys.is_empty() { a href="/api#keys" { (t!("Your keys")) } ". " }
+                            span .muted { (t!("groovelint shows a key only once, when it is created, and cannot show it again. If you no longer have it, create a new one above.")) } }
+                    }
                     h3 { "Claude Code" }
                     pre .copy { (http) }
                     h3 { "Claude Desktop" }

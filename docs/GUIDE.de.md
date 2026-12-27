@@ -1523,6 +1523,7 @@ Unter *Einstellungen → MCP* wählst du, was der Assistent darf:
 
 groovelint zeigt den Schlüssel nur einmal, zusammen mit Beispielen, in denen er schon steht. Anders als die [API](#api) braucht MCP
 immer einen Schlüssel, auch ohne [Passwort](#anmeldung). Es sind dieselben Schlüssel wie bei der API; löschen kannst du sie dort.
+Welche es schon gibt, mit Recht und letzter Nutzung, steht auch auf der Seite *MCP*.
 
 ### Claude Code
 
