@@ -8,6 +8,8 @@ use serde::Serialize;
 pub struct At {
     /// The whole path; empty for the beginning.
     at: String,
+    /// Any folder of the server, for copies.
+    target: bool,
 }
 
 #[derive(Serialize)]
@@ -38,6 +40,40 @@ fn entry(library: &Path, path: &Path) -> Option<Folder> {
         whole: path.to_str()?.to_owned(),
         relative: relative.to_owned(),
     })
+}
+
+/// Below here are no files to keep.
+const SYSTEM: [&str; 4] = ["/dev", "/proc", "/run", "/sys"];
+
+/// Folders for copies. A path that does not exist (yet) leads to the next one above it.
+fn targets(at: &str) -> Option<Listing> {
+    let at = Path::new(at);
+    let real = |p: &&Path| p.is_absolute() && p.canonicalize().is_ok_and(|c| c.is_dir());
+    let path = at.ancestors().find(real).unwrap_or(Path::new("/"));
+    let path = path.canonicalize().ok()?;
+    let entry = |p: &Path| {
+        let whole = p.to_str()?.to_owned();
+        let name = p.file_name().and_then(|n| n.to_str());
+        Some(Folder {
+            name: name.unwrap_or("/").to_owned(),
+            relative: whole.clone(),
+            whole,
+        })
+    };
+    let mut folders: Vec<Folder> = std::fs::read_dir(&path)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .filter(|p| !SYSTEM.iter().any(|s| p == Path::new(s)))
+        .filter_map(|p| entry(&p))
+        .collect();
+    folders.sort_by_cached_key(|f| f.name.to_lowercase());
+    let mut way: Vec<Folder> = path.ancestors().filter_map(entry).collect();
+    way.reverse();
+    Some(Listing { way, folders })
 }
 
 fn listing(libraries: &[&Path], at: &str) -> Option<Listing> {
@@ -77,6 +113,11 @@ fn listing(libraries: &[&Path], at: &str) -> Option<Listing> {
 
 pub(super) async fn list(State(app): State<Arc<App>>, Query(q): Query<At>) -> Reply {
     let found = blocking(move || {
+        if q.target {
+            // nobody needs it without the only page that asks for it
+            let on = app.fresh_view()?.config.has(Feature::Export);
+            return Ok(on.then(|| targets(&q.at)).flatten());
+        }
         let libraries: Vec<&Path> = app.libraries.iter().map(|l| l.path.as_path()).collect();
         Ok(listing(&libraries, &q.at))
     });
@@ -117,6 +158,15 @@ mod tests {
         assert_eq!(way.len(), 3);
         for no in ["", "secret", "music/../secret", "music/link", "music/none"] {
             assert!(at(no).is_none(), "{no}");
+        }
+        let target = targets(root.join("music/none/x").to_str().unwrap()).unwrap();
+        assert_eq!(target.way.last().unwrap().name, "music");
+        assert_eq!(target.way[0].whole, "/");
+        assert_eq!(target.folders.len(), 2);
+        for at in ["", "music", "/none"] {
+            let top = targets(at).unwrap();
+            assert_eq!(top.way.len(), 1);
+            assert!(top.folders.iter().all(|f| f.whole != "/proc"));
         }
         let both = listing(&[&music, &root.join("secret")], "").unwrap();
         assert_eq!(both.folders.len(), 2);

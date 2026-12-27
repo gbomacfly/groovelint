@@ -487,6 +487,11 @@
         "done": true
       },
       {
+        "title": "Click instead of type: genres, artists, playlists, folders and fields of templates",
+        "body": "Lists such as “Which, one per line” in an export should be chosen from what is in the library, also in other places.",
+        "done": true
+      },
+      {
         "title": "Try everything with real music and real programs",
         "body": "So far mostly tested with made-up files and stand-ins.\n\n- [ ] A few weeks with a large real collection\n- [ ] BPM, key and load marker in Traktor, also for tracks that are already in its collection\n- [ ] DJ drive with Traktor, rekordbox and Serato\n- [ ] Lidarr, Tdarr, Plex and the other players\n- [ ] Login with Authentik\n- [ ] MCP with Claude Code and Claude Desktop"
       },

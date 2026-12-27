@@ -168,7 +168,7 @@ pub fn edit(app: &App, view: &View, i: &Inbox, f: &Form<'_>) -> Html {
                         fieldset {
                             legend { (t!("Tags")) }
                             label .check { input type="checkbox" name="names" checked[i.names]; span { (t!("Fill in what is missing from the file names")) } }
-                            label { (t!("Pattern")) input .wide type="text" name="pattern" value=(i.pattern) placeholder=(t!("empty: automatic")) list="patterns" spellcheck="false";
+                            label { (t!("Pattern")) input .wide type="text" name="pattern" value=(i.pattern) placeholder=(t!("empty: automatic")) list="patterns" spellcheck="false" data-template;
                                 datalist #patterns { @for s in SUGGESTIONS { option value=(s) {} } }
                             }
                             label .check { input type="checkbox" name="brackets" checked[i.drop_brackets]; span { (t!("Remove [text in square brackets] from the end of titles")) } }
@@ -197,7 +197,7 @@ pub fn edit(app: &App, view: &View, i: &Inbox, f: &Form<'_>) -> Html {
                         }
                         fieldset {
                             legend { (t!("Genres")) }
-                            label { (t!("For files without a genre")) input type="text" name="genre" value=(i.genre) spellcheck="false"; }
+                            label { (t!("For files without a genre")) input type="text" name="genre" data-values="genre" value=(i.genre) spellcheck="false"; }
                             label { (t!("Other genres only for this inbox"))
                                 textarea name="map" rows="4" placeholder="Techhouse → Tech House" spellcheck="false" { (f.map) }
                             }

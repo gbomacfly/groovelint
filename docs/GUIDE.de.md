@@ -690,7 +690,8 @@ So richtest du es ein:
 
 1. Binde das Laufwerk in `docker-compose.yaml` ein, z. B. `- /pfad/zum/laufwerk:/export`. Der Benutzer
    des Containers muss dort schreiben dürfen.
-2. Wähle *DJ-Software*, *USB-Stick*, *Autoradio* oder *Eigene* und was kopiert werden soll. Alles ist
+2. Wähle *DJ-Software*, *USB-Stick*, *Autoradio* oder *Eigene* und was kopiert werden soll: *Auswählen* listet die Genres,
+   Künstler, Alben, Playlists oder Ordner deiner Sammlung auf, mit Suche. Auch den Zielordner kannst du auswählen. Alles ist
    änderbar: Ordner und Namen, einfache Buchstaben, Länge der Namen, Dateitypen, Cover-Größe,
    ID3-Version, Playlists.
 3. Sieh dir die Vorschau an und kopiere. Du kannst dabei weiterarbeiten oder es anhalten.

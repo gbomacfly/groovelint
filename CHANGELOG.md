@@ -3,6 +3,16 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.15.0] - 2026-12-27
+
+### Added
+- Clicking instead of typing: genres, artists, albums, years, playlists and folders for an export are ticked in a list with a
+  search. The same list is there for smart playlists, allowed genres, file types and the genre of an inbox. The target folder of a
+  copy can be chosen, and a click puts a field into a template. (#132)
+
+### Changed
+- An export only shows the fields that its choice needs. (#132)
+
 ## [0.14.2] - 2026-12-27
 
 ### Fixed

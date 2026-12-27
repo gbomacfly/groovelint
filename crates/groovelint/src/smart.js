@@ -14,8 +14,13 @@
   const tidy = () => {
     for (const row of rules.children) {
       value(row).disabled = missing(row);
-      if (!row.querySelector("button")) {
-        const b = Object.assign(document.createElement("button"), { type: "button", textContent: "×", title: _("Remove this rule") });
+      const kind = row.querySelector("[name=field]").value;
+      const pick = row.querySelector(".pick");
+      const listed = ["genre", "artist", "album_artist", "album", "year", "folder", "file_type", "key"].includes(kind);
+      pick.hidden = !listed || !["equal", "not_equal"].includes(row.querySelector("[name=is]").value);
+      pick.onclick = () => (kind === "folder" ? chooseFolder(value(row)) : chooseValues(value(row), kind));
+      if (!row.querySelector(".less")) {
+        const b = Object.assign(document.createElement("button"), { type: "button", textContent: "×", className: "less", title: _("Remove this rule") });
         b.setAttribute("aria-label", b.title);
         b.addEventListener("click", () => {
           row.remove();
@@ -32,7 +37,7 @@
       rules.append(model.cloneNode(true));
       tidy();
     }
-    for (const row of rules.children) row.querySelector("button").hidden = row === rules.lastElementChild;
+    for (const row of rules.children) row.querySelector(".less").hidden = row === rules.lastElementChild;
   };
 
   let timer;

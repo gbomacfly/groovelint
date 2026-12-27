@@ -671,7 +671,8 @@ there, such as `/Volumes/Music` or `M:\`.
 
 1. Mount the drive in `docker-compose.yaml`, for example `- /path/to/drive:/export`. The user of the
    container must be able to write there.
-2. Choose *DJ software*, *USB stick*, *Car radio* or *Your own*, and what to copy. Everything can be
+2. Choose *DJ software*, *USB stick*, *Car radio* or *Your own*, and what to copy: *Choose* lists the genres, artists,
+   albums, playlists or folders of your library, with a search. The target folder can be chosen as well. Everything can be
    changed: folders and names, plain letters, length of names, file types, size of covers, ID3 version,
    playlists.
 3. Look at the preview, then copy. You can go on working in the meantime, or stop it.

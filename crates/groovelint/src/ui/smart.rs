@@ -99,7 +99,8 @@ fn rule(r: &Rule) -> Html {
         div .rules {
             select name="field" aria-label=(t!("Field")) { @for (w, title) in What::ALL { option value=(id(&w)) selected[w == r.field] { (tr(title)) } } }
             select name="is" aria-label=(t!("Comparison")) { @for (h, title) in How::ALL { option value=(id(&h)) selected[h == r.is] { (tr(title)) } } }
-            input type="text" name="value" value=(r.value) aria-label=(t!("Value")) spellcheck="false" autocomplete="off";
+            input type="text" name="value" value=(r.value) aria-label=(t!("Value")) spellcheck="false" autocomplete="off" data-split=";";
+            button .pick type="button" hidden title=(t!("Choose")) aria-label=(t!("Choose")) { "+" }
         }
     }
 }

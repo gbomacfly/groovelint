@@ -2,7 +2,7 @@
 
 use super::*;
 use groovelint_core::i18n::tr;
-use groovelint_core::sort::{Sort, Token, PRESETS};
+use groovelint_core::sort::{Sort, PRESETS};
 use groovelint_core::t;
 use std::path::Path;
 
@@ -33,7 +33,7 @@ pub fn page(
     let template = |i: usize, name: &str, title: &str, value: &str| {
         html! {
             label { (title)
-                input .wide type="text" name=(name) value=(value) required autocomplete="off" spellcheck="false";
+                input .wide type="text" name=(name) value=(value) required autocomplete="off" spellcheck="false" data-template;
                 @if let Ok(e) = &examples { span .muted { (t!("Example: {}", visible(&e[i]))) } }
             }
         }
@@ -81,7 +81,7 @@ pub fn page(
                         (template(2, "compilation", t!("Compilations"), &sort.compilation))
                         (template(3, "single", t!("Single tracks"), &sort.single))
                         p .muted {
-                            (t!("Fields:")) " " code { @for (i, (_, name, _)) in Token::ALL.iter().enumerate() { @if i > 0 { " " } "<" (name) ">" } }
+                            (sort_fields())
                             (t!(". What is in")) " " code { "[ ]" } " " (t!("vanishes if its field is empty. Folders are separated by /, the ending is added."))
                         }
                     }

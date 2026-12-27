@@ -4823,6 +4823,34 @@ fn take_back_since() {
     let all = found["folders"].as_array().unwrap();
     assert!(all.iter().any(|f| f["relative"] == "Since"), "{found}");
     assert_eq!(s.get("/folders?at=/").status, 404);
+    let target = s.get("/folders?target=true&at=/").body;
+    assert!(target.contains("\"whole\":\"/\"") && !target.contains("/proc"));
+
+    // and what is in the tags
+    let values = |kind: &str| -> Vec<(String, String, Option<usize>)> {
+        serde_json::from_str(&s.get(&format!("/values?kind={kind}")).body).unwrap()
+    };
+    for kind in [
+        "genre",
+        "artist",
+        "album_artist",
+        "album",
+        "year",
+        "file_type",
+    ] {
+        let all = values(kind);
+        assert!(!all.is_empty(), "{kind}");
+        assert!(all
+            .iter()
+            .all(|(v, n, c)| !v.is_empty() && v == n && *c > Some(0)));
+    }
+    assert!(values("file_type").iter().any(|v| v.0 == "mp3"));
+    assert!(values("smart").is_empty() && values("playlist").is_empty());
+    assert_eq!(s.get("/values?kind=password").status, 404);
+    let page = s.get("/export/copy?preset=dj").body;
+    for part in ["data-values-by=\"kind\"", "data-target", "data-tokens"] {
+        assert!(page.contains(part), "{part}");
+    }
 }
 
 /// Genres that look the same are explained, not only coloured.

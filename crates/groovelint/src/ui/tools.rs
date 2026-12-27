@@ -89,7 +89,8 @@ pub fn all(several: bool) -> Vec<(&'static str, &'static str, Html)> {
             t!("Build a field from others"),
             html! {
                 (choice("m.to", t!("Field"), Some(Field::Comment)))
-                label { (t!("Pattern")) input .wide type="text" name="m.pattern" placeholder="<artist> - <title>" spellcheck="false"; }
+                label { (t!("Pattern")) input .wide type="text" name="m.pattern" placeholder="<artist> - <title>" spellcheck="false" data-template; }
+                p .hint { (tokens(["artist", "title", "album", "album artist", "genre"])) }
             },
         ),
         (
@@ -100,7 +101,8 @@ pub fn all(several: bool) -> Vec<(&'static str, &'static str, Html)> {
                     option value="" { (t!("Automatic")) }
                     @for s in SUGGESTIONS { option value=(s) { (s) } }
                 }
-                input .wide type="text" name="custom" placeholder=(t!("or your own pattern")) aria-label=(t!("Your own pattern")) spellcheck="false";
+                input .wide type="text" name="custom" placeholder=(t!("or your own pattern")) aria-label=(t!("Your own pattern")) spellcheck="false" data-template;
+                p .hint { (tokens(NAME_FIELDS)) }
                 (check("overwrite", t!("Also replace tags that are already there"), true))
                 (check("brackets", t!("Remove [brackets] at the end"), false))
             },
@@ -169,7 +171,8 @@ pub fn rename() -> Html {
         select .wide name="n.pattern" aria-label=(t!("Pattern")) {
             @for s in sort::NAMES { option value=(s) { (s) } }
         }
-        input .wide type="text" name="n.custom" placeholder=(t!("or your own pattern")) aria-label=(t!("Your own pattern")) spellcheck="false";
+        input .wide type="text" name="n.custom" placeholder=(t!("or your own pattern")) aria-label=(t!("Your own pattern")) spellcheck="false" data-template;
+        p .hint { (sort_fields()) }
         p .hint { (t!("What stands in [ ] is left out if the tag is empty, the disc also if there is only one. The files stay in their folder; lyrics and cue sheets come along.")) }
     }
 }

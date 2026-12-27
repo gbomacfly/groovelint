@@ -5,7 +5,7 @@ use crate::server::export::{Exports, ListForm, Table};
 use groovelint_core::export::{Kind, Outcome, Plan, Profile, PRESETS};
 use groovelint_core::i18n::tr;
 use groovelint_core::playlist::Format;
-use groovelint_core::sort::{Sort, Token, PRESETS as TEMPLATES};
+use groovelint_core::sort::{Sort, PRESETS as TEMPLATES};
 use groovelint_core::t;
 
 pub fn preview_url(name: &str) -> String {
@@ -42,13 +42,16 @@ pub fn page(
                         legend { (t!("Lists to download")) }
                         form method="get" action="/export/list" {
                             label { (t!("What")) " " (kinds(q.kind)) }
+                            div data-kinds="playlist smart genre artist album_artist album year folder search" {
                             label { (t!("Which, one per line"))
-                                textarea name="values" rows="3" spellcheck="false" { (q.values) }
+                                textarea name="values" rows="3" spellcheck="false" data-values-by="kind" data-chips { (q.values) }
                             }
-                            p .muted { (t!("Exactly as in the tags; folders relative to the music folder, with everything below; smart playlists by name. Not needed for “Everything”.")) }
+                            p .muted data-typed { (t!("Exactly as in the tags; folders relative to the music folder, with everything below; smart playlists by name. Not needed for “Everything”.")) }
+                            }
                             @let smart = &view.config.playlists.automatic;
                             @if !lists.is_empty() || !smart.is_empty() {
-                                details { summary { (t!("Choose a playlist")) }
+                                // with the script, it is one of the kinds above
+                                details data-kinds="" { summary { (t!("Choose a playlist")) }
                                     ul .files {
                                         @for a in smart { li { a href={ "/export?" (query(&[("kind", "smart"), ("values", &a.name)])) } { (visible(&a.name)) } " " span .muted { (t!("smart")) } } }
                                         @for (id, name) in lists { li { a href={ "/export?" (query(&[("kind", "playlist"), ("values", id)])) } { (visible(name)) } } } }
@@ -199,15 +202,17 @@ pub fn copy(
                             fieldset {
                                 legend { (t!("From and to")) }
                                 label { (t!("Name")) input type="text" name="name" required value=(p.name) spellcheck="false"; }
-                                label { (t!("Target folder")) input type="text" name="folder" required value=(p.folder) spellcheck="false"; }
+                                label { (t!("Target folder")) input type="text" name="folder" required value=(p.folder) spellcheck="false" data-folders="whole" data-target; }
                                 p .muted { (t!("As the server sees it. In Docker, mount the drive as a volume, for example at")) " " code { "/export" } (t!(". The last folder is created if needed.")) }
                                 label { (t!("What")) " " (kinds(p.what.kind)) }
+                                div data-kinds="smart genre artist album_artist album year folder search" {
                                 label { (t!("Which, one per line"))
-                                    textarea name="values" rows="4" spellcheck="false" { @if p.what.kind != Kind::Playlist { (p.what.values.join("\n")) } }
+                                    textarea name="values" rows="4" spellcheck="false" data-values-by="kind" data-chips { @if p.what.kind != Kind::Playlist { (p.what.values.join("\n")) } }
                                 }
-                                p .muted { (t!("Exactly as in the tags; folders relative to the music folder; smart playlists by name. Not needed for “Everything” and “Playlists”.")) }
-                                @if !lists.is_empty() {
-                                    details open[p.what.kind == Kind::Playlist] {
+                                p .muted data-typed { (t!("Exactly as in the tags; folders relative to the music folder; smart playlists by name. Not needed for “Everything” and “Playlists”.")) }
+                                }
+                                @if lists.is_empty() { p .muted data-kinds="playlist" { (t!("There are no playlists in your library yet.")) } } @else {
+                                    details open data-kinds="playlist" {
                                         summary { (t!("Playlists")) }
                                         div .tracks {
                                             @for (id, name) in lists {
@@ -222,11 +227,11 @@ pub fn copy(
                         fieldset {
                             legend { (t!("Folders and names")) }
                             label { (t!("Template"))
-                                input .wide type="text" name="template" value=(p.template) placeholder=(t!("empty: the same folders as in the library")) list="templates" spellcheck="false";
+                                input .wide type="text" name="template" value=(p.template) placeholder=(t!("empty: the same folders as in the library")) list="templates" spellcheck="false" data-template;
                                 datalist #templates { @for (title, t) in &templates { option value=(t) { (title) } } }
                             }
                             p .muted {
-                                (t!("Fields:")) " " code { @for (i, (_, name, _)) in Token::ALL.iter().enumerate() { @if i > 0 { " " } "<" (name) ">" } }
+                                (sort_fields())
                                 (t!(". What is in")) " " code { "[ ]" } " " (t!("vanishes if its field is empty. Files without the needed tags go to the folder “Other”."))
                             }
                             label .check { input type="checkbox" name="ascii" checked[p.ascii]; span { (t!("Only plain letters")) br; span .muted { (t!("“Größe” becomes “Groesse”, for old devices")) } } }
@@ -241,7 +246,7 @@ pub fn copy(
                         }
                         fieldset {
                             legend { (t!("Files")) }
-                            label { (t!("Only these file types, empty for all")) input type="text" name="types" value=(p.types.join(", ")) placeholder="mp3, m4a" spellcheck="false"; }
+                            label { (t!("Only these file types, empty for all")) input type="text" name="types" data-values="file_type" data-split="," value=(p.types.join(", ")) placeholder="mp3, m4a" spellcheck="false"; }
                             label { (t!("Embedded covers: longest side in pixels, 0 to leave them")) input type="number" name="cover" min="0" max="5000" value=(p.cover); }
                             p .muted { (t!("With a size, files without a cover of their own get the one of their folder.")) }
                             label { (t!("ID3 version")) " "

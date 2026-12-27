@@ -335,7 +335,7 @@ pub(super) async fn edit(State(app): State<Arc<App>>, Query(q): Query<CopyQuery>
             Some(p) => p.clone(),
             None => {
                 let title = core::PRESETS.iter().find(|(id, ..)| *id == q.preset);
-                let title = title.map(|t| t.1).unwrap_or_default();
+                let title = title.map(|t| i18n::tr(t.1)).unwrap_or_default();
                 Profile {
                     name: match q.values.as_str() {
                         "" => title.to_owned(),

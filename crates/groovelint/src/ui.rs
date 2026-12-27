@@ -936,7 +936,7 @@ pub fn settings(app: &App, view: &View) -> Html {
                         legend { (t!("Allowed genres")) }
                         label {
                             (t!("One per line. Empty allows all."))
-                            textarea name="genres" rows="8" { (c.genres.join("\n")) }
+                            textarea name="genres" rows="8" data-values="genre" { (c.genres.join("\n")) }
                         }
                     }
                     (writable_fields(app, c))
@@ -1130,6 +1130,30 @@ pub fn genres(app: &App, view: &View) -> Html {
     )
 }
 
+/// The fields of a template. With the script, a click puts one into it.
+fn tokens<'a>(names: impl IntoIterator<Item = &'a str>) -> Html {
+    html! { (t!("Fields:")) " " code data-tokens { @for (i, name) in names.into_iter().enumerate() { @if i > 0 { " " } "<" (name) ">" } } }
+}
+
+/// What the names of files can be read with.
+const NAME_FIELDS: [&str; 7] = [
+    "artist",
+    "title",
+    "album",
+    "album artist",
+    "track",
+    "genre",
+    "skip",
+];
+
+fn sort_fields() -> Html {
+    tokens(
+        groovelint_core::sort::Token::ALL
+            .iter()
+            .map(|(_, name, _)| *name),
+    )
+}
+
 fn folder_input(value: &str) -> Html {
     html! {
         label { (t!("Only in this folder"))
@@ -1198,11 +1222,10 @@ pub fn filenames(app: &App, view: &View, folder: &str, unmatched: &[(i64, PathBu
                             }
                         }
                         label { (t!("Your own pattern"))
-                            input .wide type="text" name="custom" placeholder="<genre>/<artist>/<title> [<skip>]" autocomplete="off";
+                            input .wide type="text" name="custom" placeholder="<genre>/<artist>/<title> [<skip>]" autocomplete="off" data-template;
                         }
                         p .muted {
-                            (t!("Fields:")) " " code { "<artist> <title> <album> <album artist> <track> <genre>" }
-                            (t!(", and")) " " code { "<skip>" } " " (t!("for text to leave out. Folders are separated by /."))
+                            (tokens(NAME_FIELDS)) ". " code { "<skip>" } " " (t!("is for text to leave out. Folders are separated by /."))
                         }
                     }
                     div {

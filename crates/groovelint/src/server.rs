@@ -40,6 +40,7 @@ pub mod stats;
 pub mod tdarr;
 mod thumbs;
 pub mod tidy;
+mod values;
 
 use crate::backup::Paths;
 use crate::keys::Keys;
@@ -843,6 +844,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/", get(index))
         .route("/folder", get(folder))
         .route("/folders", get(folders::list))
+        .route("/values", get(values::list))
         .route("/folder/change", post(rename::in_folder))
         .route("/cover", get(cover))
         .route("/covers", get(covers::overview).post(covers::plan_all))
