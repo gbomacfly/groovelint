@@ -7704,6 +7704,38 @@ fn sorting_the_page_of_a_folder() {
 }
 
 #[test]
+fn sorting_goes_to_the_page_of_a_file() {
+    // more than fit on one page, with the titles the other way round
+    let names: Vec<(String, String)> = (0..620)
+        .map(|n| (format!("A/{n:03}.mp3"), format!("T{:03}", 619 - n)))
+        .collect();
+    let files: Vec<_> = names
+        .iter()
+        .map(|(p, t)| (p.as_str(), "Wer", t.as_str(), "x"))
+        .collect();
+    let s = small_library(&files);
+    let page = |more: &str| s.get(&format!("/files?lib=1&folder=A{more}")).body;
+    let has = |page: &str, file: &str| page.contains(&format!("data-file=\"1:A/{file}.mp3\""));
+    let near = |more: &str, file: &str| page(&format!("{more}&near=1%3AA%2F{file}.mp3"));
+
+    let first = page("&sort=title");
+    assert!(first.contains("data-page=\"0\"") && !has(&first, "000"));
+    let there = near("&sort=title", "000");
+    assert!(there.contains("data-page=\"1\"") && has(&there, "000"));
+    assert!(there.contains("Page 2 of 2"));
+    // it does not stay in the links of the page
+    assert!(!there.contains("near="), "{there}");
+    let back = near("&sort=title&desc=1", "000");
+    assert!(back.contains("data-page=\"0\"") && has(&back, "000"));
+    // the last one of a page and the first one of the next
+    assert!(near("", "499").contains("data-page=\"0\""));
+    assert!(near("", "500").contains("data-page=\"1\""));
+    // what is not in the list changes nothing
+    assert!(near("&page=1", "nix").contains("data-page=\"1\""));
+    assert!(page("&near=nix").contains("data-page=\"0\""));
+}
+
+#[test]
 fn colours_and_explanations() {
     let s = small_library(&FILES);
     let path = s.music().join("A/drei.mp3");
@@ -7716,6 +7748,10 @@ fn colours_and_explanations() {
     let page = s.get("/files?lib=1&folder=A&file=1%3AA%2Fdrei.mp3").body;
     assert!(page.contains("type=\"color\" value=\"#00b8ff\""), "{page}");
     assert!(page.contains("help.beatunes.com"), "explained, with a link");
+    // a screen reader reads the explanation together with its sign
+    assert!(
+        page.contains("aria-describedby=\"tip-") && page.contains("class=\"bubble\" id=\"tip-")
+    );
     let id = color.id();
     let set = |new: &str| {
         change(

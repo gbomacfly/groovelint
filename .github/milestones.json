@@ -529,7 +529,8 @@
       },
       {
         "title": "Keep the selected track when sorting moves it to another page",
-        "body": "In the file browser, a selected track stays selected after sorting only if it is on the same page of the list. In long lists it can end up on another one."
+        "body": "In the file browser, a selected track stays selected after sorting only if it is on the same page of the list. In long lists it can end up on another one.",
+        "done": true
       }
     ]
   },

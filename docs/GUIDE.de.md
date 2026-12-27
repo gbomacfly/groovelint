@@ -203,7 +203,7 @@ Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Speichern* schreibt
 | Strg/⌘ Klick, Leertaste | eine Datei dazu- oder wegnehmen |
 | Shift Klick | bis hierher wählen |
 | Enter | Tags bearbeiten |
-| Esc | zurück zur Liste |
+| Esc | Erklärung oder kleines Menü schließen, sonst zurück zur Liste |
 | Strg/⌘ S | speichern |
 | Strg/⌘ Enter | speichern und nächste Datei |
 | ← → | zwischen Gruppen und Dateien wechseln |
@@ -213,7 +213,8 @@ Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Speichern* schreibt
 | / | suchen |
 
 Ein Klick auf eine Spalte sortiert die Liste, ein zweiter dreht sie um. *Sortierung löschen* führt zurück zur
-Reihenfolge des Albums: Ordner, Disc, Track.
+Reihenfolge des Albums: Ordner, Disc, Track. Die ausgewählte Datei bleibt ausgewählt: Steht sie danach auf einer
+anderen Seite der Liste, öffnet sich diese Seite.
 
 **Anhören:** Der Knopf auf dem Bild einer Datei oder `P` startet den Player am unteren Rand. Er läuft
 weiter, während du andere Dateien wählst oder Tags änderst. Mit *Weiterspielen* folgt danach die nächste

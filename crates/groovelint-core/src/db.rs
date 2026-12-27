@@ -291,6 +291,17 @@ pub struct Browse {
     pub descending: bool,
     pub offset: usize,
     pub limit: usize,
+    /// Starts at the page with this file instead, if it is in the list.
+    pub near: Option<(i64, PathBuf)>,
+}
+
+/// Files of a page.
+pub struct Browsed {
+    pub files: Vec<(i64, File)>,
+    /// In the whole list.
+    pub total: usize,
+    /// Where the page starts.
+    pub offset: usize,
 }
 
 /// What files can be grouped by.
@@ -425,7 +436,7 @@ fn range(folder: &Path) -> (Vec<u8>, Vec<u8>) {
 
 impl Db {
     /// One page of files with their library, and how many there are.
-    pub fn browse(&self, b: &Browse) -> Result<(Vec<(i64, File)>, usize)> {
+    pub fn browse(&self, b: &Browse) -> Result<Browsed> {
         use rusqlite::types::Value;
         let mut wanted = vec!["1".to_owned()];
         let mut values: Vec<Value> = Vec::new();
@@ -471,15 +482,34 @@ impl Db {
             |r| r.get(0),
         )?;
         let (sort, order) = (b.sort.sql(), if b.descending { "DESC" } else { "ASC" });
+        let sorted = format!("{sort} IS NULL, {sort} {order}, library_id, {ORDER}, path");
+        let mut offset = b.offset;
+        if let Some((library, file)) = b.near.as_ref().filter(|_| total as usize > b.limit) {
+            let sql = format!(
+                "SELECT at FROM (SELECT library_id, path, row_number() OVER (ORDER BY {sorted}) - 1 AS at
+                 FROM file WHERE {wanted}) WHERE library_id = ? AND path = ?"
+            );
+            let mut values = values.clone();
+            values.extend([(*library).into(), blob(file).to_vec().into()]);
+            let mut q = self.conn.prepare(&sql)?;
+            let at = q.query_row(rusqlite::params_from_iter(&values), |r| r.get::<_, i64>(0));
+            if let Some(at) = at.optional()? {
+                offset = at as usize / b.limit * b.limit;
+            }
+        }
         let mut q = self.conn.prepare(&format!(
             "SELECT {FILE_COLUMNS}, library_id FROM file WHERE {wanted}
-             ORDER BY {sort} IS NULL, {sort} {order}, library_id, {ORDER}, path LIMIT {} OFFSET {}",
-            b.limit, b.offset
+             ORDER BY {sorted} LIMIT {} OFFSET {offset}",
+            b.limit
         ))?;
         let rows = q.query_map(rusqlite::params_from_iter(&values), |r| {
             Ok((r.get("library_id")?, file(r)?))
         })?;
-        Ok((rows.collect::<rusqlite::Result<_>>()?, total as usize))
+        Ok(Browsed {
+            files: rows.collect::<rusqlite::Result<_>>()?,
+            total: total as usize,
+            offset,
+        })
     }
 
     pub fn file(&self, library: i64, path: &Path) -> Result<Option<File>> {

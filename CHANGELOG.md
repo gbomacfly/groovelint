@@ -3,6 +3,21 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.19.0] - 2026-12-27
+
+### Added
+- The explanations of other programs' fields close with Esc, and so do *Columns* and *Keys* in the file browser. A click elsewhere closes
+  those two as well. The link in an explanation can be reached with the Tab key. (#100)
+
+### Changed
+- When sorting moves the selected file to another page of the list, the file browser opens that page and the file stays selected.
+  With several selected files, it follows the one you were at last, and says how many are on other pages. The same happens when a new
+  name moves a file to another page. (#101)
+- Screen readers: the file browser says which file the keyboard is at, whether it is selected, and how many are. (#100)
+
+### Fixed
+- Screen readers: the columns of the statistics that lead to their files have a name. (#100)
+
 ## [0.18.0] - 2026-12-27
 
 ### Added

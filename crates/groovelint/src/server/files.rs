@@ -39,6 +39,8 @@ pub struct Place {
     pub find: String,
     /// The file to show, as "library:path".
     pub file: String,
+    /// Opens the page of the list that holds this file, also as "library:path".
+    pub near: String,
 }
 
 impl Place {
@@ -143,12 +145,18 @@ fn list(app: &App, mut place: Place) -> Result<Listing> {
         descending: place.desc.is_some(),
         offset: place.page.min(1 << 32) * ROWS,
         limit: ROWS,
+        near: (place.near.split_once(':'))
+            .and_then(|(lib, path)| Some((lib.parse().ok()?, PathBuf::from(path)))),
     };
     // without a choice on the left, everything would be listed
     let nothing = filter.value.is_none() && filter.folder.is_none() && place.q.trim().is_empty();
     let (files, total) = match nothing {
         true => (Vec::new(), 0),
-        false => db.browse(&filter)?,
+        false => {
+            let found = db.browse(&filter)?;
+            place.page = found.offset / ROWS;
+            (found.files, found.total)
+        }
     };
     drop(db);
     let panel = match place.file.is_empty() {

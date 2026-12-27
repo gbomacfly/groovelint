@@ -495,6 +495,39 @@ document.addEventListener("keydown", (e) => {
   open.open = false;
   open.querySelector("summary").focus();
 });
+// Esc closes the explanation or the small menu that is open, and only that
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  const tips = [...document.querySelectorAll(".tip:not(.off)")].filter((t) => t.matches(":hover, :focus-within"));
+  const menu = document.querySelector(".columns-menu[open]");
+  if (!tips.length && !menu) return;
+  e.preventDefault();
+  e.stopPropagation();
+  for (const t of tips) {
+    // it would vanish with the link that has the focus
+    if (t.querySelector(".bubble").contains(document.activeElement)) t.querySelector(".mark").focus();
+    t.classList.add("off");
+  }
+  if (tips.length) return;
+  menu.open = false;
+  menu.querySelector("summary").focus();
+}, true);
+// closed until one comes back to it
+const again = (e) => {
+  const tip = e.target.closest?.(".tip.off");
+  if (tip && !tip.contains(e.relatedTarget)) tip.classList.remove("off");
+};
+document.addEventListener("mouseout", again);
+document.addEventListener("focusout", again);
+document.addEventListener("keydown", (e) => {
+  if (!e.target.matches?.(".tip .mark") || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault();
+  e.target.closest(".tip").classList.toggle("off");
+});
+document.addEventListener("click", (e) => {
+  if (e.target.closest(".tip .mark")) e.target.closest(".tip").classList.remove("off");
+  for (const m of document.querySelectorAll(".columns-menu[open]")) if (!m.contains(e.target)) m.open = false;
+});
 // colours and language apply at once
 for (const select of document.querySelectorAll(`form[action="${base}/look"] select`)) {
   select.form.querySelector("button").hidden = true;

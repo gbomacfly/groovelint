@@ -307,9 +307,10 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - **Fertig in v0.12.0:** MCP-Schnittstelle: Assistenten wie Claude sehen nach und bereiten Änderungen als Vorschau vor
 - **Fertig in v0.13.0:** Alles seit einem Zeitpunkt zurücknehmen, Ordner auswählen statt tippen, Erklärung für ähnliche Genres
 - **Fertig in v0.14.0:** NFO-Dateien für Jellyfin, Emby und Kodi, Links zu den API-Schlüsseln, einfachere Ordnerzuordnung
+- **Fertig in v0.19.0:** Beim Sortieren folgt der Dateibrowser der ausgewählten Datei auf ihre neue Seite; Erklärungen schließen mit Esc
 - Praxistest mit echter Musik und den echten Programmen
 - Testset aus 300 Alben für das Matching, Benchmarks mit einer echten Sammlung und gegen bliss
-- Barrierefreiheit: Erklärungen mit Esc schließen, Test mit einem Screenreader; Auswahl im Dateibrowser über Seiten hinweg behalten
+- Barrierefreiheit: Test mit einem Screenreader
 
 ### v1.1: DJ-Paket
 - BPM und Tonart als Schritt in Aktionsgruppen und Eingangsordnern

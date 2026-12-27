@@ -127,7 +127,7 @@ impl Pick {
                 limit: i64::MAX as usize,
                 ..b
             };
-            db.browse(&b).map(|(files, _)| files).map_err(text)
+            db.browse(&b).map(|found| found.files).map_err(text)
         };
         if self.kind == Kind::All {
             return browse(Browse::default());

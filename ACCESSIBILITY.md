@@ -6,8 +6,9 @@ groovelint should be usable by everybody, whatever they see with or type on. The
 ## What works
 
 - **Keyboard:** everything can be reached and used without a mouse. The file browser has [keys of its own](docs/GUIDE.md#file-browser),
-  `/` leads to the search.
-- **Screen readers:** headings, areas, labels of fields and buttons, and messages are marked as such.
+  `/` leads to the search. Esc closes explanations and menus.
+- **Screen readers:** headings, areas, labels of fields and buttons, and messages are marked as such. In the file browser, the arrow
+  keys go through the files, and the page tells which one it is and whether it is selected.
 - **Seeing:** light and dark, a theme with high contrast and your own colours are under *Settings → Appearance*. Zooming in up
   to 400 % moves the content below each other.
 - **Without JavaScript**, all pages work apart from conveniences such as the player.
@@ -22,7 +23,6 @@ do, your experience is worth a lot.
 ## Known limits
 
 - Long tables, such as in the file browser, scroll sideways on narrow screens.
-- Explanations of other programs' fields open when pointing at them or focusing them, and cannot be closed with Esc.
 - Pictures from the internet and embedded covers have no description of what they show.
 - The guide has pictures of the web UI with short descriptions only.
 

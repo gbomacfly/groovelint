@@ -23,6 +23,8 @@ let shown = ""; // selection the panel belongs to
 
 const rows = () => $$("#files tbody tr");
 const row = (id) => rows().find((r) => r.dataset.file === id);
+// what has the keyboard: the table, or its place while it is empty
+const list = () => $("#files") ?? $("#list");
 const selected = () => rows().filter((r) => r.getAttribute("aria-selected") === "true");
 const mark = (r, on) => {
   r.setAttribute("aria-selected", on);
@@ -56,14 +58,18 @@ function guarded(action) {
 
 // ---- navigation without reloading
 let visit = 0;
-// `keep`: what is selected stays so, as far as it is in the new list
-async function go(url, push = true, focus = "", keep = false) {
+// `keep`: what is selected stays so, as far as it is on the new page. That is the page
+// with the file under the cursor. `near`: the page with this file
+async function go(url, push = true, focus = "", keep = false, near = "") {
   const mine = ++visit;
   const chosen = keep ? ids() : [];
-  const cursor = current;
+  const cursor = chosen.includes(current) ? current : chosen[0];
+  near ||= cursor;
   let page;
   try {
-    const r = await fetch(url);
+    const wanted = new URL(url, location.href);
+    if (near) wanted.searchParams.set("near", near);
+    const r = await fetch(wanted);
     page = new DOMParser().parseFromString(await r.text(), "text/html");
   } catch {
     return toast(_("The server is not reachable."));
@@ -75,7 +81,13 @@ async function go(url, push = true, focus = "", keep = false) {
   const side = $("#groups").scrollTop;
   const sameSide = $(".views .on")?.textContent === $(".views .on", fresh)?.textContent;
   browser.replaceChildren(...fresh.childNodes);
-  if (push) history.pushState(null, "", url);
+  const place = new URL(url, location.href);
+  if (near) {
+    place.searchParams.delete("page");
+    if (fresh.dataset.page > 0) place.searchParams.set("page", fresh.dataset.page);
+  }
+  if (push) history.pushState(null, "", place);
+  else if (near) history.replaceState(null, "", place);
   if (sameSide) $("#groups").scrollTop = side;
   dirty = false;
   start();
@@ -86,7 +98,9 @@ async function go(url, push = true, focus = "", keep = false) {
     anchor = current;
     show();
   }
-  if (focus) $(focus)?.focus();
+  const gone = chosen.length - still.length;
+  if (gone) toast(_("{} file is on another page now and is not selected any more.|{} files are on other pages now and are not selected any more.", gone));
+  if (focus) (focus === "#list" ? list() : $(focus))?.focus();
 }
 addEventListener("popstate", () => go(location.href, false));
 addEventListener("beforeunload", (e) => dirty && e.preventDefault());
@@ -133,8 +147,20 @@ function choose(ids, cursor) {
 }
 function setCursor(id) {
   current = id;
-  for (const r of rows()) r.classList.toggle("cursor", r.dataset.file === id);
-  row(id)?.scrollIntoView({ block: "nearest" });
+  for (const r of rows()) {
+    r.classList.toggle("cursor", r.dataset.file === id);
+    r.removeAttribute("id");
+  }
+  const now = row(id);
+  if (!now) return list().removeAttribute("aria-activedescendant");
+  // so that a screen reader says where the keyboard is
+  now.id = "cursor";
+  if (!now.hasAttribute("aria-label")) {
+    const text = [".c-title", ".c-artist", ".c-album"].map((c) => $(c, now)?.textContent.trim());
+    now.setAttribute("aria-label", [...text, $(".c-file", now).textContent.trim()].filter((t) => t && t !== "–").join(", "));
+  }
+  list().setAttribute("aria-activedescendant", "cursor");
+  now.scrollIntoView({ block: "nearest" });
 }
 function range(a, b) {
   const all = rows().map((r) => r.dataset.file);
@@ -153,7 +179,7 @@ browser.addEventListener("click", (e) => {
   const id = r.dataset.file;
   const box = e.target.closest(".c-check");
   e.preventDefault();
-  $("#list").focus({ preventScroll: true });
+  list().focus({ preventScroll: true });
   guarded(() => {
     if (e.shiftKey) {
       const span = range(anchor ?? id, id);
@@ -259,7 +285,7 @@ document.addEventListener("keydown", (e) => {
     if (!$("#suggestions")?.hidden && $("#suggestions")) return closeSuggestions();
     if (inPanel || text) {
       e.preventDefault();
-      return $("#list").focus({ preventScroll: true });
+      return list().focus({ preventScroll: true });
     }
   }
   if (e.key === "F2" && $("#rename-box")) {
@@ -279,7 +305,7 @@ document.addEventListener("keydown", (e) => {
       links[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
-      $("#list").focus();
+      list().focus();
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
       $("#groups .up")?.click();
@@ -288,7 +314,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.target.id === "search" && e.key === "ArrowDown") {
     e.preventDefault();
-    $("#list").focus();
+    list().focus();
     return move(moves.Home, e);
   }
   if (!inList) return;
@@ -493,13 +519,14 @@ async function follow(id) {
   const url = new URL(location.href);
   url.searchParams.delete("file");
   const keep = $("#list").scrollTop;
-  await go(url.href, false);
+  // a new name can be on another page
+  await go(url.href, false, "", false, id);
   $("#list").scrollTop = keep;
   for (const r of rows()) mark(r, r.dataset.file === id);
   anchor = id;
   setCursor(id);
   await load([id]);
-  $("#list").focus({ preventScroll: true });
+  list().focus({ preventScroll: true });
 }
 browser.addEventListener("toggle", (e) => {
   if (e.target.id !== "rename-box") return;

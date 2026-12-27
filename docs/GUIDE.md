@@ -196,7 +196,7 @@ to undo; *Preview* shows the changes first. Several genres are separated by a se
 | Ctrl/⌘ click, Space | add or remove one file |
 | Shift click | select up to here |
 | Enter | edit the tags |
-| Esc | back to the list |
+| Esc | close an explanation or a small menu, otherwise back to the list |
 | Ctrl/⌘ S | save |
 | Ctrl/⌘ Enter | save and go to the next file |
 | ← → | switch between groups and files |
@@ -206,7 +206,8 @@ to undo; *Preview* shows the changes first. Several genres are separated by a se
 | / | search |
 
 A click on a column sorts the list, a second click turns it round. *Clear sorting* leads back to the order of
-the album: folder, disc, track.
+the album: folder, disc, track. The selected file stays selected: if it is on another page of the list afterwards,
+that page opens.
 
 **Listening:** the button on the picture of a file, or `P`, starts the player at the bottom. It goes on
 while you select other files or edit tags. With *Play on*, the next file of the list follows. The browser

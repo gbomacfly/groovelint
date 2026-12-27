@@ -123,7 +123,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
         t!("Files"),
         html! {
             (header(app, view, "/files"))
-            main #browser .browser {
+            main #browser .browser data-page=(p.page) {
                 h1 .sr { (t!("Files")) }
                 section .side aria-label=(t!("Groups")) {
                     nav .views aria-label=(t!("Group by")) {
@@ -146,7 +146,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
                         @if p.group().is_none() {
                             label .check { input type="checkbox" name="sub" value="1" checked[p.sub.is_some()]; span { (t!("Subfolders")) } }
                         }
-                        span .muted #count { (t!("{} files", l.total)) }
+                        span .muted #count aria-live="polite" { (t!("{} files", l.total)) }
                         @if p.sort != Column::Order {
                             a .button data-go data-keep href=(url(&Place { sort: Column::Order, desc: None, ..start.clone() })) title=(t!("Back to the order of the album: folder, disc, track")) { (t!("Clear sorting")) }
                         }
@@ -166,7 +166,7 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
                             div .keys { (keys()) }
                         }
                     }
-                    div #list .list tabindex="0" role="grid" aria-multiselectable="true" aria-label=(t!("Files")) {
+                    div #list .list tabindex="-1" {
                         (table(&view.config, l, &start))
                     }
                     @if l.total > ROWS {
@@ -303,10 +303,10 @@ fn table(c: &Config, l: &Listing, start: &Place) -> Html {
             }
             _ => t!("No files found."),
         };
-        return html! { div role="row" { p .empty role="gridcell" { (text) } } };
+        return html! { p .empty { (text) } };
     }
     html! {
-        table #files {
+        table #files role="grid" tabindex="0" aria-multiselectable="true" aria-label=(t!("Files")) {
             thead { tr {
                 th .c-check { span .sr { (t!("Selected")) } }
                 th .c-picture { span .sr { (t!("Picture")) } }
@@ -383,16 +383,18 @@ fn narrow(f: Field) -> bool {
 
 /// Who writes something and what it is for, when pointing at it or tapping it.
 fn tip(name: &str) -> Html {
+    let id = name.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+    let id = format!("tip-{id}");
     let Some(About { who, what, link }) = about::about(name) else {
         return html! {};
     };
     html! {
         span .tip {
-            " " span .mark tabindex="0" role="button" aria-label=(t!("What is this?")) { (who) " ⓘ" }
-            span .bubble role="note" {
+            " " span .mark tabindex="0" role="button" aria-describedby=(id) { (who) " " span aria-hidden="true" { "ⓘ" } span .sr { (t!("What is this?")) } }
+            span .bubble #(id) role="note" {
                 @if !who.is_empty() { strong { (who) } " " }
                 (tr(what)) " "
-                a href=(link) target="_blank" rel="noreferrer" tabindex="-1" { (t!("Read more")) }
+                a href=(link) target="_blank" rel="noreferrer" { (t!("Read more")) }
             }
         }
     }
