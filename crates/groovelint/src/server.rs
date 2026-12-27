@@ -18,6 +18,7 @@ pub mod library;
 mod listen;
 mod mapping;
 pub mod matching;
+pub mod mcp;
 pub mod notify;
 mod oidc;
 mod online_covers;
@@ -152,6 +153,8 @@ pub struct App {
     thumbs: Mutex<thumbs::Thumbs>,
     /// Found by the last scan or created since; some may be gone.
     playlists: Mutex<Vec<playlists::Name>>,
+    /// Playlists and cue sheets since the last scan, so that nobody has to search for them.
+    lists: Mutex<apply::Lists>,
     /// By library: how many files the last scan has left alone, by their endings.
     pub others: Mutex<BTreeMap<i64, BTreeMap<String, usize>>>,
     exports: Mutex<export::Exports>,
@@ -165,6 +168,8 @@ pub struct App {
     pub oidc: crate::oidc::Client,
     /// One request to change files at a time.
     api: Mutex<()>,
+    /// How often assistants call.
+    calls: mcp::Calls,
     paths: Paths,
     backups: Mutex<backups::Backups>,
     backup_now: Sender<()>,
@@ -362,6 +367,7 @@ pub fn serve(o: Options) -> Result<()> {
         keys,
         oidc: crate::oidc::Client::new()?,
         api: Mutex::new(()),
+        calls: mcp::Calls::default(),
         backups: Mutex::new(backups::Backups {
             running: false,
             state: crate::backup::State::load(&paths),
@@ -398,6 +404,7 @@ pub fn serve(o: Options) -> Result<()> {
         language: Mutex::new(language),
         thumbs: Mutex::default(),
         playlists: Mutex::default(),
+        lists: Mutex::default(),
         others: Mutex::default(),
         exports: Mutex::default(),
         online: crate::online::Service::new(&o.db_file),
@@ -729,6 +736,8 @@ fn scan_all(app: &App, db: &mut Db) -> Vec<String> {
                 if sort::wants_new(&app.view().config, lib) {
                     errors.extend(db.add_arrivals(lib.id, &s.new).err().map(|e| e.to_string()));
                 }
+                let found = s.playlists.iter().chain(&s.cues).cloned().collect();
+                lock(&app.lists).insert(lib.path.clone(), found);
                 lock(&app.others).insert(lib.id, s.others);
                 let mut all = lock(&app.playlists);
                 all.retain(|(l, _)| *l != lib.id);
@@ -749,16 +758,26 @@ fn change_files(app: &App, db: &mut Db, run: i64, undo: Option<Option<i64>>) -> 
     };
     let writable = |library: &Path| config.may_write(library);
     let progress = |done, total| app.progress(done, total);
+    let lists = playlists::and_cues(app);
     let (name, result) = match undo {
         None => (
             "changed",
-            apply::apply(db, run, config.id3v1, writable, progress),
+            apply::apply_with(db, run, config.id3v1, &lists, writable, progress),
         ),
-        Some(only) => ("restored", apply::undo(db, run, only, writable, progress)),
+        Some(only) => (
+            "restored",
+            apply::undo_with(db, run, only, &lists, writable, progress),
+        ),
     };
     match result {
         Ok(o) => {
             eprintln!("groovelint: {} files {name}, {} failed", o.done, o.failed);
+            for (library, from, to) in &o.moved {
+                if let Some(all) = lock(&app.lists).get_mut(library) {
+                    let own = all.iter_mut().filter(|p| *p == from);
+                    own.for_each(|p| p.clone_from(to));
+                }
+            }
             let remembered = match undo {
                 Some(Some(_)) => Ok(()), // a single file says nothing about the rule
                 _ if o.done == 0 => Ok(()),
@@ -913,6 +932,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/backup/test", post(backups::test))
         .route("/backup/file/{name}", get(backups::download))
         .route("/api", get(api::page).post(api::save))
+        .route("/ai", get(mcp::page).post(mcp::save))
+        .route("/mcp", post(mcp::answer).fallback(mcp::only_post))
         .route("/api/report", get(api_report))
         .nest(api::ROOT, api::routes())
         .route("/health", get(|| async { "ok" }))

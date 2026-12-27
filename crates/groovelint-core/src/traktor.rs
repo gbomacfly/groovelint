@@ -274,8 +274,9 @@ pub fn load_of(cues: &str) -> Option<f64> {
 }
 
 /// Sets the load marker on the line of the beat grid that is nearest to the first tone.
-/// `None`: there is one already. `replace`: move that one.
-pub fn plan(library: &Path, path: &Path, replace: bool) -> Result<Option<Plan>> {
+/// `None`: there is one already. `replace`: move that one. `no_grid`: without a beat grid, take
+/// the first tone itself.
+pub fn plan(library: &Path, path: &Path, replace: bool, no_grid: bool) -> Result<Option<Plan>> {
     let file = library.join(path);
     let data = edit::traktor(&file)?
         .ok_or_else(|| t!("Traktor has not written anything into this file").to_owned())?;
@@ -292,10 +293,13 @@ pub fn plan(library: &Path, path: &Path, replace: bool) -> Result<Option<Plan>> 
         .bpm
         .map(f64::from)
         .filter(|b| (20.0..1000.0).contains(b));
-    let (Some(grid), Some(bpm)) = (grid.filter(|g| g.is_finite()), bpm) else {
-        return Err(t!("there is no beat grid; analyze the track in Traktor first").to_owned());
+    let at = match (grid.filter(|g| g.is_finite()), bpm) {
+        (Some(grid), Some(bpm)) => nearest(grid, bpm, first_sound(&file)?),
+        _ if no_grid => first_sound(&file)?,
+        _ => {
+            return Err(t!("there is no beat grid; analyze the track in Traktor first").to_owned())
+        }
     };
-    let at = nearest(grid, bpm, first_sound(&file)?);
     let new = write_cues(&with_load(&cues, at));
     if new == list {
         return Ok(None);

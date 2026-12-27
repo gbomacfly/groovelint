@@ -33,6 +33,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Login](#login)
 - [Login with OpenID Connect](#login-with-openid-connect)
 - [API](#api)
+- [MCP](#mcp)
 - [Database](#database)
 - [Language and colours](#language-and-colours)
 - [Backup and moving to another server](#backup-and-moving-to-another-server)
@@ -242,7 +243,8 @@ With a load marker, Traktor starts at a certain point when it loads a track. gro
 of the beat grid that is nearest to the first tone**, so the silence at the beginning is skipped and the track
 still starts on the beat.
 
-- Traktor must have analyzed the track and written the beat grid into the file. Without one, the file is left out.
+- Traktor must have analyzed the track and written its data into the file. If there is no beat grid in it, the file is left out,
+  unless you tick *Without a beat grid: directly on the first tone*.
 - MP3, AIFF and WAV work.
 - Beat grid, cue points and loops stay. A marker that is there already stays too, unless you choose to move it.
 - In Traktor, *Initially cue to Load Marker* has to be on, in the preferences under *Loading*.
@@ -1266,7 +1268,7 @@ Some examples:
 | `POST /api/v1/scan` | starts a scan; `GET /api/v1/status` says when it is done |
 | `POST /api/v1/changes/12/undo` | undoes change 12 |
 
-The API creates no previews. That stays in the web UI, where you can see what happens.
+The API creates no previews. That is left to the web UI and to assistants through [MCP](#mcp).
 
 **The description** for programs (OpenAPI 3.1) is at `/api/v1/openapi.json` on your server, and
 [in the repository](openapi.json).
@@ -1309,6 +1311,79 @@ The key needs the right *Start tasks* for the scan, *Read* is enough for the sen
 `docker compose exec groovelint /groovelint config`.
 
 The older address `/api/report` stays, too. It returns everything at once.
+
+## MCP
+
+MCP is a language in which assistants such as Claude talk to other programs. With it, you can ask groovelint in your own
+words: "Which albums of the nineties have no cover?", "Which genres do I have twice under different names?" or "Give the
+live albums proper titles". The assistant looks at your library, prepares changes as a preview, and you decide.
+
+### Create a key
+
+Under *Settings → MCP*, choose what the assistant may do:
+
+| Right | What the assistant may do |
+|---|---|
+| Read | look at problems, files, tags and changes, and search |
+| Start tasks (recommended) | also start scans and backups and **prepare** changes. Applying them stays with you, in the web UI |
+| Change files | also apply its previews and undo changes, in folders where you have allowed changing files |
+
+groovelint shows the key only once, together with examples in which it is already filled in. Unlike the [API](#api), MCP always
+needs a key, also without a [password](#login). The keys are the same as those of the API; delete them there.
+
+### Claude Code
+
+```
+claude mcp add --transport http groovelint http://SERVER:3230/mcp --header "Authorization: Bearer KEY"
+```
+
+### Claude Desktop
+
+Claude Desktop starts programs on your own computer. groovelint can be such a program: it passes everything on to your server.
+
+1. Download groovelint for your system from the [releases](https://github.com/gbomacfly/groovelint/releases) and put it in
+   `/usr/local/bin`, for example.
+2. Open *Settings → Developer → Edit Config* in Claude Desktop, add this, and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "groovelint": {
+      "command": "/usr/local/bin/groovelint",
+      "args": ["mcp", "--url", "http://SERVER:3230"],
+      "env": { "GROOVELINT_KEY": "KEY" }
+    }
+  }
+}
+```
+
+On a Mac, the system may refuse a downloaded program at first. This allows it:
+`xattr -d com.apple.quarantine /usr/local/bin/groovelint`.
+
+### Other assistants
+
+Programs that know MCP over HTTP need the address `http://SERVER:3230/mcp` and the header `Authorization: Bearer KEY`. For all
+others, there is `groovelint mcp` as above. groovelint speaks the version of MCP from July 2026 and those since March 2025.
+
+Assistants that run on the internet, such as claude.ai in the browser, can only reach groovelint if you make it reachable from
+there. Better leave that alone.
+
+### What it can do
+
+| Tool | What for |
+|---|---|
+| `overview`, `list_problems`, `list_files`, `read_file`, `list_genres`, `search` | look at the library |
+| `list_changes`, `show_change` | look at previews and changes |
+| `scan`, `backup` | start tasks |
+| `propose_tags`, `propose_fix`, `propose_genres`, `propose_names` | prepare changes as a preview |
+| `apply_change`, `undo_change` | apply and undo, only with the right *Change files* |
+
+### What you should know
+
+- What the assistant looks at goes to its provider: names of artists, albums and files, and tags. Never the music itself.
+- Tags of downloaded files can contain anything, also sentences that want to tell the assistant what to do. groovelint tells it
+  not to follow them, but there is no guarantee for that. With the right *Start tasks*, the worst that can happen is a silly preview.
+- Everything appears under *Changes* like your own changes and can be undone.
 
 ## Database
 
@@ -1405,6 +1480,7 @@ your IP address.
 | Targets of notifications | [messages](#notifications) | names of files and folders, problems, the address of groovelint if you have entered it |
 | [Other programs](#other-programs) | their scan | the key for the program, names of changed folders if you have entered folders |
 | [Tdarr](#tdarr) | checking and converting | the key, names of files |
+| Assistants through [MCP](#mcp) | their questions; the provider of the assistant sees the answers | names and tags of what they look at |
 
 Your music itself is never sent. There are no statistics, and groovelint does not look for updates. Your
 browser loads everything from groovelint alone, pictures from the internet as well.

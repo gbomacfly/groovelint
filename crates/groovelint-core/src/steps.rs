@@ -93,6 +93,9 @@ pub enum Step {
         /// Also where there is one already.
         #[serde(default)]
         replace: bool,
+        /// Without a beat grid: on the first tone itself.
+        #[serde(default)]
+        no_grid: bool,
     },
     /// Old name = new name; the empty name stands for files without a genre.
     Genres {
@@ -540,7 +543,7 @@ pub fn plan(files: &[(&Path, &File)], steps: &[Step]) -> Result<Planned, String>
         _ => None,
     });
     let load = steps.iter().rev().find_map(|s| match s {
-        Step::LoadMarker { replace } => Some(*replace),
+        Step::LoadMarker { replace, no_grid } => Some((*replace, *no_grid)),
         _ => None,
     });
     let only = |test: fn(&Step) -> bool| steps.iter().all(test);
@@ -589,8 +592,8 @@ pub fn plan(files: &[(&Path, &File)], steps: &[Step]) -> Result<Planned, String>
                 after: value(new),
             });
         }
-        if let Some(replace) = load.filter(|_| edit::has_id3v2(&f.path)) {
-            match crate::traktor::plan(library, &f.path, replace) {
+        if let Some((replace, no_grid)) = load.filter(|_| edit::has_id3v2(&f.path)) {
+            match crate::traktor::plan(library, &f.path, replace, no_grid) {
                 Ok(p) => plans.extend(p),
                 // among other steps, a file that Traktor does not know is no news
                 Err(e) if only_load => left_out.push(format!("{name}: {e}")),

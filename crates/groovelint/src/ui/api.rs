@@ -5,7 +5,7 @@ use super::*;
 use crate::keys::Right;
 use crate::server::api::{ENDPOINTS, ROOT};
 
-fn title(r: Right) -> &'static str {
+pub(super) fn title(r: Right) -> &'static str {
     match r {
         Right::Read => t!("Read"),
         Right::Run => t!("Start tasks"),
@@ -13,10 +13,10 @@ fn title(r: Right) -> &'static str {
     }
 }
 
-fn about(r: Right) -> &'static str {
+pub(super) fn about(r: Right) -> &'static str {
     match r {
         Right::Read => t!("See results, tags and changes"),
-        Right::Run => t!("Also start scans and backups"),
+        Right::Run => t!("Also start scans and backups, and prepare changes through MCP that you then apply yourself"),
         Right::Change => {
             t!("Also apply previews and undo changes, in folders where you have allowed that")
         }

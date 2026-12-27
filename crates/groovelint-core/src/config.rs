@@ -132,10 +132,11 @@ pub enum Feature {
     Inbox,
     Backup,
     Api,
+    Mcp,
 }
 
 impl Feature {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Library,
         Self::Files,
         Self::Listen,
@@ -154,6 +155,7 @@ impl Feature {
         Self::Inbox,
         Self::Backup,
         Self::Api,
+        Self::Mcp,
     ];
 
     /// As in the configuration.
@@ -177,6 +179,7 @@ impl Feature {
             Self::Inbox => "inbox",
             Self::Backup => "backup",
             Self::Api => "api",
+            Self::Mcp => "mcp",
         }
     }
 
@@ -200,6 +203,7 @@ impl Feature {
             Self::Inbox => t!("Inbox"),
             Self::Backup => t!("Backup"),
             Self::Api => t!("API"),
+            Self::Mcp => "MCP",
         }
     }
 
@@ -227,6 +231,9 @@ impl Feature {
             Self::Fixes => t!("Buttons next to problems that need no decision"),
             Self::Actions => t!("Several steps under one name, for many files"),
             Self::Api => t!("Let scripts and other programs ask for results and start tasks"),
+            Self::Mcp => {
+                t!("Let assistants such as Claude look at the library and prepare changes")
+            }
             Self::Inbox => {
                 t!("Notice new files at once; tag and sort what lands in chosen folders")
             }
@@ -868,6 +875,7 @@ mod tests {
             "inbox",
             "backup",
             "api",
+            "mcp",
         ] {
             assert!(features.contains(&name), "{name}");
         }

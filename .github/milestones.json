@@ -405,6 +405,36 @@
         "title": "README and descriptions that say what groovelint has become",
         "body": "More than a linter by now. Advantages, benchmarks, badges and topics.",
         "done": true
+      },
+      {
+        "title": "MCP: let assistants look and prepare changes",
+        "body": "Claude and others can ask for problems, files and tags, and propose tags, fixes, genres and file names as a preview. With keys and rights, in the version of MCP from July 2026 and the ones before.",
+        "done": true
+      },
+      {
+        "title": "Load marker without a beat grid",
+        "body": "On the first tone itself, only if you tick it.",
+        "done": true
+      },
+      {
+        "title": "Logo, new pictures, animation and comparison",
+        "body": "Pictures of the present version in English and German, light and dark, and a table with other programs and sources.",
+        "done": true
+      },
+      {
+        "title": "Community files",
+        "body": "CONTRIBUTING, code of conduct, accessibility, template for pull requests, and links from the issue form to Discussions.",
+        "done": true
+      },
+      {
+        "title": "Paths with links in the list of fixed folders",
+        "body": "Such as /var on a Mac, which leads to /private/var. The build for macOS failed because of that.",
+        "done": true
+      },
+      {
+        "title": "Renaming one file takes 20 seconds in a large collection",
+        "body": "The whole collection was searched for playlists and cue sheets that name the file. Now the last scan says where they are.",
+        "done": true
       }
     ]
   },
@@ -465,6 +495,33 @@
       {
         "title": "Offline index of MusicBrainz",
         "body": "A local index from the MusicBrainz dumps, so that comparing does not wait for the limit of requests. First a prototype: how large it gets, how it is updated, and whether the results are as good."
+      }
+    ]
+  },
+  {
+    "title": "v1.5 Getting found",
+    "description": "Easy to install where people look for it.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Template for Unraid",
+        "body": "For Community Applications: an XML template with icon, port, and the folders for music, configuration and backup."
+      },
+      {
+        "title": "App for TrueNAS",
+        "body": "For the community catalogue of TrueNAS, with the user apps, the port and the folders as questions."
+      },
+      {
+        "title": "Script for Proxmox (community-scripts)",
+        "body": "A container of its own without Docker, with the static program from the releases. They want at least 6 months of age (22 June 2027) and 600 stars, and take new scripts in their repository for development first."
+      },
+      {
+        "title": "Entry in awesome-selfhosted",
+        "body": "They want the first release to be more than 4 months old, so not before 23 April 2027, and the entry has to be submitted by a human."
+      },
+      {
+        "title": "Entry at selfh.st and in other directories",
+        "body": "First as a project launch for the newsletter Self-Host Weekly, later for the directory. Also AlternativeTo and LibHunt."
       }
     ]
   }

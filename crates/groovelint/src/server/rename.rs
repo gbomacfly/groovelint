@@ -139,6 +139,7 @@ pub(super) async fn in_folder(State(app): State<Arc<App>>, body: Bytes) -> Reply
         }
         let step = Step::LoadMarker {
             replace: field(&form, "l.replace").is_some(),
+            no_grid: field(&form, "l.no_grid").is_some(),
         };
         let list: Vec<_> = files.iter().map(|(l, f)| (l.path.as_path(), f)).collect();
         let title = step.describe();

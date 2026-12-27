@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/gbomacfly/groovelint/discussions
+    about: Ask, suggest or show how you use groovelint. German is fine, too.
+  - name: Security problem
+    url: https://github.com/gbomacfly/groovelint/security/advisories/new
+    about: Please report these in private.

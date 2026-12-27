@@ -74,6 +74,7 @@ pub fn for_page(address: &str) -> &'static str {
         ("database", _) => "database",
         ("access" | "login", _) => "login",
         ("api", _) => "api",
+        ("ai", _) => "mcp",
         ("look", _) => "language-and-colours",
         _ => "finding-and-fixing-problems",
     }
@@ -266,6 +267,7 @@ mod tests {
             "/inbox/edit",
             "/changes/7?page=2",
             "/activity",
+            "/ai",
             "/settings",
             "/setup/music",
             "/backup",

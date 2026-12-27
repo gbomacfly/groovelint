@@ -571,7 +571,18 @@ fn change(
             new.wait_seconds = wait.unwrap_or(new.wait_seconds).min(3600);
             let lines = field(form, "fixed").unwrap_or_default().lines();
             let lines = lines.map(str::trim).filter(|l| !l.is_empty());
-            let fixed: Vec<String> = lines.map(str::to_owned).collect();
+            // the music folders are known by their real path, not by that of a link to them
+            let real = |f: &str| {
+                let real = Path::new(f).canonicalize().ok()?;
+                let inside = libraries.iter().any(|l| real.starts_with(&l.path));
+                inside.then(|| real.to_str().map(str::to_owned))?
+            };
+            let fixed: Vec<String> = lines
+                .map(|f| match new.fixed.iter().any(|old| old == f) {
+                    true => f.to_owned(),
+                    false => real(f).unwrap_or_else(|| f.to_owned()),
+                })
+                .collect();
             // a typing error would leave the folder without protection, and nobody would know
             let protects = |f: &&String| {
                 let path = Path::new(f);

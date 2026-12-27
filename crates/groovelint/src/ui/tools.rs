@@ -153,7 +153,8 @@ pub fn all(several: bool) -> Vec<(&'static str, &'static str, Html)> {
 /// Where Traktor starts when it loads a track.
 pub fn load() -> Html {
     html! {
-        p .hint { (t!("Traktor then starts at the first tone when it loads the track: on the line of the beat grid nearest to it. Needs a beat grid from Traktor in the file.")) }
+        p .hint { (t!("Traktor then starts at the first tone when it loads the track: on the line of the beat grid nearest to it. Traktor must have analyzed the track.")) }
+        (check("l.no_grid", t!("Without a beat grid: directly on the first tone"), false))
         (check("l.replace", t!("Move the marker where there is one already"), false))
         p .hint {
             (t!("In Traktor, “Initially cue to Load Marker” has to be on. For tracks that are in its collection already, Traktor may keep what it knows; try it with one first."))

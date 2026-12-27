@@ -692,7 +692,7 @@ fn restore(app: &App, plans: Plans, good: &[(i64, i64, PathBuf, PathBuf)]) -> Re
             .map(|(.., old, new)| (old.clone(), new.clone()))
             .collect();
         if !map.is_empty() {
-            let changed = lists::adapt(&lib.path, &map, &HashSet::new());
+            let changed = lists::adapt(&lib.path, &map, &HashSet::new(), None);
             lists.extend(changed.into_iter().map(|l| (lib.path.clone(), l)));
         }
     }

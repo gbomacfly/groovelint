@@ -2,6 +2,7 @@ mod backup;
 mod keys;
 mod login;
 mod look;
+mod mcp;
 mod oidc;
 mod online;
 mod report;
@@ -145,6 +146,15 @@ enum Command {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Connect an assistant on this computer, such as Claude Desktop, with a groovelint elsewhere
+    Mcp {
+        /// Address of the web UI
+        #[arg(long, env = "GROOVELINT_URL", default_value = "http://127.0.0.1:3230")]
+        url: String,
+        /// File with a key from Settings → MCP, instead of GROOVELINT_KEY
+        #[arg(long, value_name = "FILE")]
+        key_file: Option<PathBuf>,
+    },
     /// Check the configuration file for mistakes
     Config,
     /// List known music folders
@@ -186,6 +196,12 @@ fn is_broken_pipe(e: &anyhow::Error) -> bool {
 fn run(cli: Cli) -> Result<ExitCode> {
     if let Command::Health { listen } = cli.command {
         return server::health(listen);
+    }
+    if let Command::Mcp { url, key_file } = &cli.command {
+        // not as an option: others on the computer can see those
+        let key = std::env::var("GROOVELINT_KEY").ok();
+        mcp::run(url, key, key_file.as_deref())?;
+        return Ok(ExitCode::SUCCESS);
     }
     let db_file = db_file(cli.db)?;
     let config_file = cli
@@ -330,7 +346,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             drop(out);
             return export(&mut db, &db_file, &config, &profile, dry_run);
         }
-        Command::Health { .. } | Command::Restore { .. } | Command::Config => {
+        Command::Health { .. }
+        | Command::Restore { .. }
+        | Command::Mcp { .. }
+        | Command::Config => {
             unreachable!("handled above")
         }
         Command::Libraries => {

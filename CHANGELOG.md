@@ -3,6 +3,25 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.12.0] - 2026-12-27
+
+### Added
+- Assistants such as Claude can use groovelint through MCP: look at problems, files and tags, search, and prepare changes as
+  a preview. Applying them stays with you, unless its key allows more. *Settings → MCP* creates a key and shows what to
+  enter; `groovelint mcp` connects assistants that only start programs on their own computer. (#85)
+- *Load marker for Traktor* also works without a beat grid, if you want that: directly on the first tone. (#86)
+- A new logo, new pictures and an animation in the README, and a comparison with other programs. (#87)
+- How to contribute, a code of conduct, a page about accessibility, and a template for pull requests. (#88)
+
+### Changed
+- Renaming and moving files is much faster in large collections and on slow drives. groovelint no longer searches the whole
+  collection for playlists every time, but knows them from the last scan. (#90)
+
+### Fixed
+- The buttons below the tags in the file browser are no longer cut off when the head of the page needs two lines. (#87)
+- *Folders in which nothing is moved* also accepts the path of a link that leads into the music folder. (#89)
+- The tests pass on macOS again, so there are programs for the Mac. (#89)
+
 ## [0.11.0] - 2026-12-27
 
 ### Added

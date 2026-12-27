@@ -95,6 +95,7 @@ pub(super) fn step(form: &[(String, String)]) -> Answer<Step> {
         },
         "load" => Step::LoadMarker {
             replace: on("l.replace"),
+            no_grid: on("l.no_grid"),
         },
         "id3v2" => Step::Id3v2 {
             version: raw("version").parse().unwrap_or(0),
@@ -251,109 +252,111 @@ pub(super) async fn fix(State(app): State<Arc<App>>, body: Bytes) -> Reply {
         return Ok(r);
     }
     let form = fields(&body);
-    let answer = blocking(move || {
-        // as it is: names can begin or end with a space
-        let folder = field(&form, "folder").unwrap_or_default();
-        let library = field(&form, "lib").and_then(|l| l.parse::<i64>().ok());
-        let rule = field(&form, "rule").unwrap_or("whitespace");
-        let Some(title) = fix_title(rule) else {
-            return Ok(Err(t!("There is no fix for this rule.").to_owned()));
-        };
-        let view = app.fresh_view()?;
-        let config = &view.config;
-        let (mut plans, mut left_out) = (Vec::new(), Vec::new());
-        let mut allowed = false;
-        let mut sheets = Changes::new();
-        for lib in &app.libraries {
-            if library.is_some_and(|id| id != lib.id) || !config.may_write(&lib.path) {
-                continue;
-            }
-            allowed = true;
-            if fixes::trashes(rule) {
-                if library.is_none() || !config.has(Feature::Duplicates) {
-                    let text =
-                        t!("Open an album: nothing goes to the trash without looking at it.");
-                    return Ok(Err(text.to_owned()));
-                }
-                let bad: HashSet<PathBuf> = view
-                    .report
-                    .albums
-                    .iter()
-                    .filter(|a| a.library_id == lib.id && Path::new(&a.folder) == Path::new(folder))
-                    .flat_map(|a| a.findings.iter().filter(|f| f.rule == rule))
-                    .flat_map(|f| f.files.iter().map(PathBuf::from))
-                    .collect();
-                let files = lock(&app.db).files_below(lib.id, Path::new(folder))?;
-                let files: Vec<&File> = files.iter().filter(|f| bad.contains(&f.path)).collect();
-                let name = crate::backup::now().strftime("%Y-%m-%d-%H%M%S").to_string();
-                let fine = |p: &Path| {
-                    groovelint_core::quality::check(p, (0, 0), false)
-                        .0
-                        .sounds_fine()
-                };
-                let found = fixes::to_trash(&lib.path, &files, &name, fine);
-                plans.extend(found.0);
-                left_out.extend(found.1);
-                continue;
-            }
-            if rule == "filename-hidden" {
-                let files = lock(&app.db).files(lib.id)?;
-                let kept = sort::exceptions(rule, config, lib, &files);
-                let only = library.map(|_| Path::new(folder));
-                let found = fixes::hidden_names(&lib.path, &files, only, |p| kept.contains(p));
-                plans.extend(found.0);
-                left_out.extend(found.1);
-                continue;
-            }
-            let files = lock(&app.db).files_below(lib.id, Path::new(folder))?;
-            let albums = group(&files);
-            // with a library, only the albums on that page, not everything below
-            let here = |a: &&Album<'_>| library.is_none() || a.folder == Path::new(folder);
-            let covers = Covers::new(&[]);
-            let albums: Vec<_> = albums
-                .iter()
-                .filter(here)
-                .map(|a| (a, check(a, &covers, config)))
-                .collect();
-            if rule == "cue-wrong" {
-                let here = albums
-                    .iter()
-                    .filter(|(_, f)| f.iter().any(|f| f.rule == rule));
-                let here: Vec<_> = here.flat_map(|(a, _)| a.files.iter().copied()).collect();
-                for (path, old, new) in fixes::cue_sheets(&lib.path, &here) {
-                    sheets.add(lib, &path, Some(&old), Some(new));
-                }
-                continue;
-            }
-            let found = fixes::plan(&lib.path, &albums, rule, config, library.is_none());
-            plans.extend(found.0);
-            left_out.extend(found.1);
-        }
-        if !allowed {
-            let text = t!("There are no files here that groovelint may change.");
-            return Ok(Err(text.to_owned()));
-        }
-        let mut title = title.to_owned();
-        if !folder.is_empty() {
-            title += &format!(" {}", t!("in {}", folder));
-        }
-        if let Some(run) = sheets.store(&app, &title, false)? {
-            return Ok(Ok(run));
-        }
-        if plans.is_empty() && left_out.is_empty() {
-            let text = t!("Nothing can be fixed for sure here. Open an album to edit its files.");
-            return Ok(Err(text.to_owned()));
-        }
-        // that WAV files are not supported is no news in a whole folder
-        if !plans.is_empty() {
-            left_out.retain(|m| !m.ends_with(t!("this file type cannot be changed yet")));
-        }
-        store_plans(&app, title, &plans, &left_out)
-    });
+    let answer = blocking(move || plan_fix(&app, &form));
     Ok(match answer.await? {
         Ok(run) => to_run(Some(run)),
         Err(e) => refuse(&e),
     })
+}
+
+/// The preview for `rule` in `folder` of `lib`, or everywhere.
+pub(super) fn plan_fix(app: &App, form: &[(String, String)]) -> Result<Answer<i64>> {
+    // as it is: names can begin or end with a space
+    let folder = field(form, "folder").unwrap_or_default();
+    let library = field(form, "lib").and_then(|l| l.parse::<i64>().ok());
+    let rule = field(form, "rule").unwrap_or("whitespace");
+    let Some(title) = fix_title(rule) else {
+        return Ok(Err(t!("There is no fix for this rule.").to_owned()));
+    };
+    let view = app.fresh_view()?;
+    let config = &view.config;
+    let (mut plans, mut left_out) = (Vec::new(), Vec::new());
+    let mut allowed = false;
+    let mut sheets = Changes::new();
+    for lib in &app.libraries {
+        if library.is_some_and(|id| id != lib.id) || !config.may_write(&lib.path) {
+            continue;
+        }
+        allowed = true;
+        if fixes::trashes(rule) {
+            if library.is_none() || !config.has(Feature::Duplicates) {
+                let text = t!("Open an album: nothing goes to the trash without looking at it.");
+                return Ok(Err(text.to_owned()));
+            }
+            let bad: HashSet<PathBuf> = view
+                .report
+                .albums
+                .iter()
+                .filter(|a| a.library_id == lib.id && Path::new(&a.folder) == Path::new(folder))
+                .flat_map(|a| a.findings.iter().filter(|f| f.rule == rule))
+                .flat_map(|f| f.files.iter().map(PathBuf::from))
+                .collect();
+            let files = lock(&app.db).files_below(lib.id, Path::new(folder))?;
+            let files: Vec<&File> = files.iter().filter(|f| bad.contains(&f.path)).collect();
+            let name = crate::backup::now().strftime("%Y-%m-%d-%H%M%S").to_string();
+            let fine = |p: &Path| {
+                groovelint_core::quality::check(p, (0, 0), false)
+                    .0
+                    .sounds_fine()
+            };
+            let found = fixes::to_trash(&lib.path, &files, &name, fine);
+            plans.extend(found.0);
+            left_out.extend(found.1);
+            continue;
+        }
+        if rule == "filename-hidden" {
+            let files = lock(&app.db).files(lib.id)?;
+            let kept = sort::exceptions(rule, config, lib, &files);
+            let only = library.map(|_| Path::new(folder));
+            let found = fixes::hidden_names(&lib.path, &files, only, |p| kept.contains(p));
+            plans.extend(found.0);
+            left_out.extend(found.1);
+            continue;
+        }
+        let files = lock(&app.db).files_below(lib.id, Path::new(folder))?;
+        let albums = group(&files);
+        // with a library, only the albums on that page, not everything below
+        let here = |a: &&Album<'_>| library.is_none() || a.folder == Path::new(folder);
+        let covers = Covers::new(&[]);
+        let albums: Vec<_> = albums
+            .iter()
+            .filter(here)
+            .map(|a| (a, check(a, &covers, config)))
+            .collect();
+        if rule == "cue-wrong" {
+            let here = albums
+                .iter()
+                .filter(|(_, f)| f.iter().any(|f| f.rule == rule));
+            let here: Vec<_> = here.flat_map(|(a, _)| a.files.iter().copied()).collect();
+            for (path, old, new) in fixes::cue_sheets(&lib.path, &here) {
+                sheets.add(lib, &path, Some(&old), Some(new));
+            }
+            continue;
+        }
+        let found = fixes::plan(&lib.path, &albums, rule, config, library.is_none());
+        plans.extend(found.0);
+        left_out.extend(found.1);
+    }
+    if !allowed {
+        let text = t!("There are no files here that groovelint may change.");
+        return Ok(Err(text.to_owned()));
+    }
+    let mut title = title.to_owned();
+    if !folder.is_empty() {
+        title += &format!(" {}", t!("in {}", folder));
+    }
+    if let Some(run) = sheets.store(app, &title, false)? {
+        return Ok(Ok(run));
+    }
+    if plans.is_empty() && left_out.is_empty() {
+        let text = t!("Nothing can be fixed for sure here. Open an album to edit its files.");
+        return Ok(Err(text.to_owned()));
+    }
+    // that WAV files are not supported is no news in a whole folder
+    if !plans.is_empty() {
+        left_out.retain(|m| !m.ends_with(t!("this file type cannot be changed yet")));
+    }
+    store_plans(app, title, &plans, &left_out)
 }
 
 fn fix_title(rule: &str) -> Option<&'static str> {

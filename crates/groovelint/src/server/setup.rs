@@ -227,6 +227,7 @@ fn feature_of(path: &str) -> Option<Feature> {
         "inbox" => Some(Feature::Inbox),
         "backup" => Some(Feature::Backup),
         "api" => Some(Feature::Api),
+        "ai" | "mcp" => Some(Feature::Mcp),
         _ => None,
     }
 }

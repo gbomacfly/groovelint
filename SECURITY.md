@@ -38,6 +38,8 @@ Only the latest version gets fixes.
 - Every program gets its own key for the API, with as few rights as possible: reading, starting scans and backups, or
   changing files. `api.json` next to the database holds only hashes of the keys, and is not part of the backups. A new
   password does not end keys, delete them under *Settings → API*. Without a password, the API needs no key either.
+- Assistants that connect through MCP always need a key. *Start tasks* is enough: they can then prepare changes, and only you can
+  apply them. Tags can contain text that tries to give orders to an assistant.
 - Login with OpenID Connect uses the code flow with PKCE, state and nonce, bound to the browser. Signature, issuer, audience and
   time of the ID token are checked. The client secret is in `login.json`, readable only for the user of the container, and
   never shown. Such a login lasts one day.

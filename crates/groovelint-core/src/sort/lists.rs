@@ -3,7 +3,7 @@
 use crate::cue::{self, Sheet};
 use crate::is_audio;
 use crate::playlist::{Format, Playlist, LARGEST};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
@@ -27,12 +27,49 @@ fn kind(path: &Path) -> Option<Kind> {
     })
 }
 
+/// All lists in a library. On a slow drive, that takes a while.
+fn everywhere(library: &Path) -> Vec<PathBuf> {
+    let shown =
+        |e: &walkdir::DirEntry| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.');
+    let all = WalkDir::new(library).sort_by_file_name().into_iter();
+    let all = all.filter_entry(shown).flatten();
+    all.filter(|e| e.file_type().is_file() && kind(e.path()).is_some())
+        .filter_map(|e| Some(e.path().strip_prefix(library).ok()?.to_path_buf()))
+        .collect()
+}
+
+/// The `known` ones, wherever they are now, and those in the folders of the moved files and
+/// above them, which may be newer than the last scan.
+fn nearby(
+    library: &Path,
+    moves: &HashMap<PathBuf, PathBuf>,
+    known: &[PathBuf],
+) -> BTreeSet<PathBuf> {
+    let now = |p: &PathBuf| moves.get(p).unwrap_or(p).clone();
+    let mut out: BTreeSet<PathBuf> = known.iter().map(now).collect();
+    let places = moves.iter().flat_map(|(a, b)| [a, b]);
+    let folders: BTreeSet<&Path> = places.flat_map(|p| p.ancestors().skip(1)).collect();
+    for folder in folders {
+        let all = fs::read_dir(library.join(folder)).into_iter().flatten();
+        for e in all.flatten() {
+            let path = folder.join(e.file_name());
+            let hidden = e.file_name().to_string_lossy().starts_with('.');
+            if !hidden && kind(&path).is_some() {
+                out.insert(path);
+            }
+        }
+    }
+    out
+}
+
 /// Path, old and new contents of all lists that name moved files or have been moved
-/// themselves. The files are in their new places already.
+/// themselves. The files are in their new places already. `known`: all lists the last scan
+/// has found; without that, the whole library is searched.
 pub fn adapt(
     library: &Path,
     moves: &HashMap<PathBuf, PathBuf>,
     skip: &HashSet<PathBuf>,
+    known: Option<&[PathBuf]>,
 ) -> Vec<(PathBuf, Vec<u8>, Vec<u8>)> {
     let mut out = Vec::new();
     let before: HashMap<&PathBuf, &PathBuf> = moves.iter().map(|(a, b)| (b, a)).collect();
@@ -41,23 +78,22 @@ pub fn adapt(
         let folder = p.parent().unwrap_or(Path::new(""));
         audio.entry(folder).or_default().push(p);
     }
-    let shown =
-        |e: &walkdir::DirEntry| e.depth() == 0 || !e.file_name().to_string_lossy().starts_with('.');
-    let all = WalkDir::new(library).sort_by_file_name().into_iter();
-    for e in all.filter_entry(shown).flatten() {
-        let Some(kind) = kind(e.path()).filter(|_| e.file_type().is_file()) else {
+    let all: Vec<PathBuf> = match known {
+        Some(known) => nearby(library, moves, known).into_iter().collect(),
+        None => everywhere(library),
+    };
+    for path in all {
+        let Some(kind) = kind(&path).filter(|_| !skip.contains(&path)) else {
             continue;
         };
-        if e.metadata().map_or(true, |m| m.len() > LARGEST) {
+        let whole = library.join(&path);
+        let fits = |m: fs::Metadata| m.is_file() && m.len() <= LARGEST;
+        if !whole.symlink_metadata().is_ok_and(fits) {
             continue;
         }
-        let (Ok(path), Ok(old)) = (e.path().strip_prefix(library), fs::read(e.path())) else {
+        let Ok(old) = fs::read(&whole) else {
             continue;
         };
-        if skip.contains(path) {
-            continue;
-        }
-        let path = path.to_path_buf();
         let old_path = before.get(&path).copied().unwrap_or(&path);
         let parent = |p: &Path| p.parent().unwrap_or(Path::new("")).to_path_buf();
         // "Album.wav" in the sheet can mean "Album.flac"
@@ -268,6 +304,29 @@ mod tests {
             moves: &moves,
         };
         rewrite(text, kind, &place)
+    }
+
+    #[test]
+    fn known_lists_save_the_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for f in ["Rock/A", "Lists", "Far"] {
+            fs::create_dir_all(root.join(f)).unwrap();
+        }
+        let lists = ["top.m3u", "Rock/new.m3u", "Lists/known.m3u", "Far/new.m3u"];
+        for l in lists {
+            let up = "../".repeat(l.matches('/').count());
+            fs::write(root.join(l), format!("{up}Rock/A/old.mp3\n")).unwrap();
+        }
+        let moves = [("Rock/A/old.mp3".into(), "Rock/A/new.mp3".into())].into();
+        let names = |known: Option<&[PathBuf]>| {
+            let all = adapt(root, &moves, &HashSet::new(), known);
+            all.into_iter().map(|(p, ..)| p).collect::<BTreeSet<_>>()
+        };
+        let all = |l: &[&str]| l.iter().map(PathBuf::from).collect::<BTreeSet<_>>();
+        assert_eq!(names(None), all(&lists));
+        // the one far away appeared after the last scan
+        assert_eq!(names(Some(&["Lists/known.m3u".into()])), all(&lists[..3]));
     }
 
     #[test]

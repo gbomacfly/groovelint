@@ -194,7 +194,12 @@ td button { white-space: nowrap; }
 
 /* file browser */
 main.browser { max-width: none; display: grid; grid-template-columns: 15rem minmax(0, 1fr) 23rem; gap: 0; padding: 0;
-  height: calc(100dvh - 4rem); min-height: 28rem; }
+  min-height: 28rem; }
+/* whatever the head needs, the rest of the window is for the lists */
+@media (min-width: 60.01rem) {
+  body:has(> main.browser) { display: flex; flex-direction: column; height: 100dvh; box-sizing: border-box; }
+  body > main.browser { flex: 1 1 0; width: 100%; }
+}
 .browser > section { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--card); }
 .browser .middle { border: solid var(--line); border-width: 0 1px; background: var(--bg); }
 .views { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; padding: .75rem; }
@@ -461,7 +466,6 @@ main.wide { max-width: none; }
 #player .on { align-items: center; gap: .35rem; font-size: .85rem; white-space: nowrap; }
 #player .on input { margin: 0; }
 .playing body { padding-bottom: 4.5rem; }
-.playing main.browser { height: calc(100dvh - 8.5rem); }
 .playing .toast { bottom: 5.5rem; }
 @media (max-width: 75rem) {
   #player { grid-template-columns: minmax(0, 1fr) auto auto; }
@@ -472,10 +476,8 @@ main.wide { max-width: none; }
   #player .keys { order: 5; grid-column: 1 / -1; justify-content: center; }
   #player .loud { display: none; }
   .playing body { padding-bottom: 9rem; }
-  .playing main.browser { height: calc(100dvh - 13rem); }
   .playing .toast { bottom: 10rem; }
 }
-@media (max-width: 60rem) { .playing main.browser { height: auto; } }
 @media (max-width: 26rem) { #player .keys button:not(.primary) { padding-inline: .5rem; } }
 
 /* playlists and exports */

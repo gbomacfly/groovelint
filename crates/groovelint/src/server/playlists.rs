@@ -562,6 +562,19 @@ pub(super) fn remember(app: &App, library: i64, path: PathBuf) {
     }
 }
 
+/// What the last scan has found, and what has been created since. A music folder that has not
+/// been scanned yet is not in there.
+pub(super) fn and_cues(app: &App) -> groovelint_core::apply::Lists {
+    let mut out = lock(&app.lists).clone();
+    for (id, path) in lock(&app.playlists).iter() {
+        let library = app.libraries.iter().find(|l| l.id == *id);
+        if let Some(all) = library.and_then(|l| out.get_mut(&l.path)) {
+            all.push(path.clone());
+        }
+    }
+    out
+}
+
 /// Playlists a run has created or moved.
 pub(super) fn follow(app: &App, db: &Db, run: i64) -> Result<()> {
     for c in db.changes_with(run, &[Status::Done, Status::Undone])? {

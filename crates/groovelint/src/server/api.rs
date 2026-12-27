@@ -353,7 +353,7 @@ fn per_page() -> usize {
     PER_PAGE
 }
 
-fn file(f: &File) -> Value {
+pub(super) fn file(f: &File) -> Value {
     let mut out = json!({
         "path": f.path.to_string_lossy(),
         "size": f.size,
@@ -397,7 +397,7 @@ async fn files(State(app): State<Arc<App>>, Query(q): Query<Files>) -> Reply {
     list(total, offset, files.iter().map(file).collect())
 }
 
-fn run_of(app: &App, r: &Run) -> Value {
+pub(super) fn run_of(app: &App, r: &Run) -> Value {
     let counts: Map<String, Value> = Status::ALL
         .iter()
         .map(|s| (s.name().to_owned(), json!(r.count(*s))))
@@ -441,7 +441,7 @@ async fn change(State(app): State<Arc<App>>, UrlPath(id): UrlPath<i64>) -> Reply
 }
 
 /// The inner form of the journal is nobody's business, it may change.
-fn changed(c: &Change) -> Value {
+pub(super) fn changed(c: &Change) -> Value {
     let tags = |v: &Values| match v {
         Values::Tags(t) | Values::Items { tags: t, .. } | Values::Id3 { tags: t, .. } => {
             Some(t.clone())

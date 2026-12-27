@@ -23,7 +23,8 @@ BOOKS = {
         overview="Overview",
         skip=["Security", "Development", "License"],
         parts=("Setting up", "User guide", "More"),
-        more=[("Translating", "docs/TRANSLATING.md"), ("Security", "SECURITY.md"), ("Changelog", "CHANGELOG.md")],
+        more=[("Contributing", "CONTRIBUTING.md"), ("Translating", "docs/TRANSLATING.md"), ("Accessibility", "ACCESSIBILITY.md"),
+              ("Security", "SECURITY.md"), ("Changelog", "CHANGELOG.md")],
     ),
     "de": dict(
         name="groovelint",

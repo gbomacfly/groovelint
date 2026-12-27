@@ -33,6 +33,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [Anmeldung](#anmeldung)
 - [Anmeldung mit OpenID Connect](#anmeldung-mit-openid-connect)
 - [API](#api)
+- [MCP](#mcp)
 - [Datenbank](#datenbank)
 - [Sprache und Farben](#sprache-und-farben)
 - [Backup und Umzug](#backup-und-umzug)
@@ -248,7 +249,8 @@ Mit einem Load-Marker startet Traktor an einer bestimmten Stelle, wenn es einen 
 ihn auf den **Gridpunkt, der dem ersten Ton am nächsten liegt**: Die Stille am Anfang fällt weg, und der Track
 beginnt trotzdem auf dem Beat.
 
-- Traktor muss den Track analysiert und das Beatgrid in die Datei geschrieben haben. Ohne Beatgrid bleibt die Datei weg.
+- Traktor muss den Track analysiert und seine Daten in die Datei geschrieben haben. Ist kein Beatgrid darin, bleibt die Datei weg,
+  außer du setzt den Haken bei *Ohne Beatgrid: direkt auf den ersten Ton*.
 - MP3, AIFF und WAV gehen.
 - Beatgrid, Cue-Punkte und Loops bleiben. Auch ein vorhandener Marker bleibt, außer du willst ihn versetzen.
 - In Traktor muss *Initially cue to Load Marker* an sein, in den Einstellungen unter *Loading*.
@@ -1294,7 +1296,7 @@ Einige Beispiele:
 | `POST /api/v1/scan` | startet einen Scan; `GET /api/v1/status` sagt, wann er fertig ist |
 | `POST /api/v1/changes/12/undo` | macht Änderung 12 rückgängig |
 
-Vorschauen legt die API nicht an. Das bleibt in der Weboberfläche, wo du siehst, was passiert.
+Vorschauen legt die API nicht an. Das ist Sache der Weboberfläche und der Assistenten über [MCP](#mcp).
 
 **Die Beschreibung** für Programme (OpenAPI 3.1) liegt auf deinem Server unter `/api/v1/openapi.json` und
 [im Repository](openapi.json).
@@ -1340,6 +1342,83 @@ Für den Scan braucht der Schlüssel das Recht *Aufgaben starten*, für den Sens
 `docker compose exec groovelint /groovelint config`.
 
 Auch die ältere Adresse `/api/report` bleibt. Sie liefert alles auf einmal.
+
+## MCP
+
+MCP ist eine Sprache, in der Assistenten wie Claude mit anderen Programmen reden. Damit fragst du groovelint in deinen eigenen
+Worten: „Welche Alben aus den Neunzigern haben kein Cover?“, „Welche Genres habe ich doppelt unter verschiedenen Namen?“ oder
+„Gib den Live-Alben ordentliche Titel“. Der Assistent sieht sich deine Sammlung an, bereitet Änderungen als Vorschau vor, und du
+entscheidest.
+
+### Schlüssel anlegen
+
+Unter *Einstellungen → MCP* wählst du, was der Assistent darf:
+
+| Recht | Was der Assistent darf |
+|---|---|
+| Lesen | Probleme, Dateien, Tags und Änderungen ansehen und suchen |
+| Aufgaben starten (empfohlen) | auch Scans und Backups starten und Änderungen **vorbereiten**. Anwenden kannst nur du, in der Weboberfläche |
+| Dateien ändern | auch seine Vorschauen anwenden und Änderungen zurücknehmen, in Ordnern, in denen du das Ändern erlaubt hast |
+
+groovelint zeigt den Schlüssel nur einmal, zusammen mit Beispielen, in denen er schon steht. Anders als die [API](#api) braucht MCP
+immer einen Schlüssel, auch ohne [Passwort](#anmeldung). Es sind dieselben Schlüssel wie bei der API; löschen kannst du sie dort.
+
+### Claude Code
+
+```
+claude mcp add --transport http groovelint http://SERVER:3230/mcp --header "Authorization: Bearer SCHLÜSSEL"
+```
+
+### Claude Desktop
+
+Claude Desktop startet Programme auf deinem eigenen Computer. groovelint kann so ein Programm sein: Es reicht alles an deinen
+Server weiter.
+
+1. Lade groovelint für dein System aus den [Releases](https://github.com/gbomacfly/groovelint/releases) und leg es z. B. nach
+   `/usr/local/bin`.
+2. Öffne in Claude Desktop *Einstellungen → Entwickler → Konfiguration bearbeiten*, trag das ein und starte Claude Desktop neu:
+
+```json
+{
+  "mcpServers": {
+    "groovelint": {
+      "command": "/usr/local/bin/groovelint",
+      "args": ["mcp", "--url", "http://SERVER:3230"],
+      "env": { "GROOVELINT_KEY": "SCHLÜSSEL" }
+    }
+  }
+}
+```
+
+Auf einem Mac kann es sein, dass das System das geladene Programm zuerst ablehnt. So erlaubst du es:
+`xattr -d com.apple.quarantine /usr/local/bin/groovelint`.
+
+### Andere Assistenten
+
+Programme, die MCP über HTTP können, brauchen die Adresse `http://SERVER:3230/mcp` und den Header
+`Authorization: Bearer SCHLÜSSEL`. Für alle anderen gibt es `groovelint mcp` wie oben. groovelint spricht die Fassung von MCP
+vom Juli 2026 und die seit März 2025.
+
+Assistenten, die im Internet laufen, z. B. claude.ai im Browser, erreichen groovelint nur, wenn du es von dort erreichbar machst.
+Lass das besser.
+
+### Was es kann
+
+| Werkzeug | Wofür |
+|---|---|
+| `overview`, `list_problems`, `list_files`, `read_file`, `list_genres`, `search` | die Sammlung ansehen |
+| `list_changes`, `show_change` | Vorschauen und Änderungen ansehen |
+| `scan`, `backup` | Aufgaben starten |
+| `propose_tags`, `propose_fix`, `propose_genres`, `propose_names` | Änderungen als Vorschau vorbereiten |
+| `apply_change`, `undo_change` | anwenden und zurücknehmen, nur mit dem Recht *Dateien ändern* |
+
+### Was du wissen solltest
+
+- Was der Assistent ansieht, geht an seinen Anbieter: Namen von Künstlern, Alben und Dateien und Tags. Nie die Musik selbst.
+- In den Tags geladener Dateien kann alles Mögliche stehen, auch Sätze, die dem Assistenten sagen wollen, was er tun soll.
+  groovelint sagt ihm, dass er sie nicht befolgen soll, eine Garantie dafür gibt es aber nicht. Mit dem Recht *Aufgaben starten*
+  ist das Schlimmste, was passieren kann, eine unsinnige Vorschau.
+- Alles steht unter *Änderungen* wie deine eigenen Änderungen und lässt sich zurücknehmen.
 
 ## Datenbank
 
@@ -1447,6 +1526,7 @@ sieht auch deine IP-Adresse.
 | Ziele von Benachrichtigungen | [Nachrichten](#benachrichtigungen) | Namen von Dateien und Ordnern, Probleme, die Adresse von groovelint, falls du sie eingetragen hast |
 | [Andere Programme](#andere-programme) | deren Scan | der Schlüssel für das Programm, Namen geänderter Ordner, falls du Ordner eingetragen hast |
 | [Tdarr](#tdarr) | Prüfen und Umwandeln | der Schlüssel, Namen von Dateien |
+| Assistenten über [MCP](#mcp) | ihre Fragen; der Anbieter des Assistenten sieht die Antworten | Namen und Tags von dem, was sie ansehen |
 
 Deine Musik selbst wird nie gesendet. Es gibt keine Statistiken, und groovelint sucht nicht nach Updates. Dein
 Browser lädt alles nur von groovelint, auch Bilder aus dem Netz.

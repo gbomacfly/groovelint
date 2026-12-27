@@ -24,6 +24,8 @@ pub struct Summary {
     pub errors: Vec<String>,
     #[serde(skip)]
     pub playlists: Vec<PathBuf>,
+    #[serde(skip)]
+    pub cues: Vec<PathBuf>,
     /// Files that are not read, by their endings.
     #[serde(skip)]
     pub others: BTreeMap<String, usize>,
@@ -157,6 +159,7 @@ pub fn scan(
         removed: removed.len(),
         unreadable,
         playlists: found.playlists,
+        cues: found.cues.into_iter().map(|e| e.path).collect(),
         others: found.others,
         new,
         errors: found.errors.into_iter().map(|e| e.message).collect(),

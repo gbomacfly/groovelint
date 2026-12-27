@@ -1,4 +1,9 @@
-# groovelint
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" alt="groovelint" width="420">
+  </picture>
+</p>
 
 **Deine Musiksammlung, in Ordnung.** Prüfen, taggen, sortieren, ergänzen und an Player und DJ-Software weitergeben.
 
@@ -16,10 +21,9 @@ groovelint ist eine selbst gehostete Web-App, die sich um deine Musiksammlung k�
 behebt es nach einer Vorschau, ergänzt, was fehlt, legt neue Musik an ihren Platz und sagt deinen Playern Bescheid.
 Angefangen hat es als Linter, daher der Name.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/de/problems-dark.png">
-  <img src="docs/images/de/problems-light.png" alt="Liste von Alben mit Problemen wie fehlenden Covern, Lücken in der Nummerierung und verschiedenen Schreibweisen">
-</picture>
+<p align="center">
+  <img src="docs/images/de/demo.gif" alt="Ein paar Sekunden groovelint: Ein Problem wird nach einer Vorschau behoben, eine Datei umbenannt, die Suche findet ein Album" width="960">
+</p>
 
 | | |
 |---|---|
@@ -28,6 +32,7 @@ Angefangen hat es als Linter, daher der Name.
 | **Ergänzen** | Abgleich mit MusicBrainz, Erkennen am Klang, Cover aus dem Netz, BPM und Tonart |
 | **Aufräumen** | in Ordner nach deiner Vorlage sortieren, Duplikate am Klang finden, falsche FLACs entlarven |
 | **Automatisch** | Eingangsordner für neue Musik, Aktionsgruppen, Backups, Benachrichtigungen, API |
+| **Fragen** | Claude oder einen anderen Assistenten über [MCP](docs/GUIDE.de.md#mcp) verbinden: Er sieht nach und bereitet Änderungen vor, du entscheidest |
 | **Nutzen** | Suche, Seiten für Künstler und Alben, Player, Playlists, die sich selbst füllen, Kopien für USB-Sticks und DJ-Laufwerke |
 | **DJs** | erhält Cue-Punkte und Beatgrids von Traktor und Serato, setzt Load-Marker für Traktor, erklärt Felder anderer Programme |
 | **Verbinden** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Tdarr, Home Assistant |
@@ -53,6 +58,11 @@ Angefangen hat es als Linter, daher der Name.
 <summary>Mehr Bilder</summary>
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/de/problems-dark.png">
+  <img src="docs/images/de/problems-light.png" alt="Liste von Alben mit Problemen wie fehlenden Covern, Lücken in der Nummerierung und verschiedenen Schreibweisen">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/de/files-dark.png">
   <img src="docs/images/de/files-light.png" alt="Dateibrowser mit Trackliste, Cover und Feldern für die Tags">
 </picture>
@@ -60,6 +70,11 @@ Angefangen hat es als Linter, daher der Name.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/de/matching-dark.png">
   <img src="docs/images/de/matching-light.png" alt="Vergleich eines Albums mit MusicBrainz, mit Bewertung und Gründen">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/de/album-dark.png">
+  <img src="docs/images/de/album-light.png" alt="Seite eines Albums mit Cover, einem Problem mit Knopf zum Beheben und allen Tracks">
 </picture>
 
 </details>
@@ -90,6 +105,29 @@ Wie groovelint Dateien ändern darf, steht unter [Dateien ändern](#dateien-änd
 
 **Binaries** für Linux und macOS: [Releases](https://github.com/gbomacfly/groovelint/releases).
 Aus dem Quellcode: `cargo install --git https://github.com/gbomacfly/groovelint groovelint`.
+
+## Im Vergleich
+
+Jedes dieser Programme kann etwas anderes gut, und die meisten vertragen sich mit groovelint.
+
+| | groovelint | [Picard](https://picard-docs.musicbrainz.org/en/about_picard/introduction.html) | [beets](https://beets.readthedocs.io/en/stable/plugins/index.html) | [Mp3tag](https://www.mp3tag.de/en/) | [Lidarr](https://lidarr.audio/) | [bliss](https://www.blisshq.com/) |
+|---|---|---|---|---|---|---|
+| Weboberfläche | ja | – | Plugin, experimentell | – | ja | ja |
+| Prüft die ganze Sammlung nach Regeln | ja | – | teilweise, mit Plugins | – | – | ja |
+| Tags aus MusicBrainz | ja | ja | ja | ja | – | – |
+| Erkennt Musik am Klang | ja | ja | Plugin | – | – | – |
+| Cover aus dem Netz | ja | ja | Plugin | ja | – | ja |
+| Benennt Dateien nach Muster | ja | ja | ja | ja | ja | ja |
+| Findet Duplikate | am Klang | nein | Plugin | – | – | – |
+| Sagt Playern Bescheid | ja | – | Plugins | – | – | – |
+| Beschafft neue Musik | nein | – | – | – | ja | – |
+
+„–“ heißt: Auf der verlinkten Seite steht nichts davon, Stand 27.12.2026. Stimmt etwas nicht (mehr)? [Sag Bescheid](https://github.com/gbomacfly/groovelint/issues/new/choose).
+
+Kurz: **Picard**, wenn du für jedes Album die genaue Veröffentlichung von Hand wählen willst. **beets**, wenn du auf der
+Kommandozeile zu Hause bist und gern selbst baust. **Mp3tag** für schnelle Arbeit an ein paar Dateien am Schreibtisch.
+**Lidarr**, um überhaupt an Musik zu kommen; groovelint kann [daneben arbeiten](docs/GUIDE.de.md#lidarr). **groovelint**, wenn du
+eine große Sammlung auf einem Server hast und sie in Ordnung bleiben soll.
 
 ## Benchmarks
 
@@ -268,6 +306,16 @@ Rechten gibt es unter *Einstellungen → API*, Beispiele in der [Anleitung](docs
 curl -H 'Authorization: Bearer SCHLÜSSEL' http://<host>:3230/api/v1/summary
 ```
 
+## Assistenten (MCP)
+
+Claude und andere Assistenten können die Sammlung ansehen und Änderungen als Vorschau vorbereiten; anwenden kannst nur du, außer
+du willst es anders. *Einstellungen → MCP* legt einen Schlüssel an und zeigt, was du eintragen musst, mehr dazu in der
+[Anleitung](docs/GUIDE.de.md#mcp):
+
+```sh
+claude mcp add --transport http groovelint http://<host>:3230/mcp --header "Authorization: Bearer SCHLÜSSEL"
+```
+
 ## Konfiguration
 
 `groovelint.toml` neben der Datenbank (im Container: `/config`). Alles lässt sich auch in
@@ -285,7 +333,7 @@ check_case = false                # true: Regel tag-case
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
-features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup", "api"
+features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup", "api", "mcp"
 id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
 
 [online]                          # Infos aus dem Netz
@@ -475,6 +523,9 @@ Wörter kommen aus Dateien im Ordner `locales` neben der Konfiguration, siehe [T
 Betrieb achten solltest. Setz ein Passwort, bevor andere groovelint erreichen, und stell es nicht direkt ins Internet.
 
 ## Entwicklung
+
+Hilfe ist willkommen, auch ohne Programmieren: siehe [CONTRIBUTING.md](CONTRIBUTING.md) (englisch). Fragen und Ideen gehören in
+die [Discussions](https://github.com/gbomacfly/groovelint/discussions), Deutsch ist dort völlig in Ordnung.
 
 ```sh
 cargo test --workspace --release

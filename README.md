@@ -1,4 +1,9 @@
-# groovelint
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+    <img src="docs/images/logo-light.svg" alt="groovelint" width="420">
+  </picture>
+</p>
 
 **Your music library, in order.** Check, tag, sort and complete it, and take it to your players and DJ software.
 
@@ -16,10 +21,9 @@ groovelint is a self-hosted web app that looks after a music collection. It find
 fills in what is missing, puts new music in its place and keeps your players informed. It began as a linter,
 hence the name.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/problems-dark.png">
-  <img src="docs/images/problems-light.png" alt="List of albums with problems such as missing covers, gaps in the track numbers and different spellings">
-</picture>
+<p align="center">
+  <img src="docs/images/demo.gif" alt="A few seconds of groovelint: a problem is fixed after a preview, a file is renamed, the search finds an album" width="960">
+</p>
 
 | | |
 |---|---|
@@ -28,6 +32,7 @@ hence the name.
 | **Complete** | compare with MusicBrainz, recognize by sound, covers online, BPM and key |
 | **Tidy up** | sort into folders by your template, find duplicates by their sound, unmask fake lossless files |
 | **Automate** | inbox for new music, action groups, backups, notifications, API |
+| **Ask** | connect Claude or another assistant through [MCP](docs/GUIDE.md#mcp): it looks, prepares changes, and you decide |
 | **Use** | search, pages for artists and albums, player, playlists that fill themselves, copies for USB sticks and DJ drives |
 | **DJs** | keeps cue points and beat grids of Traktor and Serato, sets load markers for Traktor, explains the fields of other programs |
 | **Connect** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Tdarr, Home Assistant |
@@ -53,6 +58,11 @@ hence the name.
 <summary>More pictures</summary>
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/problems-dark.png">
+  <img src="docs/images/problems-light.png" alt="List of albums with problems such as missing covers, gaps in the track numbers and different spellings">
+</picture>
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/files-dark.png">
   <img src="docs/images/files-light.png" alt="File browser with a list of tracks, the cover and fields for the tags">
 </picture>
@@ -60,6 +70,11 @@ hence the name.
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/matching-dark.png">
   <img src="docs/images/matching-light.png" alt="Comparison of an album with MusicBrainz, with a score and the reasons">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/album-dark.png">
+  <img src="docs/images/album-light.png" alt="Page of an album with its cover, a problem with a button to fix it, and all tracks">
 </picture>
 
 </details>
@@ -90,6 +105,29 @@ To let groovelint change files, see [Changing files](#changing-files).
 
 **Binaries** for Linux and macOS: [Releases](https://github.com/gbomacfly/groovelint/releases).
 From source: `cargo install --git https://github.com/gbomacfly/groovelint groovelint`.
+
+## Compared with others
+
+Each of these is good at something else, and most of them get along with groovelint.
+
+| | groovelint | [Picard](https://picard-docs.musicbrainz.org/en/about_picard/introduction.html) | [beets](https://beets.readthedocs.io/en/stable/plugins/index.html) | [Mp3tag](https://www.mp3tag.de/en/) | [Lidarr](https://lidarr.audio/) | [bliss](https://www.blisshq.com/) |
+|---|---|---|---|---|---|---|
+| Web interface | yes | – | plugin, experimental | – | yes | yes |
+| Checks the whole collection by rules | yes | – | in part, by plugins | – | – | yes |
+| Tags from MusicBrainz | yes | yes | yes | yes | – | – |
+| Recognizes music by its sound | yes | yes | plugin | – | – | – |
+| Covers from the internet | yes | yes | plugin | yes | – | yes |
+| Names files by a pattern | yes | yes | yes | yes | yes | yes |
+| Finds duplicates | by sound | no | plugin | – | – | – |
+| Tells players about changes | yes | – | plugins | – | – | – |
+| Gets new music | no | – | – | – | yes | – |
+
+"–" means that the linked page does not mention it, as of 27 December 2026. Is something wrong or out of date? [Tell us](https://github.com/gbomacfly/groovelint/issues/new/choose).
+
+In short: **Picard** if you want to pick the exact release for every album by hand. **beets** if you live on the command line and
+like to build your own. **Mp3tag** for quick work on a few files on your desktop. **Lidarr** to get music in the first place;
+groovelint can [work beside it](docs/GUIDE.md#lidarr). **groovelint** if you have a large collection on a server and want it to
+stay in order.
 
 ## Benchmarks
 
@@ -261,6 +299,15 @@ under *Settings → API*, examples in the [guide](docs/GUIDE.md#api), and everyt
 curl -H 'Authorization: Bearer KEY' http://<host>:3230/api/v1/summary
 ```
 
+## Assistants (MCP)
+
+Claude and other assistants can look at the library and prepare changes as a preview; applying them stays with you, unless you
+want it otherwise. *Settings → MCP* creates a key and shows what to enter, details are in the [guide](docs/GUIDE.md#mcp):
+
+```sh
+claude mcp add --transport http groovelint http://<host>:3230/mcp --header "Authorization: Bearer KEY"
+```
+
 ## Configuration
 
 `groovelint.toml` next to the database (in the container: `/config`). Everything can also
@@ -278,7 +325,7 @@ check_case = false                # true: rule tag-case
 genres = []                       # allowed genres, empty = all
 
 writable = []                     # music folders in which files may be changed
-features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup", "api"
+features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup", "api", "mcp"
 id3v1 = "off"                     # with every change: "to_v1", "to_v2", "both" or "remove"
 
 [online]                          # information from the internet
@@ -467,6 +514,10 @@ are welcome and need no Rust.
 Set a password before others can reach groovelint, and do not expose it directly to the internet.
 
 ## Development
+
+Help is welcome, also without programming: see [CONTRIBUTING.md](CONTRIBUTING.md). Questions and ideas have a place in the
+[Discussions](https://github.com/gbomacfly/groovelint/discussions). [ACCESSIBILITY.md](ACCESSIBILITY.md) says how groovelint
+works with keyboard and screen reader.
 
 ```sh
 cargo test --workspace --release

@@ -199,6 +199,12 @@ pub fn places(c: &Config) -> Vec<(String, String, String)> {
             "/api",
         ),
         (
+            Some(Feature::Mcp),
+            "MCP",
+            t!("ai assistant claude chat model context protocol"),
+            "/ai",
+        ),
+        (
             None,
             t!("Appearance"),
             t!("theme colours dark light"),

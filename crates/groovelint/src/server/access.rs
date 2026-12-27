@@ -86,6 +86,7 @@ async fn refused(
     let open = matches!(path, "/login" | "/login/oidc" | "/login/oidc/back" | "/health") || path.starts_with("/static/")
         // needs a key of its own
         || path.starts_with("/hook/")
+        || path == "/mcp"
         // the same for everybody
         || path == "/api/v1/openapi.json";
     if open {

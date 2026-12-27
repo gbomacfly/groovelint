@@ -16,6 +16,7 @@ pub mod inbox;
 pub mod library;
 pub mod mapping;
 pub mod matching;
+pub mod mcp;
 pub mod notify;
 pub mod playlists;
 pub mod programs;
@@ -210,8 +211,8 @@ fn header(app: &App, view: &View, back: &str) -> Html {
     let place = match place {
         "folder" => "",
         "cover" => "covers",
-        "backup" | "access" | "notify" | "programs" | "tdarr" | "database" | "api" | "look"
-        | "setup" => "settings",
+        "backup" | "access" | "notify" | "programs" | "tdarr" | "database" | "api" | "ai"
+        | "look" | "setup" => "settings",
         p => p,
     };
     let here = |url: &str| (url[1..] == *place).then_some("page");
@@ -263,6 +264,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                         a href="/database" aria-current=[(back == "/database").then_some("page")] { (t!("Database")) }
                         a href="/access" aria-current=[(back == "/access").then_some("page")] { (t!("Login")) }
                         @if view.config.has(Feature::Api) { a href="/api" aria-current=[(back == "/api").then_some("page")] { (t!("API")) } }
+                        @if view.config.has(Feature::Mcp) { a href="/ai" aria-current=[(back == "/ai").then_some("page")] { "MCP" } }
                         a href="/look" aria-current=[(back == "/look").then_some("page")] { (t!("Appearance")) }
                         a href="/setup" aria-current=[back.starts_with("/setup").then_some("page")] { (t!("Setup")) }
                         a href="/help" aria-current=[(back == "/help").then_some("page")] { (t!("Help")) }
@@ -774,8 +776,8 @@ fn file_link(c: &Config, library: i64, path: &str, text: &str) -> Html {
 fn settings_links(c: &Config, here: &str) -> Html {
     html! {
         nav .chips aria-label=(t!("Settings")) {
-            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/tdarr", "Tdarr"), ("/database", t!("Database")), ("/access", t!("Login")), ("/api", t!("API")), ("/look", t!("Appearance")), ("/setup", t!("Setup"))] {
-                @if (url != "/backup" || c.has(Feature::Backup)) && (url != "/api" || c.has(Feature::Api)) { a .on[url == here] href=(url) { (text) } }
+            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/tdarr", "Tdarr"), ("/database", t!("Database")), ("/access", t!("Login")), ("/api", t!("API")), ("/ai", "MCP"), ("/look", t!("Appearance")), ("/setup", t!("Setup"))] {
+                @if (url != "/backup" || c.has(Feature::Backup)) && (url != "/api" || c.has(Feature::Api)) && (url != "/ai" || c.has(Feature::Mcp)) { a .on[url == here] href=(url) { (text) } }
             }
         }
     }

@@ -353,7 +353,11 @@ pub(super) fn typed(field: Field, text: &str) -> Vec<String> {
 }
 
 /// Only a colour may get into a field for colours.
-fn color(f: Field, old: Option<&str>, new: &[String]) -> std::result::Result<(), String> {
+pub(super) fn color(
+    f: Field,
+    old: Option<&str>,
+    new: &[String],
+) -> std::result::Result<(), String> {
     let wrong = |v: &&String| !about::is_color(v);
     match new.iter().find(wrong) {
         Some(v) if about::holds_color(f.name(), old.unwrap_or_default()) => Err(t!(

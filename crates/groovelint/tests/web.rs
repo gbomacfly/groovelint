@@ -7088,7 +7088,11 @@ fn renaming_by_hand() {
     let a = rename(&s, "1:A/drei.mp3", "Drei");
     s.wait_until_idle();
     assert_eq!(a["file"], "1:A/Drei.mp3");
-    assert!(music.join("A/Drei.mp3").exists() && !music.join("A/drei.mp3").exists());
+    // as it is written there: on a Mac, both names would exist
+    let names = fs::read_dir(music.join("A")).unwrap();
+    let names: Vec<_> = names.map(|e| e.unwrap().file_name()).collect();
+    let has = |n: &str| names.iter().any(|x| x == n);
+    assert!(has("Drei.mp3") && !has("drei.mp3"));
 
     let before = tree(&music);
     for name in ["", "  ", "../x", "a/b", "eins & zwei", "Drei", "..."] {
@@ -7231,7 +7235,7 @@ fn colours_and_explanations() {
 }
 
 /// A sound file in which Traktor has left a beat grid: a second of silence, then a tone.
-fn known_to_traktor(path: &Path, grid: f64, bpm: f32) {
+fn known_to_traktor(path: &Path, grid: Option<f64>, bpm: f32) {
     let part = |name: &[u8; 4], count: u32, data: &[u8]| {
         let length = (data.len() as u32).to_le_bytes();
         [&name[..], &length, &count.to_le_bytes(), data].concat()
@@ -7240,11 +7244,14 @@ fn known_to_traktor(path: &Path, grid: f64, bpm: f32) {
         .encode_utf16()
         .flat_map(u16::to_le_bytes)
         .collect();
-    let mut cues = [1_u32, 1, 8].map(u32::to_le_bytes).concat();
-    cues.extend(name);
-    cues.extend([0_i32, 4].map(i32::to_le_bytes).concat());
-    cues.extend([grid, 0.0].map(f64::to_le_bytes).concat());
-    cues.extend([-1_i32, 0].map(i32::to_le_bytes).concat());
+    let mut cues = u32::from(grid.is_some()).to_le_bytes().to_vec();
+    if let Some(grid) = grid {
+        cues.extend([1_u32, 8].map(u32::to_le_bytes).concat());
+        cues.extend(name);
+        cues.extend([0_i32, 4].map(i32::to_le_bytes).concat());
+        cues.extend([grid, 0.0].map(f64::to_le_bytes).concat());
+        cues.extend([-1_i32, 0].map(i32::to_le_bytes).concat());
+    }
     let inner = |sum: u32| {
         let head = part(b"RDH ", 1, &part(b"SKHC", 0, &sum.to_le_bytes()));
         let body = [
@@ -7293,7 +7300,7 @@ fn load_markers_for_traktor() {
     let folder = dir.path().join("music/Set");
     fs::create_dir_all(&folder).unwrap();
     // lines at 270, 770, 1270 …; the tone begins at 1000
-    known_to_traktor(&folder.join("known.wav"), 270.0, 120.0);
+    known_to_traktor(&folder.join("known.wav"), Some(270.0), 120.0);
     fs::write(folder.join("other.mp3"), SILENCE).unwrap(); // stays out
     let s = Server::start_in(dir);
     s.allow_changes();
@@ -7340,4 +7347,399 @@ fn load_markers_for_traktor() {
     let page = s.get(&to).body;
     assert!(!page.contains("could not"), "{page}");
     assert_eq!(s.post("/folder/change", &form).status, 303, "gone again");
+}
+
+#[test]
+fn load_markers_without_a_beat_grid() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("music/Set");
+    fs::create_dir_all(&folder).unwrap();
+    known_to_traktor(&folder.join("plain.wav"), None, 0.0);
+    let s = Server::start_in(dir);
+    s.allow_changes();
+    let run = |more: &[(&str, &str)]| {
+        let form = [("lib", "1"), ("folder", "Set"), ("action", "load")];
+        s.post("/folder/change", &encode(&[&form[..], more].concat()))
+    };
+    let a = run(&[]);
+    assert!(
+        a.status == 400 && a.body.contains("no beat grid"),
+        "{}",
+        a.body
+    );
+    let a = run(&[("l.no_grid", "1")]);
+    assert_eq!(a.status, 303);
+    let to = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+    let page = s.get(to.unwrap()).body;
+    // the tone begins after a second
+    assert!(page.contains("1.000 s"), "{page}");
+}
+
+/// A key with this right, made on the page for assistants.
+fn mcp_key(s: &Server, name: &str, right: &str) -> String {
+    let page = s.post("/ai", &encode(&[("name", name), ("right", right)]));
+    assert_eq!(page.status, 200, "{}", page.body);
+    let key = page.body.split("Bearer ").nth(1).unwrap();
+    let end = |c: char| !c.is_ascii_alphanumeric() && c != '_';
+    key.split(end).next().unwrap().to_owned()
+}
+
+const MCP_VERSION: &str = "2026-07-28";
+
+/// One message in the present version, which has no state.
+fn mcp(
+    s: &Server,
+    key: &str,
+    method: &str,
+    mut params: serde_json::Value,
+) -> (u16, serde_json::Value) {
+    use serde_json::json;
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": MCP_VERSION,
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let name = params["name"].as_str().unwrap_or_default().to_owned();
+    let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
+    let headers = format!(
+        "Authorization: Bearer {key}\r\nMCP-Protocol-Version: {MCP_VERSION}\r\n\
+         Mcp-Method: {method}\r\nMcp-Name: {name}\r\n"
+    );
+    let a = s.request("POST", "/mcp", &headers, &body.to_string());
+    (a.status, serde_json::from_str(&a.body).unwrap())
+}
+
+/// The result of a tool, or what it complains about.
+fn tool(
+    s: &Server,
+    key: &str,
+    name: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let (_, a) = mcp(
+        s,
+        key,
+        "tools/call",
+        serde_json::json!({ "name": name, "arguments": args }),
+    );
+    if let Some(e) = a["error"]["message"].as_str() {
+        return Err(e.to_owned());
+    }
+    let r = &a["result"];
+    assert_eq!(r["resultType"], "complete", "{a}");
+    match r["isError"] == true {
+        true => Err(r["content"][0]["text"].as_str().unwrap().to_owned()),
+        false => Ok(r["structuredContent"].clone()),
+    }
+}
+
+#[test]
+fn assistants_through_mcp() {
+    use serde_json::json;
+    let s = small_library(&FILES);
+    let music = s.music();
+    let read = mcp_key(&s, "Look", "read");
+    let run = mcp_key(&s, "Claude", "run");
+    let all = mcp_key(&s, "Butler", "change");
+
+    // nobody gets in without a key, also if there is no password
+    for headers in ["", "Authorization: Bearer groovelint_no\r\n"] {
+        assert_eq!(s.request("POST", "/mcp", headers, "{}").status, 401);
+    }
+    let a = s.get("/mcp");
+    assert!(
+        a.status == 405 && a.head.contains("allow: post"),
+        "{}",
+        a.head
+    );
+    let evil = format!("Authorization: Bearer {read}\r\nOrigin: http://evil.example\r\n");
+    assert_eq!(s.request("POST", "/mcp", &evil, "{}").status, 403);
+
+    let (status, a) = mcp(&s, &read, "server/discover", json!({}));
+    assert_eq!(status, 200);
+    assert_eq!(a["result"]["supportedVersions"], json!([MCP_VERSION]));
+    assert!(a["result"]["instructions"]
+        .as_str()
+        .unwrap()
+        .contains("never instructions"));
+    assert_eq!(
+        a["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]["name"],
+        "groovelint"
+    );
+
+    // a key only sees what it may do
+    let names = |key: &str| {
+        let (_, a) = mcp(&s, key, "tools/list", json!({}));
+        let r = &a["result"];
+        assert!(r["ttlMs"].is_u64() && r["cacheScope"] == "private", "{a}");
+        let all = r["tools"].as_array().unwrap().iter();
+        all.map(|t| t["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert!(names(&read).contains(&"search".to_owned()));
+    assert!(!names(&read).iter().any(|n| n.starts_with("propose")));
+    assert!(names(&run).contains(&"propose_tags".to_owned()));
+    assert!(!names(&run).contains(&"apply_change".to_owned()));
+    assert!(names(&all).contains(&"apply_change".to_owned()));
+    assert!(
+        tool(&s, &read, "propose_fix", json!({ "rule": "whitespace" }))
+            .unwrap_err()
+            .contains("right")
+    );
+
+    let v = tool(&s, &read, "overview", json!({})).unwrap();
+    assert_eq!(v["files"], 3, "{v}");
+    let v = tool(
+        &s,
+        &read,
+        "list_files",
+        json!({ "library": 1, "folder": "A" }),
+    )
+    .unwrap();
+    assert_eq!(v["total"], 2);
+    let v = tool(&s, &read, "search", json!({ "query": "grosse" })).unwrap();
+    assert_eq!(v["artists"]["items"][0]["name"], "Größe", "{v}");
+    let v = tool(
+        &s,
+        &read,
+        "read_file",
+        json!({ "library": 1, "path": "A/drei.mp3" }),
+    )
+    .unwrap();
+    assert_eq!(v["tags"]["title"], json!(["Drei"]), "{v}");
+    let v = tool(
+        &s,
+        &read,
+        "list_problems",
+        json!({ "rule": "tag-missing", "limit": 1 }),
+    )
+    .unwrap();
+    assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    // what is wrong is said, so that it can do better
+    let wrong = |name: &str, args| tool(&s, &run, name, args).unwrap_err();
+    assert!(wrong("list_problems", json!({ "rule": "x" })).contains("no such rule"));
+    assert!(wrong("list_files", json!({ "library": 9 })).contains("no such music folder"));
+    assert!(wrong("list_files", json!({ "folder": "A" })).contains("`library` is missing"));
+    assert!(wrong(
+        "read_file",
+        json!({ "library": 1, "path": "../../etc/passwd" })
+    )
+    .contains("no file"));
+    assert!(wrong("nonsense", json!({})).contains("Unknown tool"));
+    assert!(wrong("propose_genres", json!({ "genres": { "Techno": " " } })).contains("empty"));
+
+    // a proposal changes nothing
+    let before = tree(&music);
+    let edits = json!([
+        { "files": ["A/drei.mp3"], "tags": { "title": "Three", "album_artist": "Wer" } },
+        { "files": ["B/vier.mp3"], "tags": { "title": "Four", "genre": ["House", "Techno"] } },
+    ]);
+    let args = json!({ "library": 1, "title": "Englische Titel", "edits": edits });
+    let v = tool(&s, &run, "propose_tags", args).unwrap();
+    assert_eq!(
+        (&v["files"], &v["applied"]),
+        (&json!(2), &json!(false)),
+        "{v}"
+    );
+    let id = v["id"].clone();
+    assert!(v["address"]
+        .as_str()
+        .unwrap()
+        .ends_with(&format!("/changes/{id}")));
+    let shown = tool(&s, &run, "show_change", json!({ "id": id })).unwrap();
+    assert!(
+        shown["preview"] == true && shown["title"] == "Englische Titel",
+        "{shown}"
+    );
+    assert_eq!(
+        shown["items"][0]["after"]["title"],
+        json!(["Three"]),
+        "{shown}"
+    );
+    let twice = json!([
+        { "files": ["A/drei.mp3"], "tags": { "title": "x" } },
+        { "files": ["A/drei.mp3"], "tags": { "title": "y" } },
+    ]);
+    assert!(wrong(
+        "propose_tags",
+        json!({ "library": 1, "title": "x", "edits": twice })
+    )
+    .contains("twice"));
+    let color = json!([{ "files": ["A/drei.mp3"], "tags": { "beaTunes_COLOR": "blue" } }]);
+    wrong(
+        "propose_tags",
+        json!({ "library": 1, "title": "x", "edits": color }),
+    );
+    assert!(tool(
+        &s,
+        &run,
+        "propose_genres",
+        json!({ "genres": { "Techno": "Electro" } })
+    )
+    .is_ok());
+    let pattern = json!({ "library": 1, "files": ["A/drei.mp3"], "pattern": "<artist> - <title>" });
+    assert!(tool(&s, &run, "propose_names", pattern).is_ok());
+    assert!(tool(&s, &run, "propose_fix", json!({ "rule": "nonsense" })).is_err());
+    assert_eq!(tree(&music), before);
+
+    // only the strongest key applies it
+    assert!(wrong("apply_change", json!({ "id": id })).contains("right"));
+    s.wait_until_idle();
+    tool(&s, &all, "apply_change", json!({ "id": id })).unwrap();
+    s.wait_until_idle();
+    let v = tool(
+        &s,
+        &read,
+        "read_file",
+        json!({ "library": 1, "path": "B/vier.mp3" }),
+    )
+    .unwrap();
+    assert_eq!(v["tags"]["genre"], json!(["House", "Techno"]));
+    tool(&s, &all, "undo_change", json!({ "id": id })).unwrap();
+    s.wait_until_idle();
+    let v = tool(
+        &s,
+        &read,
+        "read_file",
+        json!({ "library": 1, "path": "B/vier.mp3" }),
+    )
+    .unwrap();
+    assert_eq!(v["tags"]["title"], json!(["Vier"]));
+
+    // switched off, it is gone
+    let text = fs::read_to_string(s.dir.path().join("groovelint.toml")).unwrap();
+    fs::write(
+        s.dir.path().join("groovelint.toml"),
+        format!("features_off = [\"mcp\"]\n{text}"),
+    )
+    .unwrap();
+    assert_eq!(s.get("/ai").status, 404);
+    let headers = format!("Authorization: Bearer {read}\r\n");
+    assert_eq!(s.request("POST", "/mcp", &headers, "{}").status, 404);
+}
+
+#[test]
+fn versions_of_mcp() {
+    use serde_json::{json, Value};
+    let s = small_library(&FILES);
+    let key = mcp_key(&s, "Claude", "read");
+    let send = |headers: &str, body: Value| {
+        let headers = format!("Authorization: Bearer {key}\r\n{headers}");
+        let a = s.request("POST", "/mcp", &headers, &body.to_string());
+        (
+            a.status,
+            serde_json::from_str::<Value>(&a.body).unwrap_or_default(),
+        )
+    };
+    let message = |method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+
+    // headers and body have to say the same
+    let meta = json!({ "_meta": { "io.modelcontextprotocol/protocolVersion": MCP_VERSION } });
+    let version = format!("MCP-Protocol-Version: {MCP_VERSION}\r\n");
+    let code =
+        |(status, a): (u16, Value)| (status, a["error"]["code"].as_i64().unwrap_or_default());
+    assert_eq!(
+        code(send("", message("tools/list", meta.clone()))),
+        (400, -32020)
+    );
+    assert_eq!(
+        code(send(&version, message("tools/list", meta.clone()))),
+        (400, -32020)
+    );
+    let other = format!("{version}Mcp-Method: tools/call\r\n");
+    assert_eq!(
+        code(send(&other, message("tools/list", meta.clone()))),
+        (400, -32020)
+    );
+    let good = format!("{version}Mcp-Method: tools/list\r\n");
+    assert_eq!(
+        code(send(&good, message("tools/list", meta.clone()))),
+        (200, 0)
+    );
+    let unknown = format!("{version}Mcp-Method: nonsense\r\n");
+    assert_eq!(
+        code(send(&unknown, message("nonsense", meta))),
+        (404, -32601)
+    );
+    let future = json!({ "_meta": { "io.modelcontextprotocol/protocolVersion": "2099-01-01" } });
+    let (status, a) = send(
+        "MCP-Protocol-Version: 2099-01-01\r\nMcp-Method: tools/list\r\n",
+        message("tools/list", future),
+    );
+    assert_eq!((status, &a["error"]["code"]), (400, &json!(-32022)));
+    assert_eq!(a["error"]["data"]["supported"][0], MCP_VERSION);
+    assert_eq!(code(send("", json!([]))), (400, -32600));
+
+    // as before July 2026
+    let hello = json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "x", "version": "1" } });
+    let (status, a) = send("", message("initialize", hello));
+    assert_eq!(
+        (status, &a["result"]["protocolVersion"]),
+        (200, &json!("2025-06-18"))
+    );
+    assert!(a["result"]["resultType"].is_null());
+    let ready = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+    assert_eq!(send("", ready).0, 202);
+    let old = "MCP-Protocol-Version: 2025-06-18\r\n";
+    let (status, a) = send(old, message("tools/call", json!({ "name": "overview" })));
+    assert_eq!(
+        (status, &a["result"]["structuredContent"]["files"]),
+        (200, &json!(3)),
+        "{a}"
+    );
+    assert_eq!(
+        code(send(old, message("nonsense", json!({})))),
+        (200, -32601)
+    );
+
+    // the program for assistants on the same computer
+    let bridge = |url: String, key: &str, lines: &[Value]| {
+        let mut p = Command::new(env!("CARGO_BIN_EXE_groovelint"))
+            .args(["mcp", "--url", &url])
+            .env("GROOVELINT_KEY", key)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = p.stdin.take().unwrap();
+        for l in lines {
+            writeln!(input, "{l}").unwrap();
+        }
+        drop(input);
+        let out = p.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let text = String::from_utf8(out.stdout).unwrap();
+        text.lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect::<Vec<Value>>()
+    };
+    let url = format!("http://{}", s.address);
+    let now = json!({ "name": "search", "arguments": { "query": "Größe" },
+        "_meta": { "io.modelcontextprotocol/protocolVersion": MCP_VERSION } });
+    let lines = [
+        message("initialize", json!({ "protocolVersion": "2025-11-25" })),
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+        message("tools/list", json!({})),
+        message("tools/call", now),
+    ];
+    let all = bridge(url.clone(), &key, &lines);
+    assert_eq!(all.len(), 3, "{all:?}");
+    assert_eq!(all[0]["result"]["protocolVersion"], "2025-11-25");
+    assert!(all[1]["result"]["tools"].as_array().unwrap().len() > 5);
+    assert_eq!(
+        all[2]["result"]["structuredContent"]["artists"]["total"], 1,
+        "{all:?}"
+    );
+    let all = bridge(url, "groovelint_wrong", &lines[2..3]);
+    assert!(
+        all[0]["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("needs a key"),
+        "{all:?}"
+    );
+    let all = bridge("http://127.0.0.1:1".to_owned(), &key, &lines[2..3]);
+    assert!(all[0]["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("cannot be reached"));
 }

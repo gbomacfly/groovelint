@@ -21,11 +21,27 @@ pub struct Outcome {
     pub replaced: Vec<(PathBuf, PathBuf, PathBuf)>,
 }
 
-/// Applies everything that is planned or has failed before.
+/// Playlists and cue sheets by music folder, as the last scan has found them.
+pub type Lists = HashMap<PathBuf, Vec<PathBuf>>;
+
+/// Applies everything that is planned or has failed before. If files move, the whole
+/// library is searched for playlists that name them.
 pub fn apply(
     db: &mut Db,
     run: i64,
     sync: id3v1::Sync,
+    writable: impl Fn(&Path) -> bool,
+    progress: impl Fn(usize, usize),
+) -> Result<Outcome> {
+    apply_with(db, run, sync, &Lists::new(), writable, progress)
+}
+
+/// The same without searching in the folders that are in `lists`.
+pub fn apply_with(
+    db: &mut Db,
+    run: i64,
+    sync: id3v1::Sync,
+    lists: &Lists,
     writable: impl Fn(&Path) -> bool,
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
@@ -35,7 +51,15 @@ pub fn apply(
         extend(db, c, sync, &moves)?;
     }
     db.start_run(run)?;
-    process(db, run, &changes, Direction::Apply, writable, progress)
+    process(
+        db,
+        run,
+        &changes,
+        Direction::Apply,
+        lists,
+        writable,
+        progress,
+    )
 }
 
 /// Takes back a whole run or a single change of it.
@@ -43,6 +67,18 @@ pub fn undo(
     db: &mut Db,
     run: i64,
     only: Option<i64>,
+    writable: impl Fn(&Path) -> bool,
+    progress: impl Fn(usize, usize),
+) -> Result<Outcome> {
+    undo_with(db, run, only, &Lists::new(), writable, progress)
+}
+
+/// The same without searching in the folders that are in `lists`.
+pub fn undo_with(
+    db: &mut Db,
+    run: i64,
+    only: Option<i64>,
+    lists: &Lists,
     writable: impl Fn(&Path) -> bool,
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
@@ -56,7 +92,15 @@ pub fn undo(
     db.start_run(run)?;
     // the last move may have taken the place the first one left
     changes.reverse();
-    process(db, run, &changes, Direction::Undo, writable, progress)
+    process(
+        db,
+        run,
+        &changes,
+        Direction::Undo,
+        lists,
+        writable,
+        progress,
+    )
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -70,6 +114,7 @@ fn process(
     run: i64,
     changes: &[Change],
     direction: Direction,
+    lists: &Lists,
     writable: impl Fn(&Path) -> bool,
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
@@ -134,7 +179,8 @@ fn process(
         }
         Ok::<_, Error>(())
     });
-    let result = result.and_then(|()| lists_follow(db, run, changes, direction, &mut outcome));
+    let result =
+        result.and_then(|()| lists_follow(db, run, changes, direction, lists, &mut outcome));
     db.durable(false)?;
     result?;
     Ok(outcome)
@@ -147,6 +193,7 @@ fn lists_follow(
     run: i64,
     changes: &[Change],
     direction: Direction,
+    known_lists: &Lists,
     outcome: &mut Outcome,
 ) -> Result<()> {
     for library in db.libraries()? {
@@ -169,7 +216,8 @@ fn lists_follow(
             restored.extend(undone.map(|c| known.present(c)));
         }
         let last = db.last_change()?;
-        for (path, old, new) in lists::adapt(&library.path, &map, &restored) {
+        let here = known_lists.get(&library.path).map(Vec::as_slice);
+        for (path, old, new) in lists::adapt(&library.path, &map, &restored, here) {
             let plan = Plan {
                 library: library.path.clone(),
                 path,
