@@ -14,8 +14,8 @@ const AGENT: &str = concat!(
     " )"
 );
 const LARGEST: u64 = 12 << 20;
-/// How often a busy server is asked again.
-const TRIES: u32 = 3;
+/// So long, a server that was busy is asked at half the speed.
+const CAREFUL: Duration = Duration::from_secs(600);
 
 /// Only for tests: one server that plays all the others.
 const TEST_SERVER: &str = "GROOVELINT_TEST_WIKI";
@@ -51,10 +51,36 @@ fn pause(host: &str) -> Duration {
     })
 }
 
+/// So long, a busy server is asked again. MusicBrainz declines questions often, also when it
+/// has too many from others, and mostly answers a few seconds later. A page has to be there
+/// before a reverse proxy gives up.
+fn patience(host: &str) -> Duration {
+    Duration::from_secs(match pause(host).as_millis() {
+        0 | 1100 => 25,
+        _ => 8,
+    })
+}
+
+/// Before the next try, if the server does not say it: 1, 2, 4 and then 8 seconds.
+fn wait_for(host: &str, tries: u32, asked: Option<u64>) -> Duration {
+    let wait = Duration::from_secs(asked.unwrap_or(1 << tries.min(3)).clamp(1, 10));
+    // the server for tests
+    match pause(host).is_zero() {
+        true => wait / 100,
+        false => wait,
+    }
+}
+
+#[derive(Default)]
+struct Pace {
+    /// When it may be asked again.
+    next: Option<Instant>,
+    careful: Option<Instant>,
+}
+
 pub struct Client {
     agent: ureq::Agent,
-    /// When each server may be asked again.
-    next: Mutex<HashMap<String, Instant>>,
+    paces: Mutex<HashMap<String, Pace>>,
 }
 
 pub enum Answer {
@@ -76,20 +102,37 @@ impl Client {
             .build();
         Self {
             agent: config.into(),
-            next: Mutex::default(),
+            paces: Mutex::default(),
         }
     }
 
     fn wait(&self, host: &str) {
-        let pause = pause(host);
-        let until = {
-            let mut next = crate::server::lock(&self.next);
-            let now = Instant::now();
-            let mine = next.get(host).copied().filter(|t| *t > now).unwrap_or(now);
-            next.insert(host.to_owned(), mine + pause);
-            mine
-        };
-        std::thread::sleep(until.saturating_duration_since(Instant::now()));
+        loop {
+            let until = {
+                let mut paces = crate::server::lock(&self.paces);
+                let pace = paces.entry(host.to_owned()).or_default();
+                let now = Instant::now();
+                match pace.next.filter(|t| *t > now) {
+                    Some(t) => t,
+                    None => {
+                        let careful = pace.careful.is_some_and(|t| t > now);
+                        pace.next = Some(now + pause(host) * if careful { 2 } else { 1 });
+                        return;
+                    }
+                }
+            };
+            // it may have become busy meanwhile, so look again afterwards
+            std::thread::sleep(until.saturating_duration_since(Instant::now()));
+        }
+    }
+
+    /// Nobody asks a busy server for a while: MusicBrainz declines everything until it gets less.
+    fn hold(&self, host: &str, wait: Duration) {
+        let mut paces = crate::server::lock(&self.paces);
+        let pace = paces.entry(host.to_owned()).or_default();
+        let now = Instant::now();
+        pace.next = pace.next.max(Some(now + wait));
+        pace.careful = Some(now + CAREFUL);
     }
 
     pub fn get(&self, url: &str) -> Result<Answer, String> {
@@ -113,7 +156,8 @@ impl Client {
 
     fn send(&self, url: &str, form: Option<&[u8]>) -> Result<Answer, String> {
         let host = host(url).to_owned();
-        for attempt in 1.. {
+        let began = Instant::now();
+        for tries in 0.. {
             self.wait(&host);
             let answer = match form {
                 None => self.agent.get(url).call(),
@@ -143,13 +187,20 @@ impl Client {
                         .map_err(|e| t!("reading from {}: {}", host, e));
                 }
                 400 | 404 | 410 => return Ok(Answer::Missing),
-                429 | 503 if attempt < TRIES => {
+                429 | 502..=504 => {
                     let header = r.headers().get("retry-after");
-                    let wait = header.and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
-                    let wait = wait.unwrap_or(u64::from(attempt) * 2).min(10);
-                    std::thread::sleep(Duration::from_secs(wait));
+                    let asked = header.and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+                    let wait = wait_for(&host, tries, asked);
+                    self.hold(&host, wait);
+                    if began.elapsed() + wait > patience(&host)
+                        || (pause(&host).is_zero() && tries > 5)
+                    {
+                        return Err(t!(
+                            "{} has too much to do right now and declines questions",
+                            host
+                        ));
+                    }
                 }
-                429 | 503 => return Err(t!("{} is busy, please try again later", host)),
                 status => return Err(t!("{} answered with error {}", host, status)),
             }
         }
@@ -163,5 +214,30 @@ impl Client {
                 .map(Some)
                 .map_err(|_| t!("{} sent something unexpected", host(url))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_busy_server_is_left_alone() {
+        let host = "musicbrainz.org";
+        let waits: Vec<u64> = (0..5).map(|n| wait_for(host, n, None).as_secs()).collect();
+        assert_eq!(waits, [1, 2, 4, 8, 8]);
+        assert_eq!(wait_for(host, 0, Some(3600)).as_secs(), 10);
+        assert_eq!(wait_for(host, 0, Some(0)).as_secs(), 1);
+        let c = Client::new();
+        let next = |c: &Client| crate::server::lock(&c.paces)[host].next.unwrap();
+        c.wait(host);
+        let usual = next(&c).duration_since(Instant::now());
+        assert!(usual < Duration::from_millis(1101));
+        c.hold(host, Duration::from_millis(1200));
+        let began = Instant::now();
+        c.wait(host);
+        assert!(began.elapsed() >= Duration::from_millis(1190));
+        // and slower from then on
+        assert!(next(&c).duration_since(Instant::now()) > Duration::from_millis(1900));
     }
 }

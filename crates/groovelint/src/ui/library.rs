@@ -315,7 +315,7 @@ fn again(s: &Subject, text: &str) -> Html {
 }
 
 pub fn failed(s: &Subject, error: &str) -> Html {
-    html! { div .notice .row { span { (t!("Nothing could be looked up: {}", visible(error))) } (again(s, t!("Try again"))) } }
+    html! { div .notice .row data-again { span { (t!("Nothing could be looked up: {}", visible(error))) } (again(s, t!("Try again"))) } }
 }
 
 /// Everything that could be meant, and a field for the right one.

@@ -8,6 +8,7 @@ language = "Deutsch"
 # groovelint/app.js
 "Server not reachable" = "Server nicht erreichbar"
 "This picture is too large." = "Dieses Bild ist zu groß."
+"groovelint tries again by itself." = "groovelint versucht es von selbst noch einmal."
 "The server is not reachable." = "Der Server ist nicht erreichbar."
 "Done" = "Fertig"
 "Cancel" = "Abbrechen"
@@ -112,7 +113,7 @@ language = "Deutsch"
 "{} sent something unexpected" = "{} hat etwas Unerwartetes geschickt"
 "{} does not know this question" = "{} kennt diese Anfrage nicht"
 "reading from {}: {}" = "von {} lesen: {}"
-"{} is busy, please try again later" = "{} ist ausgelastet, versuch es später noch einmal"
+"{} has too much to do right now and declines questions" = "{} hat gerade zu viel zu tun und lehnt Anfragen ab"
 "{} answered with error {}" = "{} hat mit Fehler {} geantwortet"
 
 # groovelint/online/countries.rs

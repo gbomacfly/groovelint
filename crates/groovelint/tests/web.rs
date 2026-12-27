@@ -2547,6 +2547,7 @@ impl Internet {
                 log.lock().unwrap().push(path.clone());
                 let (status, data) = match answer(&path, &own) {
                     Some(d) if d == b"busy" => ("500 Oh", d),
+                    Some(d) if d == b"too much" => ("503 Service Unavailable", d),
                     Some(d) if d.starts_with(b"{\"error\"") => ("400 Bad Request", d),
                     Some(d) => ("200 OK", d),
                     None => ("404 Not Found", Vec::new()),
@@ -2854,6 +2855,36 @@ fn library_pages() {
     let asked = net.count();
     online(&[("kind", "artist"), ("name", "Somebody Else")]);
     assert_eq!(net.count(), asked);
+
+    // MusicBrainz declines a lot: what it has already said is not asked again
+    let refused = std::sync::atomic::AtomicUsize::new(0);
+    let busy = Internet::start(move |path, own| {
+        let details = path.contains(&format!("/ws/2/artist/{ANN}"));
+        if details && refused.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 9 {
+            return Some(b"too much".to_vec());
+        }
+        internet(path, own)
+    });
+    let before = fs::read_to_string(&config).unwrap();
+    // in another language, nothing is known yet
+    let text = format!(
+        "[online]\nenabled = true\nlanguage = \"fr\"\nmusicbrainz = {:?}\n",
+        busy.address
+    );
+    fs::write(&config, text).unwrap();
+    let page = online(&ann);
+    assert!(
+        page.contains("declines questions") && page.contains("data-again"),
+        "{page}"
+    );
+    let searches = || {
+        let asked = busy.asked.lock().unwrap();
+        asked.iter().filter(|p| p.contains("/ws/2/artist?")).count()
+    };
+    assert_eq!(searches(), 1);
+    assert!(online(&ann).contains("Not There"), "patience helps");
+    assert_eq!(searches(), 1, "only what was missing");
+    fs::write(&config, before).unwrap();
 
     // the settings
     let form = [

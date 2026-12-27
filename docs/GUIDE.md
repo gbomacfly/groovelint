@@ -1618,8 +1618,10 @@ if your system allows too few watched folders; on the host, `sudo sysctl fs.inot
 
 **I forgot the password.** Delete `login.json` in the folder `config` and restart the container.
 
-**MusicBrainz cannot be reached, or is busy.** It allows one question per second and is sometimes overloaded.
-What is known already stays. Try again later; searches in the background go on where they stopped.
+**MusicBrainz has too much to do.** It allows one question per second for each internet connection, and declines
+questions when too many come from everywhere. groovelint then waits, asks more slowly, and an open page tries again by
+itself. It goes on where it stopped, and what is known already stays. If it happens all the time, another program may be
+asking MusicBrainz over your connection.
 
 **Matching finds nothing, or the wrong album.** Correct artist and title under *Look for something else*, or
 paste the address from MusicBrainz. *Not this album* keeps a wrong one away.

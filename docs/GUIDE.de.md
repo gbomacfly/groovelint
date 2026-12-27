@@ -1667,9 +1667,10 @@ siehe [Hinter einem Reverse Proxy](#hinter-einem-reverse-proxy).
 
 **Ich habe das Passwort vergessen.** Lösch `login.json` im Ordner `config` und starte den Container neu.
 
-**MusicBrainz ist nicht erreichbar oder überlastet.** Es erlaubt eine Frage pro Sekunde und ist manchmal
-überlastet. Was schon bekannt ist, bleibt. Versuch es später noch einmal; Läufe im Hintergrund machen dort
-weiter, wo sie aufgehört haben.
+**MusicBrainz hat gerade zu viel zu tun.** Es erlaubt pro Internetanschluss eine Anfrage je Sekunde und lehnt Anfragen
+ab, wenn insgesamt zu viele kommen. groovelint wartet dann, fragt langsamer, und eine offene Seite versucht es von selbst
+noch einmal. Dabei macht es weiter, wo es aufgehört hat, und was schon bekannt ist, bleibt. Passiert es ständig, fragt
+vielleicht ein anderes Programm über deinen Anschluss bei MusicBrainz an.
 
 **Das Matching findet nichts oder das falsche Album.** Korrigier Künstler und Titel unter *Etwas anderes suchen* oder füg die Adresse von MusicBrainz ein. *Nicht dieses Album* hält ein falsches fern.
 

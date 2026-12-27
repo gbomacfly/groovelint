@@ -13,13 +13,14 @@ use crate::server::lock;
 use client::Client;
 use groovelint_core::album::key;
 use groovelint_core::config::Online;
+use groovelint_core::t;
 use musicbrainz as mb;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wiki::Wiki;
 
 const DAY: u64 = 24 * 3600;
@@ -195,11 +196,23 @@ pub struct Service {
     /// Of listening to files.
     pub sound_job: Mutex<SoundJob>,
     client: Client,
+    /// The last answers of MusicBrainz. Many pages need several of them: if one is missing,
+    /// the next try only has to ask for that one.
+    recent: Mutex<VecDeque<Recent>>,
     file: PathBuf,
     cache: Mutex<Option<Connection>>,
     /// One question after the other; the second one often finds the answer of the first.
     turn: Mutex<()>,
 }
+
+struct Recent {
+    url: String,
+    at: Instant,
+    data: Vec<u8>,
+}
+
+const RECENT: Duration = Duration::from_secs(900);
+const RECENT_BYTES: usize = 8 << 20;
 
 fn now() -> u64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -221,6 +234,7 @@ impl Service {
             match_job: Mutex::default(),
             sound_job: Mutex::default(),
             client: Client::new(),
+            recent: Mutex::default(),
             file: db_file.with_extension("online.db"),
             cache: Mutex::default(),
             turn: Mutex::default(),
@@ -351,8 +365,13 @@ impl Service {
 
     /// The next one who wants it has to ask again; until then, the old answer stays.
     pub fn expire(&self, name: &str) -> Result<(), String> {
-        self.cache(|c| c.execute("UPDATE answer SET until = 0 WHERE name = ?1", [name]))
-            .map(drop)
+        let known =
+            self.cache(|c| c.execute("UPDATE answer SET until = 0 WHERE name = ?1", [name]))?;
+        // new information is wanted; if there was none yet, the last try goes on
+        if known > 0 {
+            lock(&self.recent).clear();
+        }
+        Ok(())
     }
 
     /// Kinds and names of everything that is too old, or of `all`; and how much there is.
@@ -501,7 +520,26 @@ impl Service {
         q.extend_pairs(pairs).append_pair("fmt", "json");
         let server = config.musicbrainz.trim_end_matches('/');
         let url = format!("{server}/ws/2/{path}?{}", q.finish());
-        Ok(self.client.json(&url)?.unwrap_or_default())
+        {
+            let mut recent = lock(&self.recent);
+            recent.retain(|r| r.at.elapsed() < RECENT);
+            if let Some(r) = recent.iter().find(|r| r.url == url) {
+                return serde_json::from_slice(&r.data).map_err(|e| e.to_string());
+            }
+        }
+        let client::Answer::Data(data) = self.client.get(&url)? else {
+            return Ok(serde_json::Value::default());
+        };
+        let answer = serde_json::from_slice(&data)
+            .map_err(|_| t!("{} sent something unexpected", client::host(&url)))?;
+        let mut recent = lock(&self.recent);
+        let at = Instant::now();
+        recent.push_back(Recent { url, at, data });
+        let mut size: usize = recent.iter().map(|r| r.data.len()).sum();
+        while size > RECENT_BYTES {
+            size -= recent.pop_front().map_or(size, |r| r.data.len());
+        }
+        Ok(answer)
     }
 
     fn wiki<'a>(&'a self, config: &'a Online) -> Wiki<'a> {

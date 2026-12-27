@@ -86,15 +86,37 @@ for (const img of document.querySelectorAll("img.cover")) {
 // what the internet knows comes later; the own library is there at once
 const online = document.querySelector("#online[data-src]");
 if (online && !online.querySelector("form")) {
-  fetch(online.dataset.src)
-    .then((r) => (r.status === 401 ? location.reload() : r.text()))
-    .then((text) => {
-      if (!text) return online.replaceChildren();
-      const page = new DOMParser().parseFromString(text, "text/html");
-      online.replaceChildren(...page.body.childNodes);
-      for (const img of online.querySelectorAll("img.cover")) img.addEventListener("error", () => img.closest("a").remove());
-    })
-    .catch(() => (online.textContent = _("The server is not reachable.")));
+  // servers such as MusicBrainz often decline: it goes on by itself where it stopped
+  const pauses = [15, 30, 60, 120, 300];
+  const later = () => {
+    const seconds = pauses.shift();
+    if (!seconds) return;
+    const text = document.createElement("p");
+    text.textContent = _("groovelint tries again by itself.");
+    (online.querySelector("[data-again]") ?? online).append(text);
+    const again = () => (online.matches(":focus-within") ? setTimeout(again, 2000) : load());
+    setTimeout(again, seconds * 1000);
+  };
+  const load = () =>
+    fetch(online.dataset.src)
+      .then((r) => {
+        if (r.status === 401) location.reload();
+        // a reverse proxy that did not want to wait
+        if (r.status >= 502 && r.status <= 504) throw new Error(r.status);
+        return r.text();
+      })
+      .then((text) => {
+        if (!text) return online.replaceChildren();
+        const page = new DOMParser().parseFromString(text, "text/html");
+        online.replaceChildren(...page.body.childNodes);
+        for (const img of online.querySelectorAll("img.cover")) img.addEventListener("error", () => img.closest("a").remove());
+        if (online.querySelector("[data-again]")) later();
+      })
+      .catch(() => {
+        online.textContent = _("The server is not reachable.");
+        later();
+      });
+  load();
 }
 
 // artists are being looked up in the background

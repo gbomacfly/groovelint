@@ -8,6 +8,7 @@ language = ""
 # groovelint/app.js
 "Server not reachable" = ""
 "This picture is too large." = ""
+"groovelint tries again by itself." = ""
 "The server is not reachable." = ""
 "Done" = ""
 "Cancel" = ""
@@ -112,7 +113,7 @@ language = ""
 "{} sent something unexpected" = ""
 "{} does not know this question" = ""
 "reading from {}: {}" = ""
-"{} is busy, please try again later" = ""
+"{} has too much to do right now and declines questions" = ""
 "{} answered with error {}" = ""
 
 # groovelint/online/countries.rs

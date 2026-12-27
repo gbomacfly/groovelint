@@ -3,6 +3,12 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.14.2] - 2026-12-27
+
+### Fixed
+- When MusicBrainz declines questions, groovelint is more patient: it waits up to 25 seconds, asks more slowly afterwards, and
+  open pages try again by themselves. Answers it already has are kept, so the next try goes on where the last one stopped. (#131)
+
 ## [0.14.1] - 2026-12-27
 
 ### Fixed

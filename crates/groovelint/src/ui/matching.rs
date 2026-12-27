@@ -76,7 +76,7 @@ pub fn switched_off(s: &Subject) -> Html {
 
 pub fn failed(s: &Subject, error: &str) -> Html {
     html! {
-        div .notice {
+        div .notice data-again {
             p { (t!("MusicBrainz could not be asked: {}", visible(error))) }
             a href=(full(s, "/match/album", s.release.as_deref())) { (t!("Try again")) }
         }

@@ -482,6 +482,11 @@
         "done": true
       },
       {
+        "title": "MusicBrainz is often busy",
+        "body": "Pages of the library often say that nothing could be looked up. groovelint should wait longer, ask more slowly, keep what it has and try again by itself.",
+        "done": true
+      },
+      {
         "title": "Try everything with real music and real programs",
         "body": "So far mostly tested with made-up files and stand-ins.\n\n- [ ] A few weeks with a large real collection\n- [ ] BPM, key and load marker in Traktor, also for tracks that are already in its collection\n- [ ] DJ drive with Traktor, rekordbox and Serato\n- [ ] Lidarr, Tdarr, Plex and the other players\n- [ ] Login with Authentik\n- [ ] MCP with Claude Code and Claude Desktop"
       },
