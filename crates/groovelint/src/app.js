@@ -113,7 +113,8 @@ if (online && !online.querySelector("form")) {
         if (online.querySelector("[data-again]")) later();
       })
       .catch(() => {
-        online.textContent = _("The server is not reachable.");
+        // what is there already stays
+        if (!online.querySelector(".facts")) online.textContent = _("The server is not reachable.");
         later();
       });
   load();
@@ -612,3 +613,51 @@ if (lookColors) {
     show();
   });
 }
+
+// searching with Prowlarr: the state appears beside the icons, without leaving the page
+async function followOrder(id, where) {
+  Object.assign(where.dataset, { order: id, followed: "1" });
+  // a search can take minutes, then one looks less often
+  for (let n = 0; n < 200 && where.isConnected; n++) {
+    await new Promise((done) => setTimeout(done, n < 20 ? 1500 : 5000));
+    const r = await fetch(`${base}/prowlarr/state?id=${id}`).catch(() => null);
+    if (r?.status === 404) return;
+    if (!r?.ok) continue;
+    const now = await r.json();
+    where.textContent = now.text;
+    where.classList.toggle("good", now.good);
+    if (now.done) return;
+  }
+}
+document.addEventListener("submit", async (e) => {
+  const form = e.target.closest("form[data-wish]");
+  if (!form) return;
+  e.preventDefault();
+  const where = form.parentElement.querySelector(".wish-state");
+  const button = form.querySelector("button");
+  button.disabled = true;
+  where.classList.remove("good");
+  where.textContent = _("Searching …");
+  try {
+    const r = await fetch(form.action, { method: "POST", body: new URLSearchParams(new FormData(form)), headers: { accept: "application/json" } });
+    if (r.status === 401) return location.reload();
+    if (!r.ok) {
+      const page = new DOMParser().parseFromString(await r.text(), "text/html");
+      where.textContent = page.querySelector("p")?.textContent ?? _("That did not work");
+    } else {
+      await followOrder((await r.json()).id, where);
+    }
+  } catch {
+    where.textContent = _("Server not reachable");
+  }
+  button.disabled = false;
+});
+// searches that ran already when the page was loaded, also in the part from the internet
+const followAll = () => {
+  for (const s of document.querySelectorAll(".wish-state[data-order]:not([data-followed])")) {
+    s.dataset.followed = "1";
+    followOrder(s.dataset.order, s);
+  }
+};
+followAll();
+if (online) new MutationObserver(followAll).observe(online, { childList: true });

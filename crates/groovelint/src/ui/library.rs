@@ -197,12 +197,17 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
                     @if let (Of::Album, Some((lib, f))) = (s.kind, cover) { div .portrait { (large(*lib, &f.path)) } }
                     div {
                         h1 { (visible(&s.name)) }
-                        @if !s.artist.is_empty() { p { (t!("by")) " " a href=(url(Of::Artist, &s.artist, "")) { (visible(&s.artist)) } } }
+                        @if !s.artist.is_empty() { p { (t!("by")) " " a href=(url(Of::Artist, &s.artist, "")) { (visible(&s.artist)) } @if let Some(code) = crate::server::about::origin(app, &s.artist) { " " (country(&code)) } } }
                         p .muted {
                             (t!("In your library: {}", tracks(files.len())))
                             @if s.kind != Of::Album && !stock.albums.is_empty() { ", " (t!("{} album|{} albums", stock.albums.len())) }
                             @if let (Some(a), Some(b)) = (years.first(), years.last()) { ", " (a) @if a != b { "–" (b) } }
                             @if length > 0 { ", " (long(length)) }
+                        }
+                        @if s.kind == Of::Album {
+                            @let of = |l: i64| app.libraries.iter().find(|x| x.id == l).map(|x| &*x.path);
+                            @let known: Vec<_> = files.iter().filter_map(|(l, f)| Some((of(*l)?, f))).collect();
+                            (about::facts(&view.config, &crate::server::about::About::new(&known), None))
                         }
                         @let smart = smart_list(app, s);
                         div .actions {
@@ -215,7 +220,13 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
                     @if view.config.online.enabled {
                         p .muted { (t!("Looking it up …")) }
                         noscript { p { a href={ "/library/online?" (part) } { (t!("Show what the internet knows")) } } }
-                    } @else { (switched_off(s)) }
+                    } @else {
+                        @if s.kind == Of::Album {
+                            @let release = files.iter().find_map(|(_, f)| f.track.as_ref().ok()?.mb_release_id.clone());
+                            (about::links(&view.config, &online::Known { title: s.name.clone(), artist: s.artist.clone(), release }, None))
+                        }
+                        (switched_off(s))
+                    }
                 }
                 @if s.kind == Of::Album {
                     h2 { (t!("Your tracks")) }
@@ -403,7 +414,7 @@ fn facts(all: &[(&str, Html)]) -> Html {
 }
 
 /// The flag leads to everything from there; its name stands for fonts without flags.
-fn country(code: &str) -> Html {
+pub(super) fn country(code: &str) -> Html {
     let (name, flag) = (tr(countries::name(code)), countries::flag(code));
     let about = t!("Everything from {} in your library", name);
     html! {
@@ -507,7 +518,7 @@ fn wrong(s: &Subject) -> Html {
     }
 }
 
-pub fn artist(s: &Subject, found: &Found<online::Artist>, owned: &[Owned]) -> Html {
+pub fn artist(app: &App, s: &Subject, found: &Found<online::Artist>, owned: &[Owned]) -> Html {
     let a = match found {
         Found::Hit(a) => a,
         Found::Choose(all) => return choose(s, all),
@@ -560,14 +571,14 @@ pub fn artist(s: &Subject, found: &Found<online::Artist>, owned: &[Owned]) -> Ht
                     (links(&a.links, "artist", &a.id))
                 }
             }
-            (discography(s, &a.groups, owned))
+            (discography(app, s, &a.groups, owned))
             (wrong(s))
         }
     }
 }
 
 /// All releases; those in the library lead there, the others to MusicBrainz.
-fn discography(s: &Subject, groups: &[online::Group], owned: &[Owned]) -> Html {
+fn discography(app: &App, s: &Subject, groups: &[online::Group], owned: &[Owned]) -> Html {
     let own: BTreeMap<String, &Owned> = owned.iter().map(|o| (key(&o.title), o)).collect();
     let mut kinds: BTreeMap<(usize, &str), Vec<&online::Group>> = BTreeMap::new();
     for g in groups {
@@ -603,6 +614,7 @@ fn discography(s: &Subject, groups: &[online::Group], owned: &[Owned]) -> Html {
                                     a href={ "https://musicbrainz.org/release-group/" (g.id) } target="_blank" rel="noreferrer" { (visible(&g.title)) }
                                 }
                                 @if !g.extra.is_empty() { span .muted { (visible(&g.extra)) } }
+                                @if mine.is_none() { (prowlarr::icons(app, &s.name, "", &g.title)) }
                             }
                         }
                     }
@@ -612,7 +624,13 @@ fn discography(s: &Subject, groups: &[online::Group], owned: &[Owned]) -> Html {
     }
 }
 
-pub fn album(s: &Subject, found: &Found<online::Album>, titles: &[String]) -> Html {
+pub fn album(
+    app: &App,
+    c: &Config,
+    s: &Subject,
+    found: &Found<online::Album>,
+    present: &[bool],
+) -> Html {
     let a = match found {
         Found::Hit(a) => a,
         Found::Choose(all) => return choose(s, all),
@@ -627,12 +645,7 @@ pub fn album(s: &Subject, found: &Found<online::Album>, titles: &[String]) -> Ht
         "" => a.kind.clone(),
         extra => format!("{}, {extra}", a.kind),
     };
-    let own: BTreeSet<String> = titles.iter().map(|t| key(t)).collect();
-    let there = a
-        .tracks
-        .iter()
-        .filter(|t| own.contains(&key(&t.title)))
-        .count();
+    let there = present.iter().filter(|p| **p).count();
     html! {
         section .online {
             @if let Some(t) = &a.text { (wikipedia(t)) }
@@ -642,21 +655,22 @@ pub fn album(s: &Subject, found: &Found<online::Album>, titles: &[String]) -> Ht
                 (t!("Released"), plain(&a.date)),
                 (t!("Type"), plain(&kind)),
                 (t!("Label"), plain(&labels.join(", "))),
-                (t!("Country"), html! { @if !a.country.is_empty() { (tr(countries::name(&a.country))) " " (countries::flag(&a.country)) } }),
+                (t!("Released in"), html! { @if !a.country.is_empty() { (tr(countries::name(&a.country))) " " (countries::flag(&a.country)) } }),
                 (t!("Format"), plain(&a.format)),
                 (t!("Editions"), plain(&if a.releases > 1 { a.releases.to_string() } else { String::new() })),
                 (t!("Genres"), plain(&a.genres.join(", "))),
             ]))
-            (links(&a.links, "release-group", &a.id))
+            (about::links(c, &online::Known { title: s.name.clone(), artist: s.artist.clone(), release: None }, Some(a)))
             @if !a.tracks.is_empty() {
                 details .discography open[there < a.tracks.len()] {
                     summary { (t!("Track list")) " " span .muted { (t!("{} of {} in your library", there, a.tracks.len())) } }
                     ol .tracks {
-                        @for t in &a.tracks {
-                            li .missing[!own.contains(&key(&t.title))] {
+                        @for (t, there) in a.tracks.iter().zip(present) {
+                            li .missing[!there] {
                                 span .number { (visible(&t.number)) }
                                 span .name { (visible(&t.title)) }
                                 span .muted { @if t.length_ms > 0 { (duration(t.length_ms as _)) } }
+                                @if !there { (prowlarr::icons(app, if s.artist.is_empty() { &a.artist } else { &s.artist }, &t.title, &a.title)) }
                             }
                         }
                     }

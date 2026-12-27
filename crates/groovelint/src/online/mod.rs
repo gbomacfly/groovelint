@@ -762,6 +762,14 @@ impl Service {
         )
     }
 
+    /// From the cache if it is not too old, without asking anybody.
+    pub fn fresh_album(&self, config: &Online, known: &Known) -> Option<Found<Album>> {
+        let name = album_name(&known.artist, &known.title);
+        let name = cache_name("album", config, &name);
+        let stored = self.stored(&name, config.refresh_days).ok()?;
+        stored.and_then(|(found, fresh)| fresh.then_some(found))
+    }
+
     pub fn genre(&self, config: &Online, name: &str) -> Result<Found<Text>, String> {
         self.answer(
             &cache_name("genre", config, name),

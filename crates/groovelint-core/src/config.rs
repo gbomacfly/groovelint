@@ -12,6 +12,7 @@ use crate::matching::Take;
 use crate::notify::Notify;
 use crate::playlist::auto::Automatic;
 use crate::playlist::{file_name, Format};
+use crate::prowlarr::Prowlarr;
 use crate::quality::Quality;
 use crate::sort::Sort;
 use crate::steps::Group;
@@ -66,6 +67,7 @@ pub struct Config {
     pub notify: Notify,
     pub connect: Connect,
     pub tdarr: Tdarr,
+    pub prowlarr: Prowlarr,
     pub tidy: Tidy,
     pub analysis: Analysis,
     pub duplicates: Duplicates,
@@ -101,6 +103,7 @@ impl Default for Config {
             notify: Notify::default(),
             connect: Connect::default(),
             tdarr: Tdarr::default(),
+            prowlarr: Prowlarr::default(),
             tidy: Tidy::default(),
             analysis: Analysis::default(),
             duplicates: Duplicates::default(),
@@ -598,6 +601,7 @@ impl Config {
         self.notify.check()?;
         self.connect.check()?;
         self.tdarr.check_all()?;
+        self.prowlarr.check()?;
         self.tidy.check()?;
         self.analysis.check()?;
         self.duplicates.check()?;
@@ -655,6 +659,7 @@ impl Config {
                 || !self.notify.target.is_empty()
                 || !self.connect.key.is_empty()
                 || !self.tdarr.key.is_empty()
+                || !self.prowlarr.key.is_empty()
                 || !self.connect.program.is_empty()
             {
                 mode &= 0o700;

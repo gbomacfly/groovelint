@@ -30,6 +30,7 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Activity](#activity)
 - [Notifications](#notifications)
 - [Other programs](#other-programs)
+- [Prowlarr](#prowlarr)
 - [Tdarr](#tdarr)
 - [Settings](#settings)
 - [Login](#login)
@@ -131,6 +132,12 @@ elsewhere:
   discography. Albums you do not have are grey and lead to MusicBrainz.
 - **Album:** date, label, catalogue number, and the track list with the tracks you do not have in grey.
 - **Genre:** a short text.
+
+The page of a folder shows the facts about its album beside the cover: dates, label, discs, tracks, length, quality of the
+files and more. They come from the tags. What is missing there comes from MusicBrainz if information from the internet
+is switched on; it is marked, because MusicBrainz may mean another edition. Tracks you do not have are listed by name. A
+track counts as there if its title fits, or its number and length. Below are links to Wikipedia, MusicBrainz, Discogs and
+others; if the right page is not known, a link opens a search there.
 
 The flag of an artist leads to all artists and albums from that country. *Countries* lists them all. The
 country is not in your files, so groovelint only knows it for artists whose page you have opened. *Look
@@ -990,6 +997,95 @@ curl -X POST http://SERVER:3230/hook/KEY
 
 It needs no login. Whoever knows it can start a scan, but see and change nothing.
 
+## Prowlarr
+
+[Prowlarr](https://prowlarr.com) searches many indexers at once. With it, you can get what is missing without leaving
+groovelint. It is optional. Use it only for sources from which you may download.
+
+Beside every missing track of an album, and every missing album of an artist, there are two icons:
+
+- The **arrow** searches and hands the best result to your download client. What has come of it appears beside it.
+- The **magnifying glass** opens the same search in Prowlarr, where you choose yourself.
+
+To see what is missing, information from the internet has to be switched on, see [Library](#library).
+
+*Settings → Prowlarr* leads through these steps and shows which are done.
+
+### 1. Connect
+
+1. Open Prowlarr and copy the address, usually with port 9696.
+2. The key is under *Settings → General → Security → API Key*.
+3. If groovelint uses an address that only works between containers, such as `http://prowlarr:9696`, also enter the one
+   for your browser. The magnifying glass needs it.
+
+### 2. A download client with a category of its own
+
+Prowlarr hands the result to a download client. In Prowlarr, under *Settings → Download Clients → +*, add yours, even if
+it is there already for something else, with *Name* `groovelint` and *Default Category* `groovelint`. Then choose it in
+groovelint, together with the preferred format and the largest size.
+
+### 3. One folder for both
+
+The client puts finished downloads into a folder that groovelint sees as its [consume folder](#a-folder-outside-of-your-music):
+
+```yaml
+services:
+  nzbget:                                # or sabnzbd, qbittorrent
+    volumes:
+      - /srv/downloads/groovelint:/consume
+
+  groovelint:
+    volumes:
+      - /srv/music:/music
+      - /srv/downloads/groovelint:/music/Consume
+```
+
+Create the folder first and give it to the user of both containers.
+
+- **NZBGet:** *Settings → Categories*: `Name` groovelint, `DestDir` /consume, `Unpack` yes. Under *Paths*, `InterDir` must
+  not be empty, so that unfinished files are somewhere else.
+- **SABnzbd:** *Config → Categories*: a line with `groovelint`, *Processing* +Delete, *Folder/Path* /consume.
+- **qBittorrent:** groovelint moves files out of the folder, so a torrent that still shares them would lack them. Copy
+  them instead: create the category `groovelint` with its usual folder, save this as `groovelint.sh` in the config folder,
+  and make it executable with `chmod +x`:
+
+  ```sh
+  #!/bin/sh
+  # $1: category, $2: path of the finished torrent
+  [ "$1" = groovelint ] || exit 0
+  cp -r -- "$2" /consume/
+  ```
+
+  Then, under *Options → Downloads → Run external program on torrent finished*: `/config/groovelint.sh "%L" "%F"`
+
+### 4. An inbox
+
+Create an [inbox](#inbox) with the folder `Consume`, and switch on MusicBrainz and recognizing by sound there: downloads
+often have poor tags. Tracks you have already are never overwritten. If a whole album comes for one missing track, the
+others stay in the inbox as unclear, and you can delete them.
+
+### 5. Try it
+
+Press the arrow beside a missing track. The download appears in your client with the category `groovelint`, a few
+minutes after its end it is in the inbox, and then in its place. *Changes* undoes it.
+
+### Which result it takes
+
+The name must have the artist and the title. If there is none, it searches for the album. It leaves out what is larger than
+your limit, torrents without sources, and names with words such as karaoke, tribute, cover or discography, unless they
+belong to the title. Then your preferred format counts, then the number of sources, then the smaller size. If nothing is
+surely right, it takes nothing.
+
+### If something does not work
+
+| Problem | What helps |
+|---|---|
+| Prowlarr cannot be reached | From one container to another, `localhost` does not work: take the address of the server or the name of the container. A path such as `/prowlarr` belongs to the address |
+| none is surely the right one | Choose yourself with the magnifying glass |
+| The download is there, but nothing arrives | The client has put it into another folder: check the category in the client, and the volumes of both containers |
+| Files stay in the inbox | The page of the inbox says why: tags are missing, or the track is there already |
+| No permission | Both containers need the same user, see `PUID` and `PGID`, or `user` |
+
 ## Tdarr
 
 [Tdarr](https://home.tdarr.io) runs FFmpeg for many files, on one or several computers. groovelint can use it for two
@@ -1542,6 +1638,7 @@ your IP address.
 | Targets of rclone | backups | the backup file |
 | Targets of notifications | [messages](#notifications) | names of files and folders, problems, the address of groovelint if you have entered it |
 | [Other programs](#other-programs) | their scan | the key for the program, names of changed folders if you have entered folders |
+| [Prowlarr](#prowlarr) | searching for what is missing, only when you press the icon | the key, names of artists, albums and tracks |
 | [Tdarr](#tdarr) | checking and converting | the key, names of files |
 | Assistants through [MCP](#mcp) | their questions; the provider of the assistant sees the answers | names and tags of what they look at |
 

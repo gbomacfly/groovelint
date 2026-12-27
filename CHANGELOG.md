@@ -3,6 +3,17 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.17.0] - 2026-12-27
+
+### Added
+- Prowlarr: beside missing tracks and albums, an arrow searches and hands the best result to your download client, and a magnifying
+  glass opens the search in Prowlarr. An inbox sorts what arrives. *Settings → Prowlarr* leads through the setup, step by step, for
+  NZBGet, SABnzbd and qBittorrent. (#134)
+- The page of an album shows everything that is known about it: date, first release, type, label, catalogue number, barcode, medium,
+  country, genres, composer, discs, tracks and length of each disc, BPM, type and quality of the files, and since when it is there.
+  With information from the internet switched on, MusicBrainz fills in what the files do not say, with a mark. (#133)
+- Links to Wikipedia, MusicBrainz, Discogs and others, the flag of the artist, and missing tracks by their names. (#133)
+
 ## [0.15.0] - 2026-12-27
 
 ### Added

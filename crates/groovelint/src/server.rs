@@ -1,6 +1,7 @@
 //! The web server. Pages are built in `ui.rs`; this file holds state, routes and
 //! the background scan.
 
+pub mod about;
 pub mod access;
 pub mod activity;
 pub mod analysis;
@@ -28,6 +29,7 @@ mod pack;
 pub mod place;
 pub mod playlists;
 pub mod programs;
+pub mod prowlarr;
 pub mod quality;
 mod rename;
 pub mod search;
@@ -137,6 +139,8 @@ pub struct App {
     changed: Sender<BTreeSet<PathBuf>>,
     asked: Mutex<programs::Results>,
     pub tdarr: Mutex<tdarr::Now>,
+    pub prowlarr: Mutex<prowlarr::Now>,
+    prowlarr_turn: Mutex<()>,
     pub analysis: Mutex<analysis::Job>,
     pub duplicates: Mutex<analysis::Job>,
     pub quality: Mutex<analysis::Job>,
@@ -394,6 +398,8 @@ pub fn serve(o: Options) -> Result<()> {
         changed,
         asked: Mutex::default(),
         tdarr: Mutex::default(),
+        prowlarr: Mutex::default(),
+        prowlarr_turn: Mutex::default(),
         analysis: Mutex::default(),
         duplicates: Mutex::default(),
         quality: Mutex::default(),
@@ -551,6 +557,12 @@ fn introduce(o: &Options, config: &Config, login: &Login, paths: &Paths) -> Resu
     let programs: Vec<&str> = config.connect.program.iter().map(|p| &*p.name).collect();
     if !programs.is_empty() {
         say(format!("tells about changes: {}", programs.join(", ")));
+    }
+    if config.prowlarr.on() {
+        say(format!(
+            "Prowlarr on {}",
+            notify::server(&config.prowlarr.url)
+        ));
     }
     if config.tdarr.on() {
         say(format!("Tdarr on {}", notify::server(&config.tdarr.url)));
@@ -843,6 +855,7 @@ fn router(app: Arc<App>) -> Router {
     Router::new()
         .route("/", get(index))
         .route("/folder", get(folder))
+        .route("/folder/about", get(about::online))
         .route("/folders", get(folders::list))
         .route("/values", get(values::list))
         .route("/folder/change", post(rename::in_folder))
@@ -907,6 +920,9 @@ fn router(app: Arc<App>) -> Router {
         .route("/help", get(help::index))
         .route("/help/{chapter}", get(help::chapter))
         .route("/tdarr/Tdarr_Plugin_groovelint_flac.js", get(tdarr::plugin))
+        .route("/prowlarr", get(prowlarr::page).post(prowlarr::save))
+        .route("/prowlarr/get", post(prowlarr::get))
+        .route("/prowlarr/state", get(prowlarr::state))
         .route("/tdarr", get(tdarr::page).post(tdarr::save))
         .route("/programs", get(programs::page).post(programs::save))
         .route("/hook/{key}", post(programs::hook).put(programs::hook))

@@ -196,6 +196,12 @@ pub fn places(c: &Config) -> Vec<(String, String, String)> {
             t!("fixed folders keep leave out exclude sort"),
             "/programs#fixed",
         ),
+        (
+            None,
+            "Prowlarr",
+            t!("search download missing tracks albums"),
+            "/prowlarr",
+        ),
         (None, "Tdarr", t!("convert flac health check"), "/tdarr"),
         (None, t!("Database"), t!("size tidy up"), "/database"),
         (

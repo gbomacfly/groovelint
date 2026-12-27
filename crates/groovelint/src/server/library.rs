@@ -272,7 +272,7 @@ fn ask(
             let titles: BTreeSet<String> = titles.flatten().collect();
             let titles: Vec<String> = titles.into_iter().collect();
             let found = app.online.artist(config, &s.name, &titles);
-            found.map(|f| ui::library::artist(s, &f, &albums(files).0))
+            found.map(|f| ui::library::artist(app, s, &f, &albums(files).0))
         }
         Kind::Album => {
             let known = Known {
@@ -280,10 +280,15 @@ fn ask(
                 artist: s.artist.clone(),
                 release: tracks().find_map(|t| t.mb_release_id.clone()),
             };
-            let titles = tracks().filter_map(|t| t.title.clone());
-            let titles: Vec<String> = titles.collect();
             let found = app.online.album(config, &known);
-            found.map(|f| ui::library::album(s, &f, &titles))
+            let own: Vec<&File> = files.iter().map(|(_, f)| f).collect();
+            found.map(|f| {
+                let present = match &f {
+                    crate::online::Found::Hit(a) => about::present(a, &own),
+                    _ => Vec::new(),
+                };
+                ui::library::album(app, &app.view().config, s, &f, &present)
+            })
         }
         Kind::Genre => {
             let found = app.online.genre(config, &s.name);

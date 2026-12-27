@@ -2636,6 +2636,7 @@ fn internet(path: &str, own: &str) -> Option<Vec<u8>> {
 
 #[test]
 fn library_pages() {
+    use serde_json::json;
     let net = Internet::start(internet);
     let dir = tempfile::tempdir().unwrap();
     let music = dir.path().join("music");
@@ -2812,6 +2813,135 @@ fn library_pages() {
         page.contains("The names of the other 1 artists"),
         "one server error: {page}"
     );
+
+    // the folder of an album has all the facts, too
+    let folder = "lib=1&folder=Ann%2FAura";
+    let part = s.get(&format!("/folder/about?{folder}")).body;
+    for text in [
+        "Good Label",
+        "AUR 1",
+        "Germany",
+        "country=DE",
+        "Missing: 1 track",
+        "Hidden Song",
+        AURA,
+        "Search on Discogs",
+        "class=\"source\"",
+    ] {
+        assert!(part.contains(text), "{text}: {part}");
+    }
+    assert!(!part.contains(">Song 1<"), "{part}");
+    // nothing left to ask for
+    let page = s.get(&format!("/folder?{folder}")).body;
+    assert!(page.contains("Good Label") && !page.contains("/folder/about?"));
+    let part = s.get("/folder/about?lib=1&folder=Nowhere");
+    assert_eq!((part.status, part.body.as_str()), (200, ""));
+
+    // what is missing can be searched with Prowlarr
+    assert!(s
+        .get(&format!("/folder?{folder}"))
+        .body
+        .contains("href=\"/prowlarr\""));
+    let wish = [
+        ("artist", "Ann"),
+        ("title", "Hidden Song"),
+        ("album", "Aura"),
+    ];
+    let get = |w: &[(&str, &str)]| s.post("/prowlarr/get", &encode(w));
+    assert_eq!(get(&wish).status, 400, "not set up yet");
+    let (at, asked) = programs(|what| {
+        let v = match what {
+            w if w.starts_with("GET /api/v1/indexer") => {
+                json!([{"enable": true}, {"enable": false}])
+            }
+            w if w.starts_with("GET /api/v1/downloadclient") => json!([
+                {"id": 7, "enable": true, "name": "NZB <x>", "fields": [{"name": "category", "value": "groovelint"}]},
+            ]),
+            w if w.contains("search?query=Ann+Hidden+Song") => json!([
+                {"guid": "g1", "indexerId": 1, "indexer": "One", "title": "Someone - Hidden Song", "size": 9_000_000, "protocol": "usenet"},
+                {"nonsense": true},
+            ]),
+            w if w.contains("search?query=Ann+Aura") => json!([
+                {"guid": "g2", "indexerId": 3, "indexer": "Three", "title": "Ann-Aura-CD-2021", "size": 90_000_000, "protocol": "usenet"},
+            ]),
+            w if w.contains("search?query=") => json!([]),
+            "POST /api/v1/search" => json!({"guid": "g2"}),
+            _ => return ("404 Not Found", String::new()),
+        };
+        ("200 OK", v.to_string())
+    });
+    let server = [("action", "server"), ("url", at.as_str())];
+    let set = |f: &[(&str, &str)]| s.post("/prowlarr", &encode(f));
+    assert_eq!(set(&server).status, 400, "no key");
+    assert_eq!(
+        set(&[&server[..], &[("key", "PSECRET")]].concat()).status,
+        303
+    );
+    let page = s.get("/prowlarr").body;
+    assert!(page.contains("1 indexer, 1 download client"), "{page}");
+    assert!(page.contains("NZB &lt;x&gt;") && !page.contains("PSECRET"));
+    assert_eq!(
+        set(&[("action", "choice"), ("client", "7"), ("max_mb", "500")]).status,
+        303
+    );
+    let page = s.get(&format!("/folder?{folder}")).body;
+    assert!(
+        page.contains("/prowlarr/get") && page.contains("/search?query=Ann+Hidden+Song"),
+        "{page}"
+    );
+    // the track alone is only there by somebody else, so it takes the album
+    let wait = |w: &[(&str, &str)]| {
+        let a = s.request(
+            "POST",
+            "/prowlarr/get",
+            "Accept: application/json\r\n",
+            &encode(w),
+        );
+        let id = serde_json::from_str::<serde_json::Value>(&a.body).unwrap()["id"].clone();
+        let end = Instant::now() + Duration::from_secs(20);
+        loop {
+            let now = s.get(&format!("/prowlarr/state?id={id}")).body;
+            let now: serde_json::Value = serde_json::from_str(&now).unwrap();
+            if now["done"] == true {
+                return now;
+            }
+            assert!(Instant::now() < end);
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let now = wait(&wish);
+    assert!(
+        now["good"] == true && now["text"].as_str().unwrap().contains("Ann-Aura-CD-2021"),
+        "{now}"
+    );
+    {
+        let asked = asked.lock().unwrap();
+        let (_, head, body) = asked.last().unwrap();
+        assert!(head.to_lowercase().contains("x-api-key: psecret"));
+        let body: serde_json::Value = serde_json::from_str(body).unwrap();
+        assert_eq!(
+            body,
+            json!({"guid": "g2", "indexerId": 3, "downloadClientId": 7})
+        );
+    }
+    assert!(s
+        .get(&format!("/folder?{folder}"))
+        .body
+        .contains("Handed to the download client"));
+    let now = wait(&[("artist", "Ann"), ("album", "Not There")]);
+    assert!(
+        now["good"] == false && now["text"] == "Nothing found",
+        "{now}"
+    );
+    assert_eq!(get(&[("title", "Intro")]).status, 400);
+    assert_eq!(s.get("/prowlarr/state?id=99").status, 404);
+    assert!(
+        online(&ann).contains("/prowlarr/get"),
+        "missing albums, too"
+    );
+    // it survives in the file, and only the owner may read that
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(text.contains("[prowlarr]") && text.contains("client = 7"));
 
     // somebody else is meant after all, or nobody
     let choose = |id: &str| {

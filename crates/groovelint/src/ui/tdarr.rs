@@ -36,14 +36,14 @@ fn connection(t: &Tdarr, music: &str) -> Html {
 }
 
 /// One step of the setup. Open is the first that is not done.
-struct Step<'a> {
-    title: &'a str,
-    done: bool,
+pub(super) struct Step<'a> {
+    pub title: &'a str,
+    pub done: bool,
     /// Can be left out.
-    optional: bool,
+    pub optional: bool,
 }
 
-fn step(n: usize, s: &Step<'_>, open: bool, inside: Html) -> Html {
+pub(super) fn step(n: usize, s: &Step<'_>, open: bool, inside: Html) -> Html {
     html! {
         details .step open[open] {
             summary { span .mark.done[s.done] { @if s.done { "✓" } @else { (n) } } " " (s.title) @if s.optional { " " span .muted { (t!("optional")) } } }
@@ -52,11 +52,11 @@ fn step(n: usize, s: &Step<'_>, open: bool, inside: Html) -> Html {
     }
 }
 
-/// What to set in Tdarr, in its own words.
-fn settings(all: &[(&str, &str)]) -> Html {
+/// What to set in another program, in its own words.
+pub(super) fn settings(all: &[(&str, &str)], program: &str) -> Html {
     html! {
         div .scroll { table .set {
-            tr { th { (t!("In Tdarr")) } th { (t!("Value")) } }
+            tr { th { (t!("In {}", program)) } th { (t!("Value")) } }
             @for (name, value) in all { tr { td { (name) } td { strong { (value) } } } }
         } }
     }
@@ -184,7 +184,7 @@ fn setup(app: &App, t: &Tdarr, now: &Now, address: &str) -> Html {
                     ("Filters → Containers", "mp3,flac,m4a,aac,ogg,opus"),
                     ("Health check", "Thorough (FFmpeg)"),
                     ("Transcode cache", "/temp"),
-                ]))
+                ], "Tdarr"))
                 p .notice { strong { (t!("Important:")) " " } (t!("“Process transcodes” has to be off. Otherwise Tdarr would treat your music like films, with the plugins that a new library has.")) }
                 p { (t!("Then choose the library here. groovelint looks whether everything is right before it uses it.")) }
                 (choose(app, t, &now.shelves, Use::Check))
@@ -208,7 +208,7 @@ fn setup(app: &App, t: &Tdarr, now: &Now, address: &str) -> Html {
                     ("Output folder", t!("off")),
                     ("Transcode cache", "/temp"),
                     ("Transcode options", "Classic plugin stack"),
-                ]))
+                ], "Tdarr"))
                 p { (t!("In the plugin stack, remove or switch off all plugins that are there. Then choose Local, enter this name and press Enter:")) }
                 pre .copy { (name) }
                 p .notice { strong { (t!("Important:")) " " } (t!("Do not press “Scan” for this library in Tdarr. It would convert everything at once, without groovelint keeping the originals. Folder watch and scan on start would do the same.")) }

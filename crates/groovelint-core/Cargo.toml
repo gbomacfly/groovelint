@@ -9,6 +9,7 @@ publish = false
 
 [dependencies]
 deunicode = "1.6"
+form_urlencoded = "1"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 imagesize = "0.15"
 lofty.workspace = true

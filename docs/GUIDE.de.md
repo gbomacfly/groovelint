@@ -30,6 +30,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [Aktivität](#aktivität)
 - [Benachrichtigungen](#benachrichtigungen)
 - [Andere Programme](#andere-programme)
+- [Prowlarr](#prowlarr)
 - [Tdarr](#tdarr)
 - [Einstellungen](#einstellungen)
 - [Anmeldung](#anmeldung)
@@ -135,6 +136,12 @@ anderswo bekannt ist:
   Alben, die dir fehlen, sind grau und führen zu MusicBrainz.
 - **Album:** Datum, Label, Katalognummer und die Trackliste, fehlende Tracks grau.
 - **Genre:** ein Kurztext.
+
+Auf der Seite eines Ordners stehen die Angaben zum Album neben dem Cover: Datum, Label, Datenträger, Tracks, Dauer,
+Qualität der Dateien und mehr. Sie kommen aus den Tags. Was dort fehlt, ergänzt MusicBrainz, wenn Infos aus dem Internet
+eingeschaltet sind. Das ist gekennzeichnet, denn MusicBrainz meint vielleicht eine andere Ausgabe. Fehlende Titel stehen
+mit Namen da. Ein Track gilt als vorhanden, wenn der Titel passt oder Nummer und Länge stimmen. Darunter führen Links zu
+Wikipedia, MusicBrainz, Discogs und anderen. Ist die richtige Seite nicht bekannt, öffnet der Link dort eine Suche.
 
 Die Flagge eines Künstlers führt zu allen Künstlern und Alben aus diesem Land. *Länder* listet alle
 Länder. Das Land steht nicht in deinen Dateien, groovelint kennt es also nur für Künstler, deren Seite du
@@ -1013,6 +1020,96 @@ curl -X POST http://SERVER:3230/hook/SCHLÜSSEL
 
 Sie braucht keine Anmeldung. Wer sie kennt, kann einen Scan starten, aber nichts sehen oder ändern.
 
+## Prowlarr
+
+[Prowlarr](https://prowlarr.com) durchsucht viele Indexer auf einmal. Damit holst du dir Fehlendes, ohne groovelint zu
+verlassen. Das ist freiwillig. Nutze es nur für Quellen, aus denen du herunterladen darfst.
+
+Neben jedem fehlenden Titel eines Albums und jedem fehlenden Album eines Künstlers stehen zwei Symbole:
+
+- Der **Pfeil** sucht und gibt den besten Treffer an deinen Download-Client. Was daraus geworden ist, steht daneben.
+- Die **Lupe** öffnet dieselbe Suche in Prowlarr, dort wählst du selbst.
+
+Damit groovelint weiß, was fehlt, müssen Infos aus dem Internet eingeschaltet sein, siehe [Bibliothek](#bibliothek).
+
+*Einstellungen → Prowlarr* führt durch diese Schritte und zeigt, welche erledigt sind.
+
+### 1. Verbinden
+
+1. Öffne Prowlarr und kopiere die Adresse, meist mit Port 9696.
+2. Der Schlüssel steht unter *Settings → General → Security → API Key*.
+3. Nutzt groovelint eine Adresse, die nur zwischen Containern gilt, etwa `http://prowlarr:9696`, trag auch die für deinen
+   Browser ein. Die Lupe braucht sie.
+
+### 2. Ein Download-Client mit eigener Kategorie
+
+Prowlarr gibt den Treffer an einen Download-Client. Leg deinen in Prowlarr unter *Settings → Download Clients → +* an,
+auch wenn er dort schon für etwas anderes steht, mit *Name* `groovelint` und *Default Category* `groovelint`. Wähl ihn
+danach in groovelint aus, zusammen mit bevorzugtem Format und größter Größe.
+
+### 3. Ein Ordner für beide
+
+Der Client legt fertige Downloads in einen Ordner, den groovelint als
+[Consume-Ordner](#ein-ordner-außerhalb-deiner-musik) sieht:
+
+```yaml
+services:
+  nzbget:                                # oder sabnzbd, qbittorrent
+    volumes:
+      - /srv/downloads/groovelint:/consume
+
+  groovelint:
+    volumes:
+      - /srv/music:/music
+      - /srv/downloads/groovelint:/music/Consume
+```
+
+Leg den Ordner vorher an und gib ihn dem Benutzer beider Container.
+
+- **NZBGet:** *Settings → Categories*: `Name` groovelint, `DestDir` /consume, `Unpack` yes. Unter *Paths* darf `InterDir`
+  nicht leer sein, damit Unfertiges woanders liegt.
+- **SABnzbd:** *Config → Categories*: eine Zeile mit `groovelint`, *Processing* +Delete, *Folder/Path* /consume.
+- **qBittorrent:** groovelint holt die Dateien aus dem Ordner, einem Torrent, der sie noch verteilt, würden sie also fehlen.
+  Lass sie stattdessen kopieren: Leg die Kategorie `groovelint` mit ihrem üblichen Ordner an, speichere dies als
+  `groovelint.sh` im Config-Ordner und mach es mit `chmod +x` ausführbar:
+
+  ```sh
+  #!/bin/sh
+  # $1: Kategorie, $2: Pfad des fertigen Torrents
+  [ "$1" = groovelint ] || exit 0
+  cp -r -- "$2" /consume/
+  ```
+
+  Dann unter *Options → Downloads → Run external program on torrent finished*: `/config/groovelint.sh "%L" "%F"`
+
+### 4. Ein Eingang
+
+Leg einen [Eingang](#eingang) mit dem Ordner `Consume` an und schalte dort MusicBrainz und das Erkennen am Klang ein, denn
+Downloads haben oft schlechte Tags. Titel, die du schon hast, werden nie überschrieben. Kommt für einen fehlenden Titel
+ein ganzes Album, bleiben die anderen als unklar im Eingang, und du kannst sie löschen.
+
+### 5. Ausprobieren
+
+Drück den Pfeil neben einem fehlenden Titel. Der Download erscheint in deinem Client mit der Kategorie `groovelint`, ein
+paar Minuten nach seinem Ende ist er im Eingang und danach an seinem Platz. *Änderungen* nimmt es zurück.
+
+### Welchen Treffer es nimmt
+
+Im Namen müssen Künstler und Titel stehen. Gibt es keinen solchen, sucht es das Album. Es lässt weg, was größer als deine
+Grenze ist, Torrents ohne Quellen und Namen mit Wörtern wie karaoke, tribute, cover oder discography, außer sie gehören zum
+Titel. Danach zählt dein bevorzugtes Format, dann die Zahl der Quellen, dann die kleinere Größe. Ist nichts sicher
+richtig, nimmt es nichts.
+
+### Wenn etwas nicht klappt
+
+| Problem | Was hilft |
+|---|---|
+| Prowlarr ist nicht erreichbar | Von Container zu Container geht `localhost` nicht: Nimm die Adresse des Servers oder den Namen des Containers. Ein Pfad wie `/prowlarr` gehört zur Adresse |
+| keiner ist sicher der richtige | Wähl selbst mit der Lupe |
+| Der Download ist da, aber nichts kommt an | Der Client hat ihn woanders abgelegt: Prüf die Kategorie im Client und die Volumes beider Container |
+| Dateien bleiben im Eingang | Die Seite des Eingangs nennt den Grund: Tags fehlen, oder den Titel gibt es schon |
+| Keine Rechte | Beide Container brauchen denselben Benutzer, siehe `PUID` und `PGID` oder `user` |
+
 ## Tdarr
 
 [Tdarr](https://home.tdarr.io) lässt FFmpeg über viele Dateien laufen, auf einem oder mehreren Rechnern. groovelint
@@ -1589,6 +1686,7 @@ sieht auch deine IP-Adresse.
 | Ziele von rclone | Backups | die Backup-Datei |
 | Ziele von Benachrichtigungen | [Nachrichten](#benachrichtigungen) | Namen von Dateien und Ordnern, Probleme, die Adresse von groovelint, falls du sie eingetragen hast |
 | [Andere Programme](#andere-programme) | deren Scan | der Schlüssel für das Programm, Namen geänderter Ordner, falls du Ordner eingetragen hast |
+| [Prowlarr](#prowlarr) | Fehlendes suchen, nur wenn du auf das Symbol drückst | der Schlüssel, Namen von Künstlern, Alben und Titeln |
 | [Tdarr](#tdarr) | Prüfen und Umwandeln | der Schlüssel, Namen von Dateien |
 | Assistenten über [MCP](#mcp) | ihre Fragen; der Anbieter des Assistenten sieht die Antworten | Namen und Tags von dem, was sie ansehen |
 

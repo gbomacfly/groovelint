@@ -35,7 +35,7 @@ hence the name.
 | **Ask** | connect Claude or another assistant through [MCP](docs/GUIDE.md#mcp): it looks, prepares changes, and you decide |
 | **Use** | search, statistics, pages for artists and albums, player, playlists that fill themselves, copies for USB sticks and DJ drives |
 | **DJs** | keeps cue points and beat grids of Traktor and Serato, sets load markers for Traktor, explains the fields of other programs |
-| **Connect** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Tdarr, Home Assistant |
+| **Connect** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Prowlarr, Tdarr, Home Assistant |
 
 ## Why groovelint
 
@@ -425,6 +425,15 @@ kind = "plex"                     # or jellyfin, emby, subsonic, lidarr,
 url = "http://plex:32400"
 secret = "x"                      # token, API key or password; "user" where needed
 folders = [{ here = "/music", there = "/data/music" }]
+
+[prowlarr]                        # easier in the web UI
+url = "http://prowlarr:9696"
+key = "x"
+page = ""                         # address for the browser, if it is another one
+client = 0                        # ID of its download client; 0: Prowlarr decides
+prefer = "any"                    # or "flac", "mp3"
+max_mb = 2000                     # 0: no limit
+categories = [3000]
 
 [tdarr]                           # easier in the web UI
 url = "http://tdarr:8265"

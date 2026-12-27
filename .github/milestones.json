@@ -492,6 +492,11 @@
         "done": true
       },
       {
+        "title": "Show everything about an album on its page",
+        "body": "Label, year, length, number of discs and so on, the flag of the artist, links to Wikipedia, MusicBrainz and Discogs, and the names of missing tracks.",
+        "done": true
+      },
+      {
         "title": "Try everything with real music and real programs",
         "body": "So far mostly tested with made-up files and stand-ins.\n\n- [ ] A few weeks with a large real collection\n- [ ] BPM, key and load marker in Traktor, also for tracks that are already in its collection\n- [ ] DJ drive with Traktor, rekordbox and Serato\n- [ ] Lidarr, Tdarr, Plex and the other players\n- [ ] Login with Authentik\n- [ ] MCP with Claude Code and Claude Desktop"
       },
@@ -691,6 +696,11 @@
       {
         "title": "Fix chosen problems by themselves",
         "body": "Choose for each rule whether groovelint may fix it without asking, after nothing has changed in the folder for a while. Until now, only inboxes work without asking."
+      },
+      {
+        "title": "Connect Prowlarr",
+        "body": "Search missing albums and tracks with the indexers of Prowlarr, and hand a result to its download client. The consume folder can take over from there.",
+        "done": true
       }
     ]
   },

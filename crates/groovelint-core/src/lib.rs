@@ -28,6 +28,7 @@ pub mod nfo;
 pub mod notify;
 pub mod overview;
 pub mod playlist;
+pub mod prowlarr;
 pub mod quality;
 pub mod scan;
 pub mod search;

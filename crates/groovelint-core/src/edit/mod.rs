@@ -224,6 +224,26 @@ pub struct Details {
     pub others: Vec<(String, String)>,
 }
 
+/// How a file was made.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Sound {
+    /// In Hz.
+    pub rate: Option<u32>,
+    pub bits: Option<u8>,
+}
+
+pub fn sound(path: &Path) -> Option<Sound> {
+    let read = || {
+        let file = crate::lenient::read(path).ok()?;
+        let p = file.properties();
+        Some(Sound {
+            rate: p.sample_rate(),
+            bits: p.bit_depth(),
+        })
+    };
+    std::panic::catch_unwind(read).ok().flatten()
+}
+
 pub fn details(path: &Path) -> Result<Details> {
     let read = || -> Result<Details> {
         let file = context(t!("reading tags"), crate::lenient::read(path))?;

@@ -1,5 +1,6 @@
 //! The pages. Works without JavaScript; `app.js` only adds live scan progress.
 
+pub mod about;
 pub mod access;
 pub mod activity;
 pub mod analysis;
@@ -21,6 +22,7 @@ pub mod nfo;
 pub mod notify;
 pub mod playlists;
 pub mod programs;
+pub mod prowlarr;
 pub mod quality;
 pub mod search;
 pub mod setup;
@@ -215,8 +217,8 @@ fn header(app: &App, view: &View, back: &str) -> Html {
     let place = match place {
         "folder" => "",
         "cover" => "covers",
-        "backup" | "access" | "notify" | "programs" | "tdarr" | "database" | "api" | "ai"
-        | "look" | "setup" => "settings",
+        "backup" | "access" | "notify" | "programs" | "prowlarr" | "tdarr" | "database" | "api"
+        | "ai" | "look" | "setup" => "settings",
         p => p,
     };
     let here = |url: &str| (url[1..] == *place).then_some("page");
@@ -266,6 +268,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                         @if view.config.has(Feature::Backup) { a href="/backup" aria-current=[(back == "/backup").then_some("page")] { (t!("Backup")) } }
                         a href="/notify" aria-current=[(back == "/notify").then_some("page")] { (t!("Notifications")) }
                         a href="/programs" aria-current=[(back == "/programs").then_some("page")] { (t!("Other programs")) }
+                        a href="/prowlarr" aria-current=[(back == "/prowlarr").then_some("page")] { "Prowlarr" }
                         a href="/tdarr" aria-current=[(back == "/tdarr").then_some("page")] { "Tdarr" }
                         a href="/database" aria-current=[(back == "/database").then_some("page")] { (t!("Database")) }
                         a href="/access" aria-current=[(back == "/access").then_some("page")] { (t!("Login")) }
@@ -582,9 +585,10 @@ pub fn folder(
                         }
                         div {
                             h1 { (album_name(album.kind, album.title.as_deref())) }
-                            @if let Some(artist) = &album.artist {
-                                p { @if c.has(Feature::Library) { a href=(library::url(library::ARTIST, artist, "")) { (visible(artist)) } } @else { (visible(artist)) } }
-                            }
+                            // the script can only fill one of them
+                            @if albums.len() == 1 && about::open(app, c, album) {
+                                div #online data-src={ "/folder/about?" (query(&[("lib", &lib.id.to_string()), ("folder", folder)])) } { (about::album(app, c, lib, album, None)) }
+                            } @else { (about::album(app, c, lib, album, None)) }
                             @if findings.is_empty() { p { (t!("No problems, or only ignored ones.")) } }
                             ul .findings {
                                 @for f in findings {
@@ -822,7 +826,7 @@ fn folder_pairs(folders: &[Folder], other: &str, music: &str) -> Html {
 fn settings_links(c: &Config, here: &str) -> Html {
     html! {
         nav .chips aria-label=(t!("Settings")) {
-            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/tdarr", "Tdarr"), ("/database", t!("Database")), ("/access", t!("Login")), ("/api", t!("API")), ("/ai", "MCP"), ("/look", t!("Appearance")), ("/setup", t!("Setup"))] {
+            @for (url, text) in [("/settings", t!("Rules and files")), ("/backup", t!("Backup")), ("/notify", t!("Notifications")), ("/programs", t!("Other programs")), ("/prowlarr", "Prowlarr"), ("/tdarr", "Tdarr"), ("/database", t!("Database")), ("/access", t!("Login")), ("/api", t!("API")), ("/ai", "MCP"), ("/look", t!("Appearance")), ("/setup", t!("Setup"))] {
                 @if (url != "/backup" || c.has(Feature::Backup)) && (url != "/api" || c.has(Feature::Api)) && (url != "/ai" || c.has(Feature::Mcp)) { a .on[url == here] href=(url) { (text) } }
             }
         }

@@ -179,6 +179,19 @@ main .notice { margin: 1rem 0; }
 .chosen button:hover { color: var(--text); }
 .tokens button { margin: .1rem .25rem .1rem 0; padding: .1rem .4rem; font: .85rem ui-monospace, monospace; }
 [data-kinds][hidden], .chosen[hidden], .choose[hidden], label[hidden] { display: none; }
+.wish { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem; }
+.tracks li:has(.wish) { flex-wrap: wrap; align-items: center; gap: .15rem .5rem; }
+.tracks li .wish { display: contents; }
+.tracks li:has(.wish) .name { flex: 1 1 6rem; }
+.tracks .wish-state { flex: 1 0 100%; width: 0; }
+.wish-state:empty { display: none; }
+.wish form { display: contents; }
+.icon { display: inline-flex; align-items: center; justify-content: center; margin: 0; padding: .2rem; min-width: 1.75rem; min-height: 1.75rem; border: 1px solid var(--line); border-radius: 6px; background: none; color: var(--accent); }
+.icon:hover { background: var(--bg); }
+.icon:disabled { opacity: .5; }
+.icon svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.wish-state { font-size: .85rem; color: var(--muted); overflow-wrap: anywhere; }
+.wish-state.good { color: var(--accent); }
 .legend { justify-content: flex-start; gap: .5rem .75rem; margin: 0 0 .75rem; font-size: .92rem; }
 .legend .swatch { flex: none; width: 1.6rem; height: 1rem; border: 1px solid var(--warn); border-radius: 4px; background: var(--warn-bg); }
 .genres .pick { margin: .1rem 0 .15rem 1.6rem; padding: .05rem .5rem; font-size: .85rem; }
@@ -467,8 +480,12 @@ main.wide { max-width: none; }
 .online h2:first-child { margin-top: 0; }
 .online > p, .online > .facts { max-width: 60rem; }
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .2rem 1rem; margin: .75rem 0; }
+.facts > div { display: contents; }
+.subject .facts, .album .facts { display: block; columns: 21rem; column-gap: 2.5rem; max-width: 75rem; }
+.subject .facts > div, .album .facts > div { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr); gap: 0 .75rem; padding: .12rem 0; break-inside: avoid; }
 .facts dt { color: var(--muted); }
 .facts dd { margin: 0; }
+.source { margin-left: .25rem; padding: 0 .35rem; border: 1px solid var(--line); border-radius: 6px; font-size: .72rem; color: var(--muted); white-space: nowrap; cursor: help; }
 .discography { margin: .5rem 0; }
 .discography > summary, .online > details > summary { cursor: pointer; }
 .discography ul { columns: 22rem; gap: 2rem; margin: .5rem 0 1rem; }
