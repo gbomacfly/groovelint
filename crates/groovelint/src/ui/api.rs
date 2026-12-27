@@ -23,12 +23,23 @@ pub(super) fn about(r: Right) -> &'static str {
     }
 }
 
-/// Name, right and last use of a key.
-pub(super) fn facts(k: &crate::keys::Key) -> Html {
+/// Name and last use of a key, and its right, which can be changed. `back`: the page it is on.
+pub(super) fn facts(k: &crate::keys::Key, back: &str) -> Html {
+    let label = t!("What the key {} may do", visible(&k.name));
     html! {
-        strong { (visible(&k.name)) } br;
-        span .muted { (title(k.right)) " · " (t!("created {}", date(k.created))) " · "
-            @if k.used == 0 { (t!("never used")) } @else { (t!("last used {}", date(k.used))) } }
+        div {
+            strong { (visible(&k.name)) } br;
+            span .muted { (t!("created {}", date(k.created))) " · "
+                @if k.used == 0 { (t!("never used")) } @else { (t!("last used {}", date(k.used))) } }
+        }
+        form .right method="post" action="/api" {
+            input type="hidden" name="name" value=(k.name);
+            input type="hidden" name="back" value=(back);
+            select name="right" aria-label=(label) {
+                @for r in Right::ALL { option value=(r.id()) selected[r == k.right] { (title(r)) } }
+            }
+            button name="action" value="allow" aria-label=(t!("Save the right of the key {}", visible(&k.name))) { (t!("Save")) }
+        }
     }
 }
 
@@ -65,10 +76,10 @@ pub fn page(app: &App, view: &View, address: &str, new: Option<&Result<String, S
                 div .cards {
                     section .group {
                         h2 #keys { (t!("Your keys")) }
-                        @if keys.is_empty() { p .muted { (t!("There are no keys yet.")) } }
+                        @if keys.is_empty() { p .muted { (t!("There are no keys yet.")) } } @else { p .muted { (t!("A changed right counts at once. The key stays the same.")) } }
                         @for k in &keys {
                             div .key {
-                                div { (facts(k)) }
+                                (facts(k, "api"))
                                 form method="post" action="/api" {
                                     input type="hidden" name="name" value=(k.name);
                                     button name="action" value="remove" aria-label=(t!("Delete the key {}", visible(&k.name))) { (t!("Delete")) }

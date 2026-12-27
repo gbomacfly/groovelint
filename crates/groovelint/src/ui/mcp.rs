@@ -52,9 +52,10 @@ pub fn page(app: &App, view: &View, address: &str, new: Option<&Result<String, S
                         div .actions { button .primary { (t!("Create a key")) } }
                     }
                     @if !keys.is_empty() {
-                        h3 { (t!("Your keys")) }
-                        @for k in &keys { div .key { div { (facts(k)) } } }
-                        p { a href="/api#keys" { (t!("Manage and delete keys")) } }
+                        h3 #keys { (t!("Your keys")) }
+                        p .muted { (t!("A changed right counts at once. The key stays the same.")) }
+                        @for k in &keys { div .key { (facts(k, "ai")) } }
+                        p { a href="/api#keys" { (t!("Delete keys")) } }
                     }
                 }
                 section .group {

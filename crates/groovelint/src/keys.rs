@@ -126,6 +126,19 @@ impl Keys {
         Ok(Ok(key))
     }
 
+    /// Gives a key another right, from now on. False if there is no such key.
+    pub fn allow(&self, name: &str, right: Right) -> Result<bool> {
+        let mut all = self.lock();
+        let mut new = all.clone();
+        let Some(k) = new.iter_mut().find(|k| k.name == name) else {
+            return Ok(false);
+        };
+        k.right = right;
+        self.store(&new)?;
+        *all = new;
+        Ok(true)
+    }
+
     pub fn remove(&self, name: &str) -> Result<()> {
         let mut all = self.lock();
         let mut new = all.clone();
@@ -178,6 +191,12 @@ mod tests {
             .contains(&a[START.len()..]));
         let mode = file.metadata().unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+
+        assert!(keys.allow("Home", Right::Read).unwrap());
+        assert!(!keys.allow("Nobody", Right::Change).unwrap());
+        let keys = Keys::load(&db).unwrap();
+        assert_eq!(keys.find(&a), Some(("Home".to_owned(), Right::Read)));
+        assert_eq!(keys.find(&b), Some(("Other".to_owned(), Right::Read)));
 
         keys.remove("Home").unwrap();
         assert!(keys.find(&a).is_none() && keys.find(&b).is_some());

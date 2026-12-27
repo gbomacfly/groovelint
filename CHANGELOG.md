@@ -3,6 +3,11 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.18.0] - 2026-12-27
+
+### Added
+- The right of a key for the API and MCP can be changed. It counts at once, and the key stays the same. (#137)
+
 ## [0.17.1] - 2026-12-27
 
 ### Changed

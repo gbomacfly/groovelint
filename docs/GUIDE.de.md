@@ -1435,7 +1435,8 @@ Skripte und andere Programme können groovelint nach Ergebnissen fragen und Aufg
 | Aufgaben starten | auch Scans und Backups starten |
 | Dateien ändern | auch Vorschauen anwenden und Änderungen rückgängig machen, aber nur in Ordnern, in denen du das Ändern erlaubt hast |
 
-groovelint zeigt einen neuen Schlüssel nur einmal und speichert nur seine Prüfsumme. Ein gelöschter Schlüssel gilt
+groovelint zeigt einen neuen Schlüssel nur einmal und speichert nur seine Prüfsumme. Sein Recht kannst du später ändern: Das gilt sofort,
+und der Schlüssel bleibt gleich. Ein gelöschter Schlüssel gilt
 sofort nicht mehr. Solange groovelint kein [Passwort](#anmeldung) hat, antwortet die API wie alle Seiten auch ohne Schlüssel.
 
 Ausprobieren:

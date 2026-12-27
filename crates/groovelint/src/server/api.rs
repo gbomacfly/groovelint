@@ -636,6 +636,18 @@ pub(super) async fn save(State(app): State<Arc<App>>, headers: HeaderMap, body: 
         let Some(right) = Right::from_id(get("right")) else {
             return Ok(StatusCode::BAD_REQUEST.into_response());
         };
+        if get("action") == "allow" {
+            // two pages show the keys
+            let back = if get("back") == "ai" {
+                "/ai#keys"
+            } else {
+                "/api#keys"
+            };
+            return Ok(match app.keys.allow(get("name"), right)? {
+                true => Redirect::to(back).into_response(),
+                false => StatusCode::NOT_FOUND.into_response(),
+            });
+        }
         let new = app.keys.create(get("name"), right)?;
         let status = match new {
             Ok(_) => StatusCode::OK,

@@ -720,7 +720,9 @@ table.sizes { width: 100%; }
 .twins td.found { white-space: normal; min-width: 12rem; width: auto; }
 @media (max-width: 40rem) { .twins td.found { flex-basis: 100%; min-width: 0; } }
 .key { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .6rem 0; border-top: 1px solid var(--line); }
-.key > div { min-width: 0; overflow-wrap: anywhere; }
+.key { flex-wrap: wrap; }
+.key > div { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.key .right { display: flex; flex-wrap: wrap; gap: .4rem; }
 .endpoints { width: 100%; }
 .endpoints code { white-space: nowrap; }
 .new-key label:not(.check) input { display: block; width: 100%; margin-top: .3rem; }

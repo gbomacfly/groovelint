@@ -6786,6 +6786,27 @@ fn api_keys_have_rights() {
     let other = "Origin: http://evil.example\r\n";
     let head = format!("{other}Authorization: Bearer {change}\r\n");
     assert_eq!(s.request("POST", "/api/v1/scan", &head, "").status, 403);
+    // another right for the same key: at once, in both directions, but never by a key itself
+    let allow = |name: &str, right: &str, back: &str, head: &str| {
+        let form = [
+            ("action", "allow"),
+            ("name", name),
+            ("right", right),
+            ("back", back),
+        ];
+        s.request("POST", "/api", head, &encode(&form))
+    };
+    let own = format!("Authorization: Bearer {read}\r\n");
+    assert_eq!(allow("read", "change", "api", &own).status, 401);
+    assert_eq!(with(&read, "POST", "/api/v1/changes/9/undo"), 403);
+    let a = allow("read", "change", "ai", me);
+    assert!(a.status == 303 && a.head.contains("/ai#keys"), "{}", a.head);
+    assert_eq!(with(&read, "POST", "/api/v1/changes/9/undo"), 404);
+    let a = allow("read", "read", "http://evil.example", me);
+    assert!(a.head.contains("location: /api#keys"), "{}", a.head);
+    assert_eq!(with(&read, "POST", "/api/v1/scan"), 403);
+    assert_eq!(allow("nobody", "read", "api", me).status, 404);
+    assert_eq!(allow("read", "everything", "api", me).status, 400);
     let remove = encode(&[("action", "remove"), ("name", "run")]);
     assert_eq!(s.request("POST", "/api", me, &remove).status, 303);
     assert_eq!(with(&run, "GET", "/api/v1/summary"), 401);

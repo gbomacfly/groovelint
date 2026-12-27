@@ -1405,7 +1405,8 @@ each of them and choose what it may do:
 | Start tasks | also start scans and backups |
 | Change files | also apply previews and undo changes, but only in folders where you have allowed changing files |
 
-groovelint shows a new key only once and stores just its hash. A deleted key stops working at once. As long as
+groovelint shows a new key only once and stores just its hash. You can change its right later: that counts at once, and the
+key stays the same. A deleted key stops working at once. As long as
 groovelint has no [password](#login), the API answers without a key, like all pages.
 
 Try it:
