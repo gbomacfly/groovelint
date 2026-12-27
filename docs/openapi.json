@@ -153,6 +153,81 @@
         }
       }
     },
+    "/statistics": {
+      "get": {
+        "operationId": "getStatistics",
+        "summary": "Numbers about the collection",
+        "description": "Totals, distributions, records and how the collection develops. Playing time is in milliseconds. The key needs the right `read`.",
+        "responses": {
+          "200": {
+            "description": "Fine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Statistics"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          }
+        },
+        "parameters": [
+          {
+            "name": "library",
+            "in": "query",
+            "description": "Only this music folder",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "folder",
+            "in": "query",
+            "description": "Only this folder and those in it, relative to the music folder",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "description": "Only tracks of this genre",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "description": "What orders the lists",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "tracks",
+                "time",
+                "size"
+              ],
+              "default": "tracks"
+            }
+          }
+        ]
+      }
+    },
     "/problems": {
       "get": {
         "operationId": "getProblems",
@@ -1368,6 +1443,353 @@
             "items": {
               "$ref": "#/components/schemas/Genre"
             }
+          }
+        }
+      },
+      "Sum": {
+        "type": "object",
+        "description": "Tracks together",
+        "required": [
+          "tracks",
+          "ms",
+          "bytes"
+        ],
+        "properties": {
+          "tracks": {
+            "type": "integer",
+            "description": "Number of tracks"
+          },
+          "ms": {
+            "type": "integer",
+            "description": "Playing time in milliseconds"
+          },
+          "bytes": {
+            "type": "integer",
+            "description": "Size in bytes"
+          }
+        }
+      },
+      "Count": {
+        "type": "object",
+        "description": "A line of a distribution",
+        "required": [
+          "name",
+          "tracks",
+          "ms",
+          "bytes"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What it is about"
+          },
+          "from": {
+            "type": "number",
+            "description": "Of a range: at least this much"
+          },
+          "to": {
+            "type": "number",
+            "description": "Of a range: less than this"
+          },
+          "tracks": {
+            "type": "integer",
+            "description": "Number of tracks"
+          },
+          "ms": {
+            "type": "integer",
+            "description": "Playing time in milliseconds"
+          },
+          "bytes": {
+            "type": "integer",
+            "description": "Size in bytes"
+          }
+        }
+      },
+      "Record": {
+        "type": "object",
+        "description": "A file that stands out",
+        "required": [
+          "library",
+          "path",
+          "title",
+          "artist",
+          "value"
+        ],
+        "properties": {
+          "library": {
+            "type": "integer",
+            "description": "Number of the music folder"
+          },
+          "path": {
+            "type": "string",
+            "description": "Path within the music folder"
+          },
+          "title": {
+            "type": "string",
+            "description": "Title"
+          },
+          "artist": {
+            "type": "string",
+            "description": "Artist"
+          },
+          "value": {
+            "type": "number",
+            "description": "Milliseconds, bytes, BPM, a year or seconds since 1970"
+          }
+        }
+      },
+      "HistoryDay": {
+        "type": "object",
+        "description": "How the collection was on a day",
+        "required": [
+          "time",
+          "tracks",
+          "ms",
+          "bytes",
+          "problems"
+        ],
+        "properties": {
+          "time": {
+            "type": "integer",
+            "description": "Seconds since 1970, at the beginning of the day"
+          },
+          "tracks": {
+            "type": "integer",
+            "description": "Number of tracks"
+          },
+          "ms": {
+            "type": "integer",
+            "description": "Playing time in milliseconds"
+          },
+          "bytes": {
+            "type": "integer",
+            "description": "Size in bytes"
+          },
+          "problems": {
+            "type": "integer",
+            "description": "Number of problems"
+          }
+        }
+      },
+      "WorkDone": {
+        "type": "object",
+        "description": "What groovelint has done",
+        "required": [
+          "changes",
+          "files",
+          "undone",
+          "by_month"
+        ],
+        "properties": {
+          "changes": {
+            "type": "integer",
+            "description": "Number of changes"
+          },
+          "files": {
+            "type": "integer",
+            "description": "Changed files"
+          },
+          "undone": {
+            "type": "integer",
+            "description": "Files that were changed back"
+          },
+          "by_month": {
+            "type": "array",
+            "description": "Changed files by month",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          }
+        }
+      },
+      "Collection": {
+        "type": "object",
+        "description": "The collection now",
+        "required": [
+          "total",
+          "unreadable",
+          "artists",
+          "albums",
+          "loose",
+          "genres",
+          "lossless",
+          "bitrate",
+          "by_genre",
+          "by_artist",
+          "by_album",
+          "by_type",
+          "by_folder",
+          "by_year",
+          "by_decade",
+          "by_length",
+          "by_bitrate",
+          "by_bpm",
+          "by_key",
+          "by_month",
+          "filled",
+          "extremes"
+        ],
+        "properties": {
+          "total": {
+            "$ref": "#/components/schemas/Sum"
+          },
+          "unreadable": {
+            "type": "integer",
+            "description": "Files whose tags cannot be read"
+          },
+          "artists": {
+            "type": "integer",
+            "description": "Number of artists"
+          },
+          "albums": {
+            "type": "integer",
+            "description": "Number of albums"
+          },
+          "loose": {
+            "type": "integer",
+            "description": "Tracks without an album"
+          },
+          "genres": {
+            "type": "integer",
+            "description": "Number of genres"
+          },
+          "lossless": {
+            "type": "integer",
+            "description": "Tracks in types that lose nothing"
+          },
+          "bitrate": {
+            "type": "integer",
+            "description": "On average, in kbit/s, with covers and tags"
+          },
+          "by_genre": {
+            "type": "array",
+            "description": "The largest genres",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_artist": {
+            "type": "array",
+            "description": "The largest artists",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_album": {
+            "type": "array",
+            "description": "The largest albums; before the name stand the album artist and a zero character",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_type": {
+            "type": "array",
+            "description": "File types",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_folder": {
+            "type": "array",
+            "description": "Folders directly in the music folder",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_year": {
+            "type": "array",
+            "description": "Years",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_decade": {
+            "type": "array",
+            "description": "Decades",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_length": {
+            "type": "array",
+            "description": "Lengths in minutes",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_bitrate": {
+            "type": "array",
+            "description": "Bitrates in kbit/s, without lossless files",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_bpm": {
+            "type": "array",
+            "description": "BPM, as in the tags",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_key": {
+            "type": "array",
+            "description": "Keys, as on the Camelot wheel",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "by_month": {
+            "type": "array",
+            "description": "Since when files are known",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "filled": {
+            "type": "object",
+            "description": "How many tracks have a title, an artist and so on",
+            "additionalProperties": {
+              "type": "integer"
+            }
+          },
+          "extremes": {
+            "type": "object",
+            "description": "Records such as the longest track",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Record"
+            }
+          }
+        }
+      },
+      "Statistics": {
+        "type": "object",
+        "description": "Numbers about the collection",
+        "required": [
+          "collection",
+          "countries",
+          "history",
+          "changes"
+        ],
+        "properties": {
+          "collection": {
+            "$ref": "#/components/schemas/Collection"
+          },
+          "countries": {
+            "type": "array",
+            "description": "Countries of the artists as two letters, as far as looked up",
+            "items": {
+              "$ref": "#/components/schemas/Count"
+            }
+          },
+          "history": {
+            "type": "array",
+            "description": "One line for every day since groovelint keeps count, always for the whole collection",
+            "items": {
+              "$ref": "#/components/schemas/HistoryDay"
+            }
+          },
+          "changes": {
+            "$ref": "#/components/schemas/WorkDone"
           }
         }
       }

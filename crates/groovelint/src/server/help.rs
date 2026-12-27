@@ -48,6 +48,7 @@ pub fn for_page(address: &str) -> &'static str {
     let mut parts = path.trim_start_matches('/').split('/');
     match (parts.next().unwrap_or_default(), parts.next()) {
         ("library", _) => "library",
+        ("statistics", _) => "statistics",
         ("search", _) => "search",
         ("files", _) => "file-browser",
         ("genres", _) => "genres",
@@ -55,6 +56,7 @@ pub fn for_page(address: &str) -> &'static str {
         ("match", Some("sound")) | ("sound", _) => "recognize-by-sound",
         ("match", _) => "matching",
         ("covers" | "cover", _) => "covers",
+        ("nfo", _) => "nfo-files",
         ("analysis", _) => "bpm-and-key",
         ("duplicates", _) => "duplicates",
         ("quality", _) => "quality",
@@ -261,6 +263,8 @@ mod tests {
             "/covers",
             "/cover/edit",
             "/sort",
+            "/statistics",
+            "/nfo",
             "/playlists/smart",
             "/export/copy",
             "/groups",

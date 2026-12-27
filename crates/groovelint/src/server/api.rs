@@ -45,6 +45,12 @@ pub const ENDPOINTS: &[(&str, &str, Right, &str)] = &[
         Right::Read,
         n!("All genres, with the number of tracks"),
     ),
+    (
+        "GET",
+        "/statistics",
+        Right::Read,
+        n!("Numbers about the collection"),
+    ),
     ("GET", "/problems", Right::Read, n!("Albums with problems")),
     ("GET", "/files", Right::Read, n!("Files with their tags")),
     (
@@ -89,6 +95,7 @@ pub(super) fn routes() -> Router<Arc<App>> {
         .route("/libraries", get(libraries))
         .route("/rules", get(rules))
         .route("/genres", get(genres))
+        .route("/statistics", get(statistics))
         .route("/problems", get(problems))
         .route("/files", get(files))
         .route("/changes", get(changes))
@@ -279,6 +286,26 @@ async fn rules(State(app): State<Arc<App>>) -> Reply {
     };
     let items: Vec<Value> = RULES.iter().map(one).collect();
     json_reply(json!({ "items": items }))
+}
+
+async fn statistics(State(app): State<Arc<App>>, Query(q): Query<stats::Scope>) -> Reply {
+    if !app.view().config.has(Feature::Statistics) {
+        let text = "the statistics are switched off";
+        return Ok(problem(StatusCode::NOT_FOUND, text));
+    }
+    let known = |id: &i64| app.libraries.iter().any(|l| l.id == *id);
+    if q.library.is_some_and(|id| !known(&id)) {
+        let text = "there is no such music folder";
+        return Ok(problem(StatusCode::NOT_FOUND, text));
+    }
+    let found = blocking(move || stats::collect(&app, &q));
+    let all = found.await?;
+    json_reply(json!({
+        "collection": all.stats,
+        "countries": all.countries,
+        "history": all.history,
+        "changes": all.work,
+    }))
 }
 
 async fn genres(State(app): State<Arc<App>>) -> Reply {

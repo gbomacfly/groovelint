@@ -588,6 +588,22 @@ impl Service {
         Ok(Found::Choose(same))
     }
 
+    /// What is known already, however old; nobody is asked.
+    pub fn known_artist(&self, config: &Online, name: &str) -> Option<Artist> {
+        self.known(&cache_name("artist", config, name))
+    }
+
+    pub fn known_album(&self, config: &Online, artist: &str, title: &str) -> Option<Album> {
+        self.known(&cache_name("album", config, &album_name(artist, title)))
+    }
+
+    fn known<T: for<'a> Deserialize<'a>>(&self, name: &str) -> Option<T> {
+        match self.stored(name, 0).ok()?? {
+            (Found::Hit(t), _) => Some(t),
+            _ => None,
+        }
+    }
+
     pub fn artist(
         &self,
         config: &Online,

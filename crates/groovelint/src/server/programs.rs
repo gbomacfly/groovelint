@@ -256,6 +256,22 @@ impl Caller<'_> {
 
     fn jellyfin(&self, folders: Option<&[String]>) -> Outcome {
         if let Some(folders) = folders {
+            // it says "fine" to every folder, also to one it does not know
+            let mut folders: Vec<&String> = folders.iter().collect();
+            let all = self.get("/Library/VirtualFolders");
+            if let Some(all) = all.ok().as_ref().and_then(Value::as_array) {
+                let places = all.iter().filter_map(|l| l["Locations"].as_array());
+                let places: Vec<&str> = places.flatten().filter_map(Value::as_str).collect();
+                let first = folders.first().map_or("", |f| f.as_str());
+                folders.retain(|f| places.iter().any(|p| is_below(f, p) || is_below(p, f)));
+                if folders.is_empty() {
+                    return Err(t!(
+                        "no library of {} has the folder {}; check the folders",
+                        self.program.kind.title(),
+                        first
+                    ));
+                }
+            }
             let updates: Vec<Value> = folders
                 .iter()
                 .map(|f| json!({"Path": f, "UpdateType": "Modified"}))
@@ -269,8 +285,22 @@ impl Caller<'_> {
         let scan = tasks.iter().find(|t| t["Key"] == "RefreshLibrary");
         let id = scan.and_then(|t| t["Id"].as_str());
         let id = id.ok_or_else(|| self.odd())?;
+        let last = |t: &Value| t["LastExecutionResult"]["EndTimeUtc"].clone();
+        let before = scan.map(last);
         let path = format!("/ScheduledTasks/Running/{}", in_url(id));
-        self.post(&path, &json!({})).map(drop)
+        self.post(&path, &json!({}))?;
+        // whether it really runs, or has even finished already
+        for _ in 0..10 {
+            let now = self.get(&format!("/ScheduledTasks/{}", in_url(id)))?;
+            if now["State"] != "Idle" || Some(last(&now)) != before {
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        Err(t!(
+            "{} has accepted the request, but its scan does not run",
+            name_of(&self.program.url)
+        ))
     }
 
     /// The password is never sent as it is.
@@ -521,20 +551,34 @@ fn origin(headers: &HeaderMap) -> String {
     format!("{}://{host}", if https { "https" } else { "http" })
 }
 
+/// Folders here and in another program, from two fields each.
+pub(super) fn pairs(form: &[(String, String)]) -> std::result::Result<Vec<Folder>, String> {
+    let all = |name: &str| -> Vec<&str> {
+        let found = form.iter().filter(|(n, _)| n == name);
+        found.map(|(_, v)| v.trim()).collect()
+    };
+    let mut out = Vec::new();
+    for (here, there) in all("here").into_iter().zip(all("there")) {
+        match (here, there) {
+            // the first one is filled in already
+            (_, "") => {}
+            ("", there) => {
+                return Err(t!("Which folder of groovelint is “{}”?", there));
+            }
+            _ => out.push(Folder {
+                here: here.to_owned(),
+                there: there.to_owned(),
+            }),
+        }
+    }
+    Ok(out)
+}
+
 /// `old`: what is saved already, for the fields that are never shown.
 fn typed(form: &[(String, String)], old: Option<&Program>) -> std::result::Result<Program, String> {
     let get = |name: &str| field(form, name).unwrap_or_default().trim().to_owned();
     let kind = Kind::from_id(&get("kind")).unwrap_or_default();
-    let mut folders = Vec::new();
-    let lines = get("folders");
-    for line in lines.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        let pair = mapping::ARROWS.iter().find_map(|a| line.split_once(a));
-        let (here, there) = pair.ok_or_else(|| t!("There is no arrow in “{}”.", line))?;
-        folders.push(Folder {
-            here: here.trim().to_owned(),
-            there: there.trim().to_owned(),
-        });
-    }
+    let mut folders = pairs(form)?;
     if !kind.takes_folders() {
         folders.clear();
     }

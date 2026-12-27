@@ -180,6 +180,26 @@ capitals do not matter.",
         act: Act::Api("GET", "/genres"),
     },
     Tool {
+        name: "statistics",
+        title: n!("Numbers about the collection"),
+        about: "Totals and distributions: genres, artists, albums, file types, years, lengths, \
+bitrates, BPM, keys, growth by month, how complete the tags are, records such as the longest track, and \
+how the collection has changed from day to day. Playing time is in milliseconds.",
+        right: Right::Read,
+        args: &[
+            ANY_LIBRARY,
+            FOLDER,
+            ("genre", Kind::Text, "Only tracks of this genre", false),
+            (
+                "by",
+                Kind::Text,
+                "What orders the lists: `tracks`, `time` or `size`",
+                false,
+            ),
+        ],
+        act: Act::Api("GET", "/statistics"),
+    },
+    Tool {
         name: "list_changes",
         title: n!("Previews and changes, the newest first"),
         about: "Previews and changes, the newest first.",

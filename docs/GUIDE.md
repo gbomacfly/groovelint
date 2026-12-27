@@ -9,12 +9,14 @@ for the latest version. For another version, choose its tag on GitHub.
 - [Finding and fixing problems](#finding-and-fixing-problems)
 - [Search](#search)
 - [Library](#library)
+- [Statistics](#statistics)
 - [File browser](#file-browser)
 - [Genres](#genres)
 - [Tags from file names](#tags-from-file-names)
 - [Matching](#matching)
 - [Recognize by sound](#recognize-by-sound)
 - [Covers](#covers)
+- [NFO files](#nfo-files)
 - [BPM and key](#bpm-and-key)
 - [Duplicates](#duplicates)
 - [Quality](#quality)
@@ -150,6 +152,21 @@ Good to know:
 - Nothing is written to your files.
 - Set the language of the texts in the settings, such as `de`. Without a text in it, you get
   the English one, or else one in another language.
+
+## Statistics
+
+*Collection → Statistics* shows what is in your music: totals, growth, genres, artists, albums, years, decades, lengths, BPM, keys,
+file types, bitrates, folders, how complete the tags are, and records such as the longest track.
+
+- **Tracks, playing time or size:** the buttons at the top choose what the charts count. Everything is in the box that appears when you
+  point at a bar, and *As a table* lists the numbers.
+- **Only a part:** a folder, a genre, or one of several music folders.
+- **Click a bar** to see its files. Most open as rules of a [smart playlist](#smart-playlists), which you can save right away.
+- **Added by month** counts since when groovelint knows a file. For what was there at the first scan, it takes the date of the file,
+  which other programs may have changed.
+- **Spellings** that differ only in capitals count as one, under the more frequent name.
+- **Countries** appear as far as they have been looked up under *Library → Countries*.
+- **Tracks and problems by day** begin with version 0.14, because groovelint did not keep count before. They appear from the second day on.
 
 ## File browser
 
@@ -382,6 +399,26 @@ At first, nobody is asked. You switch on each service, on the page or in the set
 title and see your IP address.
 
 Old covers stay in the database so that they can be restored. It grows with every changed cover.
+
+## NFO files
+
+NFO files are small text files beside the music that Jellyfin, Emby and Kodi read: `album.nfo` in the folder of an album, `artist.nfo` in
+that of an artist. All three use the format of Kodi and ignore what they do not know, so one file is enough for all.
+*Tidy up → NFO files* writes them, with a preview and undo.
+
+| File | Content | Where |
+|---|---|---|
+| `album.nfo` | title, artist, genres, date, label, text, running time, tracks, IDs of MusicBrainz | folders with exactly one album |
+| `artist.nfo` | name, genres, dates, text, ID of MusicBrainz, your albums | folders named after the artist that only hold albums by them |
+
+- **Texts, labels and IDs** come from what groovelint has looked up already, for the artists and albums whose page you have opened in the
+  [library](#library). Nobody is asked for the NFO files themselves. Texts from Wikipedia name their source.
+- **Files of others,** such as those Jellyfin has saved, stay unless you tick *Also replace files that others have written*. groovelint
+  knows its own by a mark in them and keeps them up to date.
+- **Without asking:** groovelint writes and renews them after every scan. Only what has changed is written.
+- In Jellyfin and Emby, tick *Nfo* among the metadata readers of your music library. Titles and names in the tags of the music count more
+  there than NFO files, so good tags remain the most important thing.
+- When albums are sorted, their NFO files come along.
 
 ## BPM and key
 
@@ -881,7 +918,7 @@ it as `trigger.json`, for example `{{ trigger.json.title }}`; the address is
 60 minutes; messages that wait are lost with a restart. If Apprise reaches only some of several services, there is
 no second try, so that nobody gets a message twice.
 
-Addresses and services often hold secrets, so the page never shows them again. They are in `groovelint.toml`, which
+Services often hold passwords, so the page never shows them again; the address is shown when you edit the target. They are in `groovelint.toml`, which
 only its owner may read once groovelint has saved a target, and in backups.
 
 ## Other programs
@@ -902,8 +939,12 @@ waits until nothing has happened for a minute, so that a long run leads to one s
 | Webhook | – | sends the list |
 
 **Folders:** The same music often has another name in another container. If it is `/music` here and `/data/music`
-in Plex, enter `/music → /data/music`. Then only changed folders are looked at, which is much quicker for large
+in Plex, enter both paths side by side; the one of groovelint is filled in already. Then only changed folders are looked at, which is much quicker for large
 libraries. Without it, the program looks at everything.
+
+**Keys:** As soon as the address is entered, a link leads to the page that makes the key in Jellyfin, Emby, Lidarr or Music
+Assistant. If it does not open, the address only works between containers, such as `http://jellyfin:8096`; then use the one under
+which you open the program otherwise. For all others, the page says where to find what is needed.
 
 *Scan now* is also the test. If a program does not answer, groovelint tries again after 1 and 10 minutes, then it is
 a problem for the [notifications](#notifications). *Activity* lists every scan.
@@ -955,7 +996,7 @@ groovelint:  /srv/music:/music
 Tdarr:       /srv/music:/media/music
 ```
 
-   Then enter `/music → /media/music`. If Tdarr has no volume with your music yet, add one, writable, and start its
+   Then enter both paths side by side. If Tdarr has no volume with your music yet, add one, writable, and start its
    container again. Nodes on other computers have to reach the same files.
 
 ### 2. Workers

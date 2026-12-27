@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::server::notify::server as name_of;
-use groovelint_core::connect::Folder;
 use groovelint_core::conversion::{Conversion, State as Step};
 use groovelint_core::cover::Plans;
 use groovelint_core::journal::{Status, Values};
@@ -847,16 +846,7 @@ fn typed(form: &[(String, String)], old: &Tdarr) -> Outcome<Tdarr> {
                 k if k.is_empty() && same => old.key.clone(),
                 k => k,
             };
-            new.folders = Vec::new();
-            let lines = get("folders");
-            for line in lines.lines().map(str::trim).filter(|l| !l.is_empty()) {
-                let pair = mapping::ARROWS.iter().find_map(|a| line.split_once(a));
-                let (here, there) = pair.ok_or_else(|| t!("There is no arrow in “{}”.", line))?;
-                new.folders.push(Folder {
-                    here: here.trim().to_owned(),
-                    there: there.trim().to_owned(),
-                });
-            }
+            new.folders = programs::pairs(form)?;
         }
         "check-with" => {
             new.check = get("library");

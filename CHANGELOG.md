@@ -3,6 +3,27 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.14.0] - 2026-12-27
+
+### Added
+- *Collection → Statistics*: totals, growth, genres, artists, albums, years, decades, lengths, BPM, keys, file types, bitrates,
+  folders, countries, how complete the tags are, records such as the longest track, problems, and what groovelint has done. Counted
+  by tracks, playing time or size, for everything or only for a folder or a genre. Nearly every bar leads to its files. (#72)
+- From now on, groovelint remembers the number of tracks and problems of every day and shows how they develop. (#72)
+- The same numbers for programs at `/api/v1/statistics`, and for assistants through MCP. (#72)
+- *Tidy up → NFO files* writes `album.nfo` and `artist.nfo` for Jellyfin, Emby and Kodi, with preview and undo, or by itself after
+  every scan. Files of others stay unless you want them replaced. (#126)
+- Under *Other programs*, a link leads to the page of Jellyfin, Emby, Lidarr or Music Assistant that makes the key, as soon as
+  the address is entered. For the others, it is described where to find it. The same for Tdarr. (#127)
+
+### Changed
+- Folders that have another path in another program are two fields side by side instead of a text with arrows. The first one is
+  filled in already. (#127)
+- New programs already have their name. (#127)
+- The saved address of a notification target is shown when you edit it. Services with their passwords stay hidden. (#127)
+- *Scan now* for Jellyfin and Emby no longer trusts the bare answer, which is the same for every folder: groovelint checks that
+  a library has the folder, or that the scan really runs. (#127)
+
 ## [0.13.0] - 2026-12-27
 
 ### Added

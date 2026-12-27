@@ -702,3 +702,64 @@ table.sizes { width: 100%; }
 a.button.primary { display: inline-block; background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-size: 1rem; }
 .login h1 { margin-bottom: 1rem; }
 .findings li > span:first-child { margin-right: auto; }
+
+/* statistics */
+.stats-head { align-items: flex-start; }
+.stats-head .chips { margin: 0; }
+.stats-head .since { margin: 0; }
+.stats-head .since > form { min-width: min(24rem, 80vw); }
+.stats-head .since label { display: block; margin-top: .6rem; }
+.stats-head .since :is(input[type=text], select) { display: block; width: 100%; box-sizing: border-box; margin-top: .2rem; }
+.numbers-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 10.5rem), 1fr)); gap: .6rem; margin: 0 0 1.25rem; padding: 0; list-style: none; }
+.numbers-list li > * { display: block; height: 100%; box-sizing: border-box; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: inherit; text-decoration: none; }
+.numbers-list a:hover { border-color: var(--accent); }
+.numbers-list strong { display: block; font-size: 1.2rem; font-weight: 600; }
+.numbers-list span { font-size: .88rem; }
+.group .numbers-list { margin: 0; }
+.group .numbers-list li > * { background: var(--bg); }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 27rem), 1fr)); grid-auto-flow: dense; gap: 1rem; }
+.charts > .chart { margin: 0; min-width: 0; box-sizing: border-box; }
+.chart > p { margin: -.4rem 0 .6rem; font-size: .88rem; }
+.chart details { margin-top: .5rem; }
+.chart summary { width: fit-content; color: var(--accent); font-size: .9rem; cursor: pointer; }
+.chart svg rect { fill: var(--accent); }
+.group .bars, .group .cols { margin: 0; padding: 0; list-style: none; }
+.group .bars li { padding: 0; }
+.bars li > * { display: grid; grid-template-columns: minmax(6rem, 5fr) minmax(3rem, 4fr) minmax(4rem, max-content); align-items: center; gap: .6rem; padding: .2rem .3rem; border-radius: 4px; color: inherit; text-decoration: none; }
+.bars a:hover { background: var(--bg); }
+.bars a:hover .name { text-decoration: underline; }
+.bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .value { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bars svg { width: 100%; height: .7rem; }
+.cols { position: relative; display: flex; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.group .cols li { flex: 1 1 0; min-width: 0; padding: 0; }
+
+.cols li > :first-child { display: block; border-bottom: 1px solid var(--line); }
+.cols svg { display: block; width: 100%; height: 9rem; }
+.cols li:hover svg, .cols a:focus-visible svg { background: var(--bg); }
+.cols small { display: flex; justify-content: center; width: 0; margin-left: 50%; padding-top: .15rem; color: var(--muted); font-size: .75rem; white-space: nowrap; }
+/* what the column under the pointer means, always in the same place */
+.chart .most { min-height: 1.3em; margin: 0 0 .3rem; }
+.cols .value { display: none; position: absolute; z-index: 1; bottom: calc(100% + .1rem); left: 0; }
+.cols li:hover .value, .cols a:focus-visible .value { display: block; width: max-content; max-width: 100%; padding: .15rem .5rem; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); font-size: .88rem; }
+.records { margin: 0; }
+.records > div { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(0, 2fr); gap: .1rem .75rem; padding: .3rem 0; }
+.records > div + div { border-top: 1px solid var(--line); }
+.records dt { color: var(--muted); }
+.records dd { margin: 0; overflow-wrap: anywhere; }
+@media (min-width: 60rem) { .charts > .wide-chart { grid-column: span 2; } }
+/* too many labels for a phone */
+@media (max-width: 45rem) { .cols li:not(:nth-child(3n + 1 of :has(small))) small { visibility: hidden; } }
+@media (max-width: 30rem) { .numbers-list { grid-template-columns: 1fr 1fr; } }
+
+/* the same folder in two programs */
+.pairs { margin: .9rem 0; }
+.pairs p { margin: 0 0 .35rem; }
+.pair-head, .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 2.2rem; gap: .5rem; }
+.pair-head { font-size: .88rem; }
+.pair { margin: .25rem 0 .4rem; }
+.pairs .pair input[type=text] { width: 100%; max-width: none; box-sizing: border-box; margin: 0; }
+.pair .less { padding: 0; }
+.pairs .more { font-size: .88rem; padding: .15rem .6rem; }
+.key-link { margin: .5rem 0; }
+.key-link .muted { font-size: .88rem; }

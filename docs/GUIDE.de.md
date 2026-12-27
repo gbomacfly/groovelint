@@ -9,12 +9,14 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 - [Probleme finden und beheben](#probleme-finden-und-beheben)
 - [Suche](#suche)
 - [Bibliothek](#bibliothek)
+- [Statistik](#statistik)
 - [Dateibrowser](#dateibrowser)
 - [Genres](#genres)
 - [Tags aus Dateinamen](#tags-aus-dateinamen)
 - [Matching](#matching)
 - [Am Klang erkennen](#am-klang-erkennen)
 - [Cover](#cover)
+- [NFO-Dateien](#nfo-dateien)
 - [BPM und Tonart](#bpm-und-tonart)
 - [Duplikate](#duplikate)
 - [Qualität](#qualität)
@@ -156,6 +158,22 @@ Gut zu wissen:
 - In deine Dateien wird nichts geschrieben.
 - Die Sprache der Texte stellst du in den Einstellungen ein, z. B. `de`. Fehlt ein Text darin, kommt der
   englische, sonst einer in einer anderen Sprache.
+
+## Statistik
+
+*Sammlung → Statistik* zeigt, was in deiner Musik steckt: Summen, Wachstum, Genres, Künstler, Alben, Jahre, Jahrzehnte, Längen, BPM,
+Tonarten, Dateitypen, Bitraten, Ordner, wie vollständig die Tags sind, und Rekorde wie den längsten Track.
+
+- **Tracks, Spielzeit oder Größe:** Die Knöpfe oben bestimmen, was die Diagramme zählen. Alle drei Werte stehen im Kästchen, das beim
+  Zeigen auf einen Balken erscheint, und *Als Tabelle* listet die Zahlen auf.
+- **Nur ein Teil:** ein Ordner, ein Genre oder einer von mehreren Musikordnern.
+- **Ein Klick auf einen Balken** zeigt die Dateien dahinter. Die meisten öffnen sich als Regeln einer
+  [Smart Playlist](#smart-playlists), die du gleich speichern kannst.
+- **Dazugekommen pro Monat** zählt, seit wann groovelint eine Datei kennt. Was beim ersten Scan schon da war, zählt mit dem
+  Dateidatum, das andere Programme verändert haben können.
+- **Schreibweisen**, die sich nur in Groß- und Kleinbuchstaben unterscheiden, zählen als eine, unter dem häufigeren Namen.
+- **Länder** erscheinen, soweit sie unter *Bibliothek → Länder* nachgeschlagen sind.
+- **Tracks und Probleme pro Tag** beginnen mit Version 0.14, vorher hat groovelint nicht mitgezählt. Sie erscheinen ab dem zweiten Tag.
 
 ## Dateibrowser
 
@@ -391,6 +409,26 @@ Einstellungen. Die Dienste bekommen Künstler und Titel und sehen deine IP-Adres
 
 Alte Cover bleiben in der Datenbank, damit sie sich wiederherstellen lassen. Sie wächst also mit jedem
 geänderten Cover.
+
+## NFO-Dateien
+
+NFO-Dateien sind kleine Textdateien neben der Musik, die Jellyfin, Emby und Kodi lesen: `album.nfo` im Ordner eines Albums, `artist.nfo`
+in dem eines Künstlers. Alle drei nutzen das Format von Kodi und übergehen, was sie nicht kennen, eine Datei reicht also für alle.
+*Aufräumen → NFO-Dateien* schreibt sie, mit Vorschau und Undo.
+
+| Datei | Inhalt | Wo |
+|---|---|---|
+| `album.nfo` | Titel, Künstler, Genres, Datum, Label, Text, Laufzeit, Tracks, IDs von MusicBrainz | Ordner mit genau einem Album |
+| `artist.nfo` | Name, Genres, Daten, Text, ID von MusicBrainz, deine Alben | Ordner, die wie der Künstler heißen und nur Alben von ihm enthalten |
+
+- **Texte, Labels und IDs** stammen aus dem, was groovelint schon nachgeschlagen hat, also von Künstlern und Alben, deren Seite du in der
+  [Bibliothek](#bibliothek) geöffnet hast. Für die NFO-Dateien selbst wird niemand gefragt. Texte aus Wikipedia nennen ihre Quelle.
+- **Dateien von anderen,** etwa die von Jellyfin gespeicherten, bleiben, außer du hakst *Auch Dateien ersetzen, die andere geschrieben
+  haben* an. Die eigenen erkennt groovelint an einer Markierung und hält sie aktuell.
+- **Ohne Nachfrage:** groovelint schreibt und erneuert sie nach jedem Scan, aber nur, wenn sich etwas geändert hat.
+- In Jellyfin und Emby hakst du bei deiner Musikbibliothek unter den Metadaten-Lesern *Nfo* an. Titel und Namen in den Tags zählen dort mehr
+  als NFO-Dateien, gute Tags bleiben also das Wichtigste.
+- Beim Einsortieren von Alben kommen ihre NFO-Dateien mit.
 
 ## BPM und Tonart
 
@@ -903,7 +941,7 @@ Webhook-Trigger das als `trigger.json`, zum Beispiel `{{ trigger.json.title }}`;
 Minuten noch einmal; was dann noch wartet, geht bei einem Neustart verloren. Erreicht Apprise nur einige von
 mehreren Diensten, gibt es keinen zweiten Versuch, damit niemand eine Nachricht doppelt bekommt.
 
-In Adressen und Diensten stecken oft Geheimnisse, deshalb zeigt die Seite sie nie wieder an. Sie stehen in der
+In Diensten stecken oft Passwörter, deshalb zeigt die Seite sie nie wieder an; die Adresse siehst du beim Bearbeiten des Ziels. Sie stehen in der
 `groovelint.toml`, die nur noch ihr Besitzer lesen darf, sobald groovelint ein Ziel gespeichert hat, und in Backups.
 
 ## Andere Programme
@@ -924,8 +962,12 @@ groovelint wartet, bis eine Minute lang nichts passiert ist. Ein langer Lauf fü
 | Webhook | – | schickt die Liste |
 
 **Ordner:** Dieselbe Musik heißt in einem anderen Container oft anders. Ist sie hier `/music` und in Plex
-`/data/music`, trag `/music → /data/music` ein. Dann werden nur geänderte Ordner durchsucht, was bei großen
+`/data/music`, trag beide Pfade nebeneinander ein, der von groovelint steht schon da. Dann werden nur geänderte Ordner durchsucht, was bei großen
 Bibliotheken viel schneller geht. Ohne Eintrag durchsucht das Programm alles.
+
+**Schlüssel:** Sobald die Adresse eingetragen ist, führt ein Link zu der Seite, auf der Jellyfin, Emby, Lidarr oder Music Assistant den
+Schlüssel erzeugt. Öffnet er sich nicht, gilt die Adresse nur zwischen Containern, etwa `http://jellyfin:8096`; nimm dann die, unter der
+du das Programm sonst öffnest. Bei allen anderen steht auf der Seite, wo du findest, was du brauchst.
 
 *Jetzt scannen* ist zugleich der Test. Antwortet ein Programm nicht, versucht es groovelint nach 1 und 10 Minuten
 noch einmal, danach ist es ein Problem für die [Benachrichtigungen](#benachrichtigungen). *Aktivität* zeigt jeden Scan.
@@ -979,7 +1021,7 @@ groovelint:  /srv/musik:/music
 Tdarr:       /srv/musik:/media/music
 ```
 
-   Dann trägst du `/music → /media/music` ein. Hat Tdarr noch kein Volume mit deiner Musik, ergänz eins, beschreibbar, und
+   Dann trägst du beide Pfade nebeneinander ein. Hat Tdarr noch kein Volume mit deiner Musik, ergänz eins, beschreibbar, und
    starte den Container neu. Nodes auf anderen Rechnern müssen dieselben Dateien erreichen.
 
 ### 2. Worker

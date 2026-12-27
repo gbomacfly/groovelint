@@ -33,7 +33,7 @@ hence the name.
 | **Tidy up** | sort into folders by your template, find duplicates by their sound, unmask fake lossless files |
 | **Automate** | inbox for new music, action groups, backups, notifications, API |
 | **Ask** | connect Claude or another assistant through [MCP](docs/GUIDE.md#mcp): it looks, prepares changes, and you decide |
-| **Use** | search, pages for artists and albums, player, playlists that fill themselves, copies for USB sticks and DJ drives |
+| **Use** | search, statistics, pages for artists and albums, player, playlists that fill themselves, copies for USB sticks and DJ drives |
 | **DJs** | keeps cue points and beat grids of Traktor and Serato, sets load markers for Traktor, explains the fields of other programs |
 | **Connect** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Tdarr, Home Assistant |
 

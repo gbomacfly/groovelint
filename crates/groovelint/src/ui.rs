@@ -17,6 +17,7 @@ pub mod library;
 pub mod mapping;
 pub mod matching;
 pub mod mcp;
+pub mod nfo;
 pub mod notify;
 pub mod playlists;
 pub mod programs;
@@ -27,6 +28,7 @@ pub mod since;
 pub mod smart;
 pub mod sort;
 pub mod sound;
+pub mod stats;
 pub mod tdarr;
 pub mod tidy;
 pub mod tools;
@@ -38,6 +40,7 @@ use crate::server::{lock, App, Filter, ScanState, View};
 use groovelint_core::album::{album_folder, key, order_of, Album, Kind};
 use groovelint_core::check::{Finding, REQUIRED, RULES};
 use groovelint_core::config::{Config, CoverSource, Feature, Ignore};
+use groovelint_core::connect::Folder;
 use groovelint_core::cue::{self, Song};
 use groovelint_core::db::{Column, File, Library};
 use groovelint_core::edit::id3v1::{self, Sync};
@@ -237,12 +240,14 @@ fn header(app: &App, view: &View, back: &str) -> Html {
                     (Feature::Files, "/files", t!("Files")),
                     (Feature::Playlists, "/playlists", t!("Playlists")),
                     (Feature::Export, "/export", t!("Export")),
+                    (Feature::Statistics, "/statistics", t!("Statistics")),
                 ]))
                 (group(view, place, t!("Tidy up"), &[
                     (Feature::Genres, "/genres", t!("Genres")),
                     (Feature::FileNames, "/filenames", t!("File names")),
                     (Feature::Matching, "/match", t!("Matching")),
                     (Feature::Covers, "/covers", t!("Covers")),
+                    (Feature::Nfo, "/nfo", t!("NFO files")),
                     (Feature::Analysis, "/analysis", t!("BPM and key")),
                     (Feature::Duplicates, "/duplicates", t!("Duplicates")),
                     (Feature::Quality, "/quality", t!("Quality")),
@@ -770,6 +775,46 @@ fn file_link(c: &Config, library: i64, path: &str, text: &str) -> Html {
         @if c.has(Feature::Files) {
             a href=(files::file_url(library, path)) { (visible(text)) }
         } @else { (visible(text)) }
+    }
+}
+
+/// The first music folder, as an example that is usually right.
+fn music_folder(app: &App) -> String {
+    let first = app.libraries.first();
+    first.map_or(String::new(), |l| l.path.to_string_lossy().into_owned())
+}
+
+/// Leads to the page of another program that makes its keys, as soon as its address is
+/// known. The script fills in the address.
+fn key_link(program: &str, path: &str) -> Html {
+    html! {
+        p .key-link data-path=(path) hidden {
+            a target="_blank" rel="noreferrer" { (t!("Open the page for the key in {}", program)) " ↗" } br;
+            span .muted { (t!("Does it not open? Then this address only works between containers. Use the one under which you open {} otherwise, and follow the way described here.", program)) }
+        }
+    }
+}
+
+/// Where the same music is in another program, a row for each folder. `music`: a folder
+/// to begin with.
+fn folder_pairs(folders: &[Folder], other: &str, music: &str) -> Html {
+    let new = if folders.is_empty() { music } else { "" };
+    let rows = folders.iter().map(|f| (f.here.as_str(), f.there.as_str()));
+    let example = "/data/music";
+    html! {
+        div .pairs {
+            p { strong { (t!("Where is the music?")) } }
+            p .muted { (t!("In containers, the same folder often has another path. Copy the right one from the settings of {}.", other)) }
+            div .pair-head .muted aria-hidden="true" { span { (t!("In groovelint")) } span { (t!("In {}", other)) } }
+            @for (here, there) in rows.chain([(new, "")]) {
+                div .pair {
+                    input type="text" name="here" value=(here) placeholder="/music" spellcheck="false" autocomplete="off" aria-label=(t!("Folder in groovelint"));
+                    input type="text" name="there" value=(there) placeholder=(example) spellcheck="false" autocomplete="off" aria-label=(t!("The same folder in {}", other));
+                    button type="button" .less hidden title=(t!("Remove")) aria-label=(t!("Remove")) { "×" }
+                }
+            }
+            button type="button" .more hidden { "+ " (t!("Another folder")) }
+        }
     }
 }
 
@@ -1334,6 +1379,10 @@ pub fn runs(app: &App, view: &View, runs: &[Run], current: usize, pages: usize) 
     )
 }
 
+fn is_nfo(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "nfo")
+}
+
 /// What there is beside a change.
 pub struct Around {
     /// So many files belong in another folder now.
@@ -1507,6 +1556,20 @@ fn difference(run: i64, c: &Change) -> Html {
         }
         (Values::Place { .. }, Values::Place { place, .. }) if before != after => {
             sort::place(place)
+        }
+        (Values::File { file: old }, Values::File { file: new }) if is_nfo(&c.plan.path) => {
+            let look = |hash: &str, name: &str| {
+                html! { " " a href={ "/changes/" (run) "/text/" (hash) } target="_blank" { (name) } }
+            };
+            html! {
+                @match (old, new) {
+                    (None, _) => (t!("New NFO file")),
+                    (_, None) => (t!("Removed")),
+                    _ => (t!("New contents")),
+                }
+                @if let Some(h) = old { (look(h, t!("Old"))) }
+                @if let Some(h) = new { (look(h, t!("Look at it"))) }
+            }
         }
         (Values::File { file: old }, Values::File { file: new }) if !is_cover(&c.plan.path) => {
             html! {

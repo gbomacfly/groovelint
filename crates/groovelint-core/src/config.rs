@@ -59,6 +59,7 @@ pub struct Config {
     pub online: Online,
     pub matching: Take,
     pub playlists: Playlists,
+    pub nfo: crate::nfo::Nfo,
     pub export: Vec<Profile>,
     pub action_group: Vec<Group>,
     pub inbox: Vec<Inbox>,
@@ -93,6 +94,7 @@ impl Default for Config {
             online: Online::default(),
             matching: Take::default(),
             playlists: Playlists::default(),
+            nfo: crate::nfo::Nfo::default(),
             export: Vec::new(),
             action_group: Vec::new(),
             inbox: Vec::new(),
@@ -115,12 +117,14 @@ impl Default for Config {
 #[serde(rename_all = "snake_case")]
 pub enum Feature {
     Library,
+    Statistics,
     Files,
     Listen,
     Genres,
     FileNames,
     Matching,
     Covers,
+    Nfo,
     Analysis,
     Duplicates,
     Quality,
@@ -136,14 +140,16 @@ pub enum Feature {
 }
 
 impl Feature {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::Library,
+        Self::Statistics,
         Self::Files,
         Self::Listen,
         Self::Genres,
         Self::FileNames,
         Self::Matching,
         Self::Covers,
+        Self::Nfo,
         Self::Analysis,
         Self::Duplicates,
         Self::Quality,
@@ -162,12 +168,14 @@ impl Feature {
     pub fn name(self) -> &'static str {
         match self {
             Self::Library => "library",
+            Self::Statistics => "statistics",
             Self::Files => "files",
             Self::Listen => "listen",
             Self::Genres => "genres",
             Self::FileNames => "file_names",
             Self::Matching => "matching",
             Self::Covers => "covers",
+            Self::Nfo => "nfo",
             Self::Analysis => "analysis",
             Self::Duplicates => "duplicates",
             Self::Quality => "quality",
@@ -186,12 +194,14 @@ impl Feature {
     pub fn title(self) -> &'static str {
         match self {
             Self::Library => t!("Library"),
+            Self::Statistics => t!("Statistics"),
             Self::Files => t!("File browser"),
             Self::Listen => t!("Listen"),
             Self::Genres => t!("Genres"),
             Self::FileNames => t!("File names"),
             Self::Matching => t!("Matching"),
             Self::Covers => t!("Covers"),
+            Self::Nfo => t!("NFO files"),
             Self::Analysis => t!("BPM and key"),
             Self::Duplicates => t!("Duplicates"),
             Self::Quality => t!("Quality"),
@@ -210,12 +220,14 @@ impl Feature {
     pub fn describe(self) -> &'static str {
         match self {
             Self::Library => t!("Pages for artists, albums and genres"),
+            Self::Statistics => t!("Numbers and charts about the collection"),
             Self::Files => t!("Browse files and edit their tags"),
             Self::Listen => t!("Play files in the browser"),
             Self::Genres => t!("Merge genres and keep them that way"),
             Self::FileNames => t!("Fill in tags from the names of files and folders"),
             Self::Matching => t!("Compare albums with MusicBrainz and take over its tags"),
             Self::Covers => t!("Choose, embed and save covers"),
+            Self::Nfo => t!("Information beside the music for Jellyfin, Emby and Kodi"),
             Self::Quality => {
                 t!("Find damaged files, low bitrates, and lossless files made from MP3")
             }
@@ -858,12 +870,14 @@ mod tests {
         let features = Feature::ALL.map(Feature::name);
         for name in [
             "library",
+            "statistics",
             "files",
             "listen",
             "genres",
             "file_names",
             "matching",
             "covers",
+            "nfo",
             "analysis",
             "duplicates",
             "quality",

@@ -4581,6 +4581,146 @@ fn inbox_as_consume_folder() {
     assert!(s.get("/changes").body.contains("recognized by sound"));
 }
 
+/// Files for Jellyfin, Emby and Kodi: with preview and undo, and never over those of others.
+#[test]
+fn nfo_files() {
+    let s = Server::start(1);
+    let make = |album: &str, title: &str| {
+        let folder = s.music().join("Nfo Band").join(album);
+        fs::create_dir_all(&folder).unwrap();
+        for n in ["1", "2"] {
+            let file = folder.join(format!("{n}.mp3"));
+            fs::write(&file, SILENCE).unwrap();
+            let tags = [
+                (Field::Title, title),
+                (Field::Artist, "Nfo Band"),
+                (Field::Album, album),
+                (Field::TrackNumber, n),
+            ];
+            edit::write(&file, 1, &tags.map(|(f, v)| (f, vec![v.to_owned()])).into()).unwrap();
+        }
+    };
+    make("First", "Salt & Sea");
+    make("Second", "Two");
+    let nfo = |p: &str| s.music().join("Nfo Band").join(p);
+    fs::write(nfo("Second/album.nfo"), "<album>of others</album>").unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    assert!(s.get("/nfo").body.contains("may not change files yet"));
+    s.allow_changes();
+    let form = "albums=on&artists=on&folder=Nfo+Band&action=preview";
+    let run = s.location(&s.post("/nfo", form));
+    // what will be written can be read before
+    let page = s.get(&run).body;
+    let at = page.find("/text/").unwrap();
+    let from = page[..at].rfind('"').unwrap() + 1;
+    let text = s.get(page[from..].split('"').next().unwrap());
+    assert!(text.body.contains("<?xml") && text.head.contains("text/plain"));
+    assert!(!nfo("artist.nfo").exists());
+    s.post(&run, "action=apply");
+    s.wait_until_idle();
+    let first = fs::read_to_string(nfo("First/album.nfo")).unwrap();
+    assert!(first.contains("<title>Salt &amp; Sea</title>"), "{first}");
+    let artist = fs::read_to_string(nfo("artist.nfo")).unwrap();
+    assert!(artist.contains("<name>Nfo Band</name>") && artist.contains("<title>Second</title>"));
+    let other = fs::read_to_string(nfo("Second/album.nfo")).unwrap();
+    assert_eq!(other, "<album>of others</album>");
+    let page = s.post("/nfo", form).body;
+    assert!(
+        page.contains("nothing to write") && page.contains("others that stay: 1"),
+        "{page}"
+    );
+
+    // by itself after a scan, and only what has changed
+    let count = || {
+        s.get("/changes")
+            .body
+            .matches("<strong>NFO files</strong>")
+            .count()
+    };
+    let before = count();
+    s.post("/nfo", "albums=on&replace=on&automatic=on&action=save");
+    s.post("/scan", "");
+    s.wait_until_idle();
+    assert!(fs::read_to_string(nfo("Second/album.nfo"))
+        .unwrap()
+        .contains("groovelint"));
+    assert_eq!(count(), before + 1);
+    s.post("/scan", "");
+    s.wait_until_idle();
+    assert_eq!(count(), before + 1);
+    s.post("/nfo", "albums=on&action=save");
+    s.post(&run, "action=undo");
+    s.wait_until_idle();
+    assert!(!nfo("artist.nfo").exists() && !nfo("First/album.nfo").exists());
+}
+
+/// Numbers with links to the files behind them, for everything or only a part.
+#[test]
+fn statistics() {
+    let s = Server::start(1);
+    let folder = s.music().join("Stats");
+    fs::create_dir_all(&folder).unwrap();
+    for (n, genre, year) in [
+        ("1", "Zydeco", "1984"),
+        ("2", "zydeco", "1991"),
+        ("3", "", ""),
+    ] {
+        let file = folder.join(format!("{n}.mp3"));
+        fs::write(&file, SILENCE).unwrap();
+        let tags = [
+            (Field::Genre, genre),
+            (Field::Date, year),
+            (Field::Artist, "A;B"),
+        ];
+        let tags = tags.into_iter().filter(|(_, v)| !v.is_empty());
+        edit::write(
+            &file,
+            1,
+            &tags.map(|(f, v)| (f, vec![v.to_owned()])).collect(),
+        )
+        .unwrap();
+    }
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let page = s.get("/statistics").body;
+    assert!(page.contains("How complete the tags are") && page.contains("Records"));
+    assert!(page.contains("class=\"cols\"") && page.contains("As a table"));
+
+    let part = s.get("/statistics?folder=Stats&genre=ZYDECO&by=time").body;
+    assert!(part.contains("Zydeco") && !part.contains("Problems now"));
+    let part = s.get("/statistics?folder=Stats").body;
+    // a semicolon has a meaning in rules
+    assert!(!part.contains("A%3BB"), "{part}");
+    // the link shows as many as were counted
+    let at = part.find("field=year&amp;is=equal&amp;value=1984").unwrap();
+    let from = part[..at].rfind("href=\"").unwrap() + 6;
+    let url = part[from..]
+        .split('"')
+        .next()
+        .unwrap()
+        .replace("&amp;", "&");
+    let found = s.get(&url).body;
+    assert!(
+        found.contains("Stats") && found.contains("1.mp3"),
+        "{found}"
+    );
+    assert!(!found.contains("2.mp3"));
+    assert!(s
+        .get("/statistics?genre=nothing&library=&folder=")
+        .body
+        .contains("no tracks here"));
+
+    let all: serde_json::Value =
+        serde_json::from_str(&s.get("/api/v1/statistics?folder=Stats").body).unwrap();
+    assert_eq!(all["collection"]["total"]["tracks"], 3);
+    assert_eq!(all["collection"]["by_genre"][0]["tracks"], 2);
+    assert_eq!(all["collection"]["filled"]["genre"], 2);
+    assert_eq!(all["history"].as_array().unwrap().len(), 1);
+    assert_eq!(s.get("/api/v1/statistics?library=99").status, 404);
+    assert_eq!(s.get("/api/v1/statistics?wrong=1").status, 400);
+}
+
 /// Several changes of the same file go back in the right order, to the last byte.
 #[test]
 fn take_back_since() {
@@ -4909,13 +5049,17 @@ fn notifications() {
     ];
     assert_eq!(s.post("/notify", &encode(&general)).status, 303);
 
-    // what is saved is not shown, and nobody else can read the file
+    // nobody else can read the file
     let page = s.get("/notify").body;
     assert!(
         page.contains("phone") && page.contains("127.0.0.1"),
         "{page}"
     );
-    assert!(!page.contains("SECRET"), "{page}");
+    // the address is there for editing, the services with their passwords are not
+    assert!(
+        page.contains("SECRETKEY") && !page.contains("SECRETTOPIC"),
+        "{page}"
+    );
     let file = s.dir.path().join("groovelint.toml");
     let mode = fs::metadata(&file).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
@@ -5054,6 +5198,12 @@ fn other_programs() {
             ]}}),
             "GET /ScheduledTasks" => json!([
                 {"Key": "Other", "Id": "a"}, {"Key": "RefreshLibrary", "Id": "b12"}]),
+            "GET /Library/VirtualFolders" => json!([
+                {"Name": "Films", "Locations": ["/data/films"]},
+                {"Name": "Music", "Locations": ["/data/music"]}]),
+            "GET /ScheduledTasks/b12" => json!({"Id": "b12", "State": "Running"}),
+            "GET /idle/ScheduledTasks" => json!([{"Key": "RefreshLibrary", "Id": "c"}]),
+            "GET /idle/ScheduledTasks/c" => json!({"Id": "c", "State": "Idle"}),
             "GET /api/v1/rootfolder" => json!([{"path": "/data/music/"}, {"path": "/elsewhere"}]),
             "POST /api" => json!([
                 {"domain": "spotify", "instance_id": "spotify--1"},
@@ -5070,7 +5220,7 @@ fn other_programs() {
     let s = Server::start(20);
     s.allow_changes();
     let music = s.music().canonicalize().unwrap();
-    let map = format!("{} → /data/music", music.display());
+    let here = music.display().to_string();
     let post = |f: &[(&str, &str)]| s.post("/programs", &encode(f));
     let add = |kind: &str, url: &str, more: &[(&str, &str)]| {
         let mut all = vec![("action", "program"), ("kind", kind), ("url", url)];
@@ -5102,21 +5252,22 @@ fn other_programs() {
         ("plex", at.as_str(), &[][..]),
         ("plex", "plex:32400", &[key]),
         ("subsonic", &at, &[key]),
-        ("jellyfin", &at, &[key, ("folders", "music → /x")]),
-        ("jellyfin", &at, &[key, ("folders", "no arrow")]),
+        ("jellyfin", &at, &[key, ("here", "music"), ("there", "/x")]),
+        ("jellyfin", &at, &[key, ("here", ""), ("there", "/x")]),
         ("mpd", "http://mpd", &[]),
     ] {
         let a = add(kind, url, more);
         assert_eq!(a.status, 400, "{kind} {url} {more:?}");
         assert!(a.body.contains("Not saved."));
     }
-    let folders = ("folders", map.as_str());
+    let (a, b) = (("here", here.as_str()), ("there", "/data/music"));
     for (kind, more) in [
-        ("plex", &[key, folders][..]),
-        ("jellyfin", &[key, folders]),
-        ("emby", &[key]),
+        ("plex", &[key, a, b][..]),
+        ("jellyfin", &[key, a, b]),
+        // filled in, but not needed
+        ("emby", &[key, a, ("there", "")]),
         ("subsonic", &[key, ("user", "ann")]),
-        ("lidarr", &[key, folders]),
+        ("lidarr", &[key, a, b]),
         ("music_assistant", &[key]),
         ("lyrion", &[]),
         ("kodi", &[key, ("user", "kodi")]),
@@ -5127,6 +5278,8 @@ fn other_programs() {
     assert_eq!(add("plex", &at, &[key]).status, 400, "the name is taken");
     let page = s.get("/programs").body;
     assert!(page.contains("Navidrome") && !page.contains("SECRET"));
+    // names and pages for the keys are there already
+    assert!(page.contains("value=\"Jellyfin 2\"") && page.contains("/web/#/dashboard/keys"));
 
     // one after the other
     let ok = |name: &str| {
@@ -5143,10 +5296,24 @@ fn other_programs() {
     );
     assert!(all[1].1.contains("x-plex-token: SECRET") && all.len() == 2);
     let all = ok("Jellyfin");
-    assert_eq!(all[0].0, "POST /Library/Media/Updated");
-    assert!(all[0].1.contains("Token=\"SECRET\""), "{}", all[0].1);
-    let body: Value = serde_json::from_str(&all[0].2).unwrap();
+    assert_eq!(all[1].0, "POST /Library/Media/Updated");
+    assert!(all[1].1.contains("Token=\"SECRET\""), "{}", all[1].1);
+    let body: Value = serde_json::from_str(&all[1].2).unwrap();
     assert_eq!(body["Updates"][0]["Path"], "/data/music");
+    // it would say "fine" to every folder, and also if nothing happens
+    for (name, url, there) in [
+        ("Wrong", at.clone(), "/x"),
+        ("Idle", format!("{at}/idle"), ""),
+    ] {
+        let more = [key, a, ("there", there), ("name", name)];
+        assert_eq!(add("jellyfin", &url, &more).status, 303);
+        let page = scan(name);
+        let why = ["has the folder /x", "does not run"];
+        assert!(why.iter().any(|w| page.contains(w)), "{page}");
+        assert!(!page.contains("The scan"), "{page}");
+        post(&[("action", "remove"), ("old", name)]);
+        new();
+    }
     let all = ok("Emby");
     assert_eq!(all[1].0, "POST /ScheduledTasks/Running/b12");
     assert!(all[1].1.contains("x-emby-token: SECRET"));
@@ -5466,11 +5633,12 @@ fn tdarr_converts_and_nothing_is_lost() {
     fs::write(dir.path().join("groovelint.toml"), config).unwrap();
     let s = Server::start_in(dir);
     let post = |f: &[(&str, &str)]| s.post("/tdarr", &encode(f));
-    let map = format!("{} → /media", music.display());
+    let here = music.display().to_string();
     let server = [
         ("action", "server"),
         ("url", at.as_str()),
-        ("folders", &map),
+        ("here", &here),
+        ("there", "/media"),
     ];
     let a = post(&server);
     assert_eq!(a.status, 400, "no key");
@@ -5574,11 +5742,12 @@ fn tdarr_finds_damage() {
     }
     let s = Server::start_in(dir);
     let post = |f: &[(&str, &str)]| s.post("/tdarr", &encode(f));
-    let map = format!("{} → /media", music.display());
+    let here = music.display().to_string();
     let server = [
         ("action", "server"),
         ("url", at.as_str()),
-        ("folders", &map),
+        ("here", &here),
+        ("there", "/media"),
     ];
     let a = post(&[&server[..], &[("key", "tapi_SECRET")]].concat());
     assert_eq!(a.status, 303, "{}", a.body);

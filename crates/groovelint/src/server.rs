@@ -20,6 +20,7 @@ mod listen;
 mod mapping;
 pub mod matching;
 pub mod mcp;
+pub mod nfo;
 pub mod notify;
 mod oidc;
 mod online_covers;
@@ -35,6 +36,7 @@ pub mod since;
 pub mod smart;
 pub mod sort;
 pub mod sound;
+pub mod stats;
 pub mod tdarr;
 mod thumbs;
 pub mod tidy;
@@ -641,6 +643,15 @@ fn work(
         if let Err(e) = app.rebuild() {
             errors.push(format!("{e:#}"));
         }
+        if matches!(task, Task::Scan) {
+            errors.extend(nfo::automatic(app).err().map(|e| format!("{e:#}")));
+        }
+        let problems = app.view().report.summary.findings;
+        errors.extend(
+            db.remember_day(now(), problems)
+                .err()
+                .map(|e| e.to_string()),
+        );
         for e in &errors {
             eprintln!("groovelint: {}", visible(e));
         }
@@ -876,6 +887,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/unignore", post(unignore))
         .route("/scan", post(start_scan))
         .route("/genres", get(genres).post(plan_genres))
+        .route("/statistics", get(stats::page))
+        .route("/nfo", get(nfo::page).post(nfo::act))
         .route("/genres/mapping", get(mapping::page).post(mapping::save))
         .route("/genres/again", post(plan_known_genres))
         .route("/filenames", get(filenames).post(plan_filenames))
@@ -919,6 +932,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/changes", get(runs))
         .route("/changes/since", get(since::page).post(since::undo))
         .route("/changes/{run}", get(run).post(run_action))
+        .route("/changes/{run}/text/{hash}", get(nfo::text))
         .route("/status", get(status))
         .route("/activity", get(activity::page).post(activity::drop))
         .route("/look", get(colors::page).post(change_look))

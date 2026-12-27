@@ -210,12 +210,14 @@ fn feature_of(path: &str) -> Option<Feature> {
     }
     match path.split('/').nth(1)? {
         "library" => Some(Feature::Library),
+        "statistics" => Some(Feature::Statistics),
         "files" => Some(Feature::Files),
         "listen" => Some(Feature::Listen),
         "genres" => Some(Feature::Genres),
         "filenames" => Some(Feature::FileNames),
         "match" | "sound" => Some(Feature::Matching),
         "covers" => Some(Feature::Covers),
+        "nfo" => Some(Feature::Nfo),
         "analysis" => Some(Feature::Analysis),
         "duplicates" => Some(Feature::Duplicates),
         "quality" => Some(Feature::Quality),

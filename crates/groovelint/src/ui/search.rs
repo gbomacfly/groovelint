@@ -22,6 +22,12 @@ pub fn places(c: &Config) -> Vec<(String, String, String)> {
             "/library/countries",
         ),
         (
+            Some(Feature::Statistics),
+            t!("Statistics"),
+            t!("numbers charts growth years formats bitrate how many"),
+            "/statistics",
+        ),
+        (
             Some(Feature::Files),
             t!("Files"),
             t!("edit tags browser"),
@@ -98,6 +104,12 @@ pub fn places(c: &Config) -> Vec<(String, String, String)> {
             t!("Sort"),
             t!("move rename folders templates"),
             "/sort",
+        ),
+        (
+            Some(Feature::Nfo),
+            t!("NFO files"),
+            t!("jellyfin emby kodi metadata album.nfo artist.nfo"),
+            "/nfo",
         ),
         (
             Some(Feature::Actions),

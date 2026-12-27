@@ -86,6 +86,17 @@ impl Kind {
         }
     }
 
+    /// The page that shows or makes its keys, or its users.
+    pub fn key_page(self) -> Option<&'static str> {
+        match self {
+            Self::Jellyfin => Some("/web/#/dashboard/keys"),
+            Self::Emby => Some("/web/index.html#!/apikeys"),
+            Self::Lidarr => Some("/settings/general"),
+            Self::MusicAssistant => Some("/#/settings/profile"),
+            _ => None,
+        }
+    }
+
     /// Can look at single folders instead of everything.
     pub fn takes_folders(self) -> bool {
         !matches!(

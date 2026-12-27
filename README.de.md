@@ -33,7 +33,7 @@ Angefangen hat es als Linter, daher der Name.
 | **Aufräumen** | in Ordner nach deiner Vorlage sortieren, Duplikate am Klang finden, falsche FLACs entlarven |
 | **Automatisch** | Eingangsordner für neue Musik, Aktionsgruppen, Backups, Benachrichtigungen, API |
 | **Fragen** | Claude oder einen anderen Assistenten über [MCP](docs/GUIDE.de.md#mcp) verbinden: Er sieht nach und bereitet Änderungen vor, du entscheidest |
-| **Nutzen** | Suche, Seiten für Künstler und Alben, Player, Playlists, die sich selbst füllen, Kopien für USB-Sticks und DJ-Laufwerke |
+| **Nutzen** | Suche, Statistik, Seiten für Künstler und Alben, Player, Playlists, die sich selbst füllen, Kopien für USB-Sticks und DJ-Laufwerke |
 | **DJs** | erhält Cue-Punkte und Beatgrids von Traktor und Serato, setzt Load-Marker für Traktor, erklärt Felder anderer Programme |
 | **Verbinden** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Tdarr, Home Assistant |
 

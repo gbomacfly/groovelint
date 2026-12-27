@@ -10,11 +10,11 @@ use groovelint_core::t;
 fn hint(kind: Kind) -> &'static str {
     match kind {
         Kind::Plex => t!("The key is the X-Plex-Token. In the web app: … next to a track → Get info → View XML; it is at the end of the address."),
-        Kind::Jellyfin => t!("The key comes from the Dashboard → API keys."),
+        Kind::Jellyfin => t!("The key comes from the Dashboard → API keys → +."),
         Kind::Emby => t!("The key comes from the settings → Advanced → API keys."),
         Kind::Subsonic => t!("Also for Gonic, Airsonic and others with the API of Subsonic. The user has to be an administrator."),
         Kind::Lidarr => t!("The key is in Lidarr under Settings → General."),
-        Kind::MusicAssistant => t!("The key is a long-lived token from the profile of a user in Music Assistant."),
+        Kind::MusicAssistant => t!("The key is a long-lived access token: in Music Assistant under Settings → Profile → Create new token."),
         Kind::Lyrion => t!("User and password only if you have set them."),
         Kind::Kodi => t!("Allow control via HTTP in the settings of Kodi under Services."),
         Kind::Mpd => t!("Without http://, for example mpd:6600."),
@@ -22,15 +22,41 @@ fn hint(kind: Kind) -> &'static str {
     }
 }
 
-fn form(p: &Program, old: &str) -> Html {
+/// What more is known than that.
+fn sure_of(p: &Program) -> &'static str {
+    match (p.kind, p.folders.is_empty()) {
+        (Kind::Jellyfin | Kind::Emby, true) => {
+            t!("groovelint has asked again: the scan runs there.")
+        }
+        (Kind::Jellyfin | Kind::Emby | Kind::Plex, false) => {
+            t!("The folder belongs to one of its libraries. When it is done, it does not say.")
+        }
+        (Kind::Webhook, _) => t!("Only the status of the answer counts here."),
+        _ => "",
+    }
+}
+
+/// Its title, or with a number if there is one already.
+fn free_name(all: &[Program], kind: Kind) -> String {
+    let taken = |n: &str| all.iter().any(|p| p.name == n);
+    let title = kind.title().to_owned();
+    let more = (2..).map(|n| format!("{title} {n}"));
+    let mut names = std::iter::once(title.clone()).chain(more);
+    names.find(|n| !taken(n)).unwrap_or(title)
+}
+
+fn form(p: &Program, old: &str, music: &str) -> Html {
     let new = old.is_empty();
     html! {
         form method="post" action="/programs" autocomplete="off" {
             input type="hidden" name="old" value=(old);
             input type="hidden" name="kind" value=(p.kind.id());
-            p .muted { (hint(p.kind)) }
-            label { (t!("Name")) input type="text" name="name" value=(p.name) placeholder=(p.kind.title()) spellcheck="false"; }
+            label { (t!("Name")) input type="text" name="name" value=(if p.name.is_empty() { p.kind.title() } else { &p.name }) spellcheck="false"; }
             label { (t!("Address")) input type="text" name="url" required value=(p.url) placeholder=(p.kind.example()) spellcheck="false"; }
+            @if let Some(path) = p.kind.key_page() { (key_link(p.kind.title(), path)) }
+            p .muted { (hint(p.kind))
+                @if p.kind == Kind::Plex { " " a href="https://support.plex.tv/articles/204059436-finding-an-authentication-token-x-plex-token/" target="_blank" rel="noreferrer" { (t!("Instructions of Plex")) } }
+            }
             @if matches!(p.kind, Kind::Subsonic | Kind::Lyrion | Kind::Kodi | Kind::Webhook) {
                 label { (t!("User")) input type="text" name="user" required[p.kind.needs_user()] value=(p.user) spellcheck="false" autocomplete="off"; }
             }
@@ -42,9 +68,7 @@ fn form(p: &Program, old: &str) -> Html {
                 label .check { input type="checkbox" name="forget"; span { (t!("Remove the saved password")) } }
             }
             @if p.kind.takes_folders() {
-                label { (t!("Folders: how groovelint calls them → how {} does", p.kind.title()))
-                    textarea name="folders" rows="2" spellcheck="false" placeholder="/music → /data/music" { @for f in &p.folders { (f.here) " → " (f.there) "\n" } }
-                }
+                (folder_pairs(&p.folders, p.kind.title(), music))
                 p .muted { (t!("Then only changed folders are looked at. Empty: the whole library.")) }
             }
             div .actions { button .primary name="action" value="program" { (t!("Save")) } }
@@ -54,6 +78,7 @@ fn form(p: &Program, old: &str) -> Html {
 
 pub fn page(app: &App, view: &View, results: &Results, address: &str, error: Option<&str>) -> Html {
     let c = &view.config.connect;
+    let music = music_folder(app);
     let button = |name: &str, action: &str, text: &str| {
         html! {
             form method="post" action="/programs" {
@@ -88,12 +113,12 @@ pub fn page(app: &App, view: &View, results: &Results, address: &str, error: Opt
                                     }
                                 }
                                 div .actions { (button(&p.name, "scan", t!("Scan now"))) (button(&p.name, "remove", t!("Remove"))) }
-                                details .add { summary { (t!("Edit")) } (form(p, &p.name)) }
+                                details .add { summary { (t!("Edit")) } (form(p, &p.name, &music)) }
                             }
                         }
                         h2 { (t!("Add a program")) }
                         @for kind in Kind::ALL {
-                            details .add { summary { (kind.title()) @if kind == Kind::Subsonic { " (Subsonic)" } } (form(&Program { kind, ..Program::default() }, "")) }
+                            details .add { summary { (kind.title()) @if kind == Kind::Subsonic { " (Subsonic)" } } (form(&Program { kind, name: free_name(&c.program, kind), ..Program::default() }, "", &music)) }
                         }
                     }
                     div {
@@ -143,7 +168,7 @@ pub fn scanned(p: &Program, error: Option<&str>, roots: &[(String, Option<String
                 h1 { (title) }
                 p {
                     @match error {
-                        None => (t!("{} has accepted the request.", visible(&p.name))),
+                        None => { (t!("{} has accepted the request.", visible(&p.name))) " " (sure_of(p)) }
                         Some(e) => (visible(e)),
                     }
                 }

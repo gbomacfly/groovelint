@@ -227,6 +227,47 @@ for (const field of document.querySelectorAll("[data-folders]")) {
   (field.closest("label") ?? field).after(button);
 }
 
+// the same folder in two programs, a row for each
+for (const box of document.querySelectorAll(".pairs")) {
+  const more = box.querySelector(".more");
+  const rows = () => box.querySelectorAll(".pair");
+  const prepare = (row) => {
+    const less = row.querySelector(".less");
+    less.hidden = false;
+    less.onclick = () => {
+      if (rows().length > 1) row.remove();
+      else for (const f of row.querySelectorAll("input")) f.value = "";
+      edited = true;
+    };
+  };
+  rows().forEach(prepare);
+  // an empty row at the end is only needed without this script
+  if (rows().length > 1) [...rows()].at(-1).remove();
+  more.hidden = false;
+  more.onclick = () => {
+    const row = rows()[0].cloneNode(true);
+    for (const f of row.querySelectorAll("input")) f.value = "";
+    prepare(row);
+    more.before(row);
+    row.querySelector("input").focus();
+  };
+}
+// where another program makes its keys
+for (const link of document.querySelectorAll(".key-link")) {
+  const url = link.closest("form").querySelector('input[name="url"]');
+  const show = () => {
+    let address;
+    try {
+      address = new URL(url.value.trim());
+    } catch {}
+    const fits = !!address && /^https?:$/.test(address.protocol) && !!address.hostname;
+    link.hidden = !fits;
+    if (fits) link.querySelector("a").href = address.origin + address.pathname.replace(/\/+$/, "") + link.dataset.path;
+  };
+  url.addEventListener("input", show);
+  show();
+}
+
 // the search for everything: "/" or Ctrl+K
 const seek = document.getElementById("seek");
 document.addEventListener("keydown", (e) => {

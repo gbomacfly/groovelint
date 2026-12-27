@@ -13,7 +13,8 @@ fn events(t: &Target) -> Html {
     }
 }
 
-/// `old`: its name so far, empty for a new one. Addresses that are saved are not shown.
+/// `old`: its name so far, empty for a new one. Services that are saved are not shown, as
+/// they mostly hold passwords.
 fn form(t: &Target, old: &str) -> Html {
     let saved = t!("saved; enter a new one to change it");
     html! {
@@ -25,8 +26,7 @@ fn form(t: &Target, old: &str) -> Html {
             label .check { input type="radio" name="kind" value="webhook" checked[t.kind == Kind::Webhook];
                 span { "Webhook" br; span .muted { (t!("JSON to any address, for example a webhook of Home Assistant")) } } }
             label { (t!("Address"))
-                input .wide type="password" name="url" required[old.is_empty()] autocomplete="new-password" spellcheck="false"
-                    placeholder=(if old.is_empty() { "http://apprise:8000/notify/groovelint" } else { saved });
+                input .wide type="text" name="url" required value=(t.url) autocomplete="off" spellcheck="false" placeholder="http://apprise:8000/notify/groovelint";
             }
             details open[!t.services.is_empty()] {
                 summary { (t!("Services, if Apprise itself has none stored")) }

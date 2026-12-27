@@ -19,7 +19,7 @@ fn button(action: &str, id: Option<i64>, text: &str) -> Html {
     }
 }
 
-fn connection(t: &Tdarr) -> Html {
+fn connection(t: &Tdarr, music: &str) -> Html {
     html! {
         form method="post" action="/tdarr" autocomplete="off" {
             label { (t!("Address")) input type="text" name="url" value=(t.url) placeholder="http://tdarr:8265" spellcheck="false"; }
@@ -27,9 +27,8 @@ fn connection(t: &Tdarr) -> Html {
                 input type="password" name="key" autocomplete="new-password" placeholder=[(!t.key.is_empty()).then(|| t!("saved; enter a new one to change it"))];
             }
             @if !t.key.is_empty() { label .check { input type="checkbox" name="forget"; span { (t!("Remove the saved password")) } } }
-            label { (t!("Folders: how groovelint calls them → how {} does", "Tdarr"))
-                textarea name="folders" rows="2" spellcheck="false" placeholder="/music → /media/music" { @for f in &t.folders { (f.here) " → " (f.there) "\n" } }
-            }
+            (key_link("Tdarr", "/#/tools"))
+            (folder_pairs(&t.folders, "Tdarr", music))
             p .muted { (t!("Only needed if the music has another path in Tdarr.")) }
             div .actions { button .primary name="action" value="server" { (t!("Save and connect")) } }
         }
@@ -164,7 +163,7 @@ fn setup(app: &App, t: &Tdarr, now: &Now, address: &str) -> Html {
                 }
                 pre { "groovelint:  /srv/music:/music\nTdarr:       /srv/music:/media/music\n→            /music → /media/music" }
                 p { (t!("If Tdarr has no volume with your music yet, add one there, writable, and start the container again. Every node of Tdarr on another computer has to reach the same files.")) }
-                (connection(t))
+                (connection(t, &music_folder(app)))
                 @if t.on() { @if let Some((_, Err(e))) = &now.reached { p .bad { (visible(e)) } } }
             }))
             (step(2, &steps[1], false, html! {
