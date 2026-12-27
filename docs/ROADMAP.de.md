@@ -305,12 +305,15 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - **Fertig in v0.9.0:** Reverse-Proxy- und OIDC-tauglich, auch unter einem Unterpfad
 - **Fertig in v0.11.0:** Load-Marker für Traktor auf dem Gridpunkt beim ersten Ton, Umbenennen von Hand und nach Tags, Erklärungen zu Feldern anderer Programme, Farbwähler, freie Sortierung auf der Ordnerseite
 - **Fertig in v0.12.0:** MCP-Schnittstelle: Assistenten wie Claude sehen nach und bereiten Änderungen als Vorschau vor
-- Doku und Regel-Vorlagen
+- Praxistest mit echter Musik und den echten Programmen
+- Testset aus 300 Alben für das Matching, Benchmarks mit einer echten Sammlung und gegen bliss
+- Barrierefreiheit: Erklärungen mit Esc schließen, Test mit einem Screenreader; Auswahl im Dateibrowser über Seiten hinweg behalten
 
 ### v1.1: DJ-Paket
 - BPM und Tonart als Schritt in Aktionsgruppen und Eingangsordnern
 - Passende Tracks nach Tonart (Camelot) und BPM vorschlagen, auf Wunsch gleich als Playlist
 - Pfade direkt in Traktor- und rekordbox-Sammlungen anpassen, mit Vorschau, Backup der Sammlung und Rückgängig
+- Playlists für Traktor (NML), rekordbox (XML) und Serato (Crates) exportieren
 
 ### v1.2: Lautheit und Songtexte
 - ReplayGain messen (EBU R128) und in die Tags schreiben, der Ton bleibt unverändert
@@ -325,12 +328,29 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 
 ### v1.5: Gefunden werden
 - Vorlagen für Unraid und TrueNAS
+- Homebrew-Tap, `.deb` mit systemd-Unit, crates.io
 - Skript für Proxmox (community-scripts), frühestens ab 22.06.2027 und mit 600 Sternen
 - Einträge bei awesome-selfhosted (frühestens ab 23.04.2027), selfh.st und anderen Verzeichnissen
 
-### Danach
-- **Fertig in v0.8.1:** Themes: hell, dunkel, eigene Farben
-- Klassik-Regeln, Regeln als Plugin (WASM)
+### v1.6: Dateien und Formate
+- Umwandeln beim Export (z. B. FLAC → MP3) mit Tdarr, Export nach Zeitplan
+- Alben in einer Datei am Cue-Sheet aufteilen, zuerst als Prototyp; eingebettete Cue-Sheets lesen
+- Opus, APE, Musepack, WavPack und DSD anhören und auswerten
+- MKA, WebM und der Ton aus MP4-Dateien, zuerst als Prototyp
+- Eigene Pfadvorlagen pro Bibliothek, Musikordner umziehen
+- Gleichnamige Künstler im Pfad unterscheiden
+
+### v1.7: Besseres Matching
+- Barcode, Katalognummer, ISRC und die IDs aus Lidarr nutzen, Discogs als weitere Quelle
+- Ordner mit Einzeltracks und Alben in einer Datei vergleichen
+- Pressungen, verwandte Künstler und Genres in der Bibliothek
+
+### v1.8: Mehr von selbst
+- Cover als Schritt in Aktionsgruppen und Eingangsordnern
+- Pro Regel wählbar: Probleme ohne Nachfrage beheben
+
+### Später
+- Klassik-Regeln, eigene Regeln als Plugin (WASM)
 
 ## Installation
 
@@ -354,8 +374,7 @@ services:
 |---|---|
 | Release-Binaries (Linux statisch, macOS) | v0.1 |
 | Docker Compose | v0.2 |
-| Homebrew-Tap, `.deb` mit systemd-Unit | v0.4 |
-| crates.io / `cargo binstall`, Proxmox-LXC | v0.6 |
+| Homebrew-Tap, `.deb` mit systemd-Unit, crates.io / `cargo binstall`, Proxmox-LXC | geplant für v1.5 |
 
 ## Was die bliss-Nutzer wollten
 

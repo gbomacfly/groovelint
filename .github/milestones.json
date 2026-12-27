@@ -435,6 +435,26 @@
         "title": "Renaming one file takes 20 seconds in a large collection",
         "body": "The whole collection was searched for playlists and cue sheets that name the file. Now the last scan says where they are.",
         "done": true
+      },
+      {
+        "title": "Try everything with real music and real programs",
+        "body": "So far mostly tested with made-up files and stand-ins.\n\n- [ ] A few weeks with a large real collection\n- [ ] BPM, key and load marker in Traktor, also for tracks that are already in its collection\n- [ ] DJ drive with Traktor, rekordbox and Serato\n- [ ] Lidarr, Tdarr, Plex and the other players\n- [ ] Login with Authentik\n- [ ] MCP with Claude Code and Claude Desktop"
+      },
+      {
+        "title": "Test set of 300 albums for the comparison with MusicBrainz",
+        "body": "Checked by hand, with compilations, deluxe and live albums, German titles and incomplete albums. Runs in the CI with recorded answers. Goal: at least 99 % of the automatic matches are right, and at least 90 % of the albums that MusicBrainz knows are found. Every wrong match that is reported becomes a new case."
+      },
+      {
+        "title": "Benchmarks with a real collection, and against bliss",
+        "body": "The numbers in the README come from made-up files. Add those of a real collection with the kind of drive, and measure bliss with the same music: time, wrong matches and missing matches."
+      },
+      {
+        "title": "Accessibility: Esc closes explanations, test with a screen reader",
+        "body": "The explanations of other programs' fields cannot be closed with Esc yet. And nobody who relies on a screen reader has tried groovelint so far."
+      },
+      {
+        "title": "Keep the selected track when sorting moves it to another page",
+        "body": "In the file browser, a selected track stays selected after sorting only if it is on the same page of the list. In long lists it can end up on another one."
       }
     ]
   },
@@ -454,6 +474,10 @@
       {
         "title": "Update paths in the collections of Traktor and rekordbox",
         "body": "After sorting or renaming, tracks stay in their playlists there and keep cue points and beat grids. With preview, backup of the collection and undo; never while the program is running."
+      },
+      {
+        "title": "Export playlists for Traktor, rekordbox and Serato",
+        "body": "As NML, XML and crates, together with the copies on a DJ drive. To be checked with real files of these programs before building it."
       }
     ]
   },
@@ -522,6 +546,110 @@
       {
         "title": "Entry at selfh.st and in other directories",
         "body": "First as a project launch for the newsletter Self-Host Weekly, later for the directory. Also AlternativeTo and LibHunt."
+      },
+      {
+        "title": "Homebrew, .deb and crates.io",
+        "body": "Install without Docker: a Homebrew tap for the Mac, a .deb with a systemd unit, and `cargo binstall groovelint`."
+      }
+    ]
+  },
+  {
+    "title": "v1.6 Files and formats",
+    "description": "More kinds of files, and more ways to arrange them.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Convert files when exporting",
+        "body": "For example FLAC to MP3 for a car radio or a USB stick, with Tdarr. The library stays as it is, and tags and covers come along."
+      },
+      {
+        "title": "Export by schedule",
+        "body": "Repeat a saved export at a fixed time, if the drive is there. With a message when it is done or something is wrong."
+      },
+      {
+        "title": "Split an album in a single file into tracks",
+        "body": "By its cue sheet, with tags and cover. First a prototype: how to cut without loss, and how undo works with that."
+      },
+      {
+        "title": "Read cue sheets that are embedded in a file",
+        "body": "Many FLAC files carry the list of tracks in their tags instead of a .cue file beside them."
+      },
+      {
+        "title": "Listen to and analyse Opus, APE, Musepack, WavPack and DSD",
+        "body": "Tags of these files can be changed already. The player, recognizing by sound, BPM and key, duplicates and quality cannot decode them yet."
+      },
+      {
+        "title": "MKA, WebM and the sound of MP4 files",
+        "body": "Audio only, such as recordings of sets as .mp4. First a prototype, because the tag library does not know MKA and WebM."
+      },
+      {
+        "title": "Templates for each library",
+        "body": "Folders and file names of their own for each music folder, for example genre first for DJ music and artist first for albums."
+      },
+      {
+        "title": "Move a music folder",
+        "body": "Give a library a new path. History with undo, exceptions, playlists and exports stay."
+      },
+      {
+        "title": "Tell artists of the same name apart in the path",
+        "body": "If MusicBrainz knows them as different artists, for example with the country or a note behind the name. Only if you want it."
+      }
+    ]
+  },
+  {
+    "title": "v1.7 Better matching",
+    "description": "Find more, and be right more often.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Match by barcode, catalogue number and ISRC",
+        "body": "If the tags have them, they lead to the right edition without a search by name."
+      },
+      {
+        "title": "Use the IDs that Lidarr knows",
+        "body": "What Lidarr manages is matched already. Ask it instead of searching again."
+      },
+      {
+        "title": "Discogs as another source",
+        "body": "For releases that MusicBrainz lacks, above all vinyl and electronic music. Optional and off at first."
+      },
+      {
+        "title": "Compare folders with loose tracks, and albums in a single file",
+        "body": "Until now, only folders with an album of separate files can be compared with MusicBrainz."
+      },
+      {
+        "title": "Editions of an album, related artists and genres in the library",
+        "body": "The page of an album lists its releases by year, country and label. Those of artists and genres lead to related ones, first of all to those you have."
+      }
+    ]
+  },
+  {
+    "title": "v1.8 More by itself",
+    "description": "Only what you switch on, and always with undo.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Covers as a step of action groups and inboxes",
+        "body": "Look for a missing cover, embed it, save it as a file, or make it smaller. New albums then arrive with their cover."
+      },
+      {
+        "title": "Fix chosen problems by themselves",
+        "body": "Choose for each rule whether groovelint may fix it without asking, after nothing has changed in the folder for a while. Until now, only inboxes work without asking."
+      }
+    ]
+  },
+  {
+    "title": "Later",
+    "description": "Ideas without a date.",
+    "done": false,
+    "issues": [
+      {
+        "title": "Rules for classical music",
+        "body": "Composer, work, movement, conductor and orchestra: required tags, templates for folders, and names that fit players."
+      },
+      {
+        "title": "Rules of your own as plugins",
+        "body": "As WebAssembly, so that a rule cannot do anything but look at tags. First the question whether anybody needs it."
       }
     ]
   }
