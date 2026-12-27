@@ -5175,7 +5175,13 @@ fn programs(
             let mut body = vec![0; length.unwrap_or(0)];
             reader.read_exact(&mut body).unwrap();
             let body = String::from_utf8(body).unwrap();
-            let (status, text) = answer(&what);
+            // Music Assistant has one address for everything
+            let command = match what.ends_with("/api") {
+                true => serde_json::from_str::<serde_json::Value>(&body).ok(),
+                false => None,
+            };
+            let command = command.and_then(|c| Some(format!("{what} {}", c["command"].as_str()?)));
+            let (status, text) = answer(command.as_ref().unwrap_or(&what));
             log.lock().unwrap().push((what, head, body));
             let out = format!(
                 "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
@@ -5205,7 +5211,10 @@ fn other_programs() {
             "GET /idle/ScheduledTasks" => json!([{"Key": "RefreshLibrary", "Id": "c"}]),
             "GET /idle/ScheduledTasks/c" => json!({"Id": "c", "State": "Idle"}),
             "GET /api/v1/rootfolder" => json!([{"path": "/data/music/"}, {"path": "/elsewhere"}]),
-            "POST /api" => json!([
+            "POST /api music/sync" => json!([{"id": "t1", "status": "pending"}]),
+            "POST /api tasks/get" => json!({"id": "t1", "status": "running"}),
+            "POST /empty/api music/sync" => json!([]),
+            "POST /api providers" | "POST /empty/api providers" => json!([
                 {"domain": "spotify", "instance_id": "spotify--1"},
                 {"domain": "filesystem_local", "instance_id": "filesystem_local--2"}]),
             "POST /jsonrpc" => json!({"id": 1, "result": "OK"}),
@@ -5327,6 +5336,15 @@ fn other_programs() {
     let all = ok("Music Assistant");
     let body: Value = serde_json::from_str(&all[1].2).unwrap();
     assert_eq!(body["args"], json!({"providers": ["filesystem_local--2"]}));
+    assert!(all[2].2.contains("\"task_id\":\"t1\""), "{}", all[2].2);
+    assert!(scan("Music Assistant").contains("it has looked, or is doing it now"));
+    let more = [key, ("name", "Empty")];
+    let empty = format!("{at}/empty");
+    assert_eq!(add("music_assistant", &empty, &more).status, 303);
+    let page = scan("Empty");
+    assert!(page.contains("has no source"), "{page}");
+    post(&[("action", "remove"), ("old", "Empty")]);
+    new();
     let all = ok("Lyrion Music Server");
     assert!(all[0].2.contains("rescan") && !all[0].1.contains("authorization"));
     let all = ok("Kodi");
@@ -5348,10 +5366,18 @@ fn other_programs() {
     new();
     assert!(!may_move(), "files stay");
 
-    // an empty field keeps the key, but not for another server
-    let edit = |url: &str| add("emby", url, &[("old", "Emby"), ("name", "Emby")]).status;
-    assert_eq!(edit(&at), 303);
-    assert_eq!(edit("http://evil.example"), 400);
+    // an empty field keeps the key. Without a login, not for another server, and it says why
+    let edit = |url: &str| add("emby", url, &[("old", "Emby"), ("name", "Emby")]);
+    assert_eq!(edit(&at).status, 303);
+    assert_eq!(edit("http://127.0.0.1:1/x").status, 303, "another port");
+    let a = edit("http://evil.example");
+    assert_eq!(a.status, 400);
+    assert!(
+        a.body.contains("The saved key belongs to 127.0.0.1:1"),
+        "{}",
+        a.body
+    );
+    assert_eq!(edit(&at).status, 303);
     // what goes wrong is said
     let wrong = format!("{at}/wrong");
     let more = [key, ("user", "bob"), ("name", "Wrong")];

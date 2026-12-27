@@ -283,7 +283,7 @@ fn send(target: &Target, m: &Message) -> std::result::Result<(), Failure> {
         Ok(r) => r.status().as_u16(),
         Err(e) => {
             let e = e.to_string().replace(&target.url, host);
-            let why = t!("{} cannot be reached: {}", host, e);
+            let why = super::programs::unreachable(host, &e);
             return Err(Failure { why, again: true });
         }
     };

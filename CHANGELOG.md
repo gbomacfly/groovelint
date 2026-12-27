@@ -3,6 +3,18 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.14.1] - 2026-12-27
+
+### Fixed
+- Changing only the address of another program or of Tdarr keeps the saved key. Without a login for groovelint, a key is still
+  not sent to another server unless it is entered again, but now the page says so, and why. (#128)
+- An address with `https://` for a program that only speaks `http`, and a certificate that is not trusted, are explained in words
+  that help. (#128)
+- A name such as `music.lan` that cannot be found leads to an explanation. `docker-compose.yaml` and the guide show how to enter
+  your own DNS server. (#129)
+- *Scan now* for Music Assistant asks whether the scan really runs, and says if there is no source to look through. (#130)
+- *Scan now* for Jellyfin and Emby only says that a library has the folder if that could be checked. (#128)
+
 ## [0.14.0] - 2026-12-27
 
 ### Added

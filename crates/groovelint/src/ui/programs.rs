@@ -22,16 +22,23 @@ fn hint(kind: Kind) -> &'static str {
     }
 }
 
-/// What more is known than that.
-fn sure_of(p: &Program) -> &'static str {
+/// What more is known than that it has taken the request.
+fn sure_of(p: &Program, sure: bool) -> &'static str {
     match (p.kind, p.folders.is_empty()) {
+        (Kind::Webhook, _) => t!("Only the status of the answer counts here."),
+        (Kind::Jellyfin | Kind::Emby, _) if !sure => {
+            t!("Whether one of its libraries has the folder could not be checked.")
+        }
+        (Kind::MusicAssistant, _) if sure => {
+            t!("groovelint has asked again: it has looked, or is doing it now.")
+        }
+        (Kind::MusicAssistant, _) => t!("Whether it has started already is not known."),
         (Kind::Jellyfin | Kind::Emby, true) => {
             t!("groovelint has asked again: the scan runs there.")
         }
         (Kind::Jellyfin | Kind::Emby | Kind::Plex, false) => {
             t!("The folder belongs to one of its libraries. When it is done, it does not say.")
         }
-        (Kind::Webhook, _) => t!("Only the status of the answer counts here."),
         _ => "",
     }
 }
@@ -91,7 +98,7 @@ pub fn page(app: &App, view: &View, results: &Results, address: &str, error: Opt
         t!("Other programs"),
         html! {
             (header(app, view, "/programs"))
-            main {
+            main data-login=[app.login.needed().then_some("")] {
                 (settings_links(&view.config, "/programs"))
                 h1 { (t!("Other programs")) }
                 p .muted { (t!("After groovelint has changed, moved or restored files, it asks these programs to look for changes.")) }
@@ -151,10 +158,14 @@ pub fn page(app: &App, view: &View, results: &Results, address: &str, error: Opt
 }
 
 /// `roots`: folders of Lidarr, their names here, and whether files stay there already.
-pub fn scanned(p: &Program, error: Option<&str>, roots: &[(String, Option<String>, bool)]) -> Html {
-    let title = match error {
-        None => t!("The scan has been started"),
-        Some(_) => t!("That did not work"),
+pub fn scanned(
+    p: &Program,
+    result: &Result<bool, String>,
+    roots: &[(String, Option<String>, bool)],
+) -> Html {
+    let title = match result {
+        Ok(_) => t!("The scan has been started"),
+        Err(_) => t!("That did not work"),
     };
     let open: Vec<&String> = roots
         .iter()
@@ -167,9 +178,9 @@ pub fn scanned(p: &Program, error: Option<&str>, roots: &[(String, Option<String
             main .narrow {
                 h1 { (title) }
                 p {
-                    @match error {
-                        None => { (t!("{} has accepted the request.", visible(&p.name))) " " (sure_of(p)) }
-                        Some(e) => (visible(e)),
+                    @match result {
+                        Ok(sure) => { (t!("{} has accepted the request.", visible(&p.name))) " " (sure_of(p, *sure)) }
+                        Err(e) => (visible(e)),
                     }
                 }
                 @if !roots.is_empty() {

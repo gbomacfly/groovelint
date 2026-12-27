@@ -21,6 +21,9 @@ services:
       # - ./consume:/music/Consume
       # another drive for copies of your music, see "Export"
       # - /path/to/drive:/export
+    # if groovelint cannot find names such as music.lan: your own DNS server, for example a Pi-hole
+    # dns:
+    #   - 192.168.1.2
     environment:
       TZ: Europe/Berlin # for the time of the backups
       GROOVELINT_SCAN_HOURS: 6 # 0 = only on request

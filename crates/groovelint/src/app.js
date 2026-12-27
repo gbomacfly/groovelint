@@ -252,6 +252,26 @@ for (const box of document.querySelectorAll(".pairs")) {
     row.querySelector("input").focus();
   };
 }
+// without a login, a saved key stays with its server: say so before saving
+if (!document.querySelector("main[data-login]")) {
+  for (const key of document.querySelectorAll('input[type="password"][name="secret"][placeholder]')) {
+    const url = key.form.querySelector('input[name="url"]');
+    const machine = (text) => {
+      try {
+        return new URL(text.trim()).hostname;
+      } catch {
+        return text.trim();
+      }
+    };
+    const saved = key.placeholder;
+    const needed = key.required;
+    url?.addEventListener("input", () => {
+      const other = machine(url.value) !== machine(url.defaultValue);
+      key.placeholder = other ? _("another server: enter the key once more") : saved;
+      key.required = other || needed;
+    });
+  }
+}
 // where another program makes its keys
 for (const link of document.querySelectorAll(".key-link")) {
   const url = link.closest("form").querySelector('input[name="url"]');

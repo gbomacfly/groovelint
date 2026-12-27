@@ -93,7 +93,7 @@ impl<'a> Caller<'a> {
         let answer = request.send(json!({ "data": data }).to_string());
         let mut r = answer.map_err(|e| {
             let e = e.to_string().replace(&url, host);
-            t!("{} cannot be reached: {}", host, e)
+            programs::unreachable(host, &e)
         })?;
         match r.status().as_u16() {
             200..=299 => {}
@@ -833,17 +833,17 @@ fn show(
     })
 }
 
-fn typed(form: &[(String, String)], old: &Tdarr) -> Outcome<Tdarr> {
+fn typed(form: &[(String, String)], old: &Tdarr, login: bool) -> Outcome<Tdarr> {
     let get = |name: &str| field(form, name).unwrap_or_default().trim().to_owned();
     let mut new = old.clone();
     match field(form, "action").unwrap_or_default() {
         "server" => {
             new.url = get("url");
-            // a key belongs to its server
-            let same = name_of(&new.url) == name_of(&old.url);
             new.key = match get("key") {
                 _ if field(form, "forget").is_some() => String::new(),
-                k if k.is_empty() && same => old.key.clone(),
+                // switched off, or for the same or another address
+                k if k.is_empty() && new.url.is_empty() => k,
+                k if k.is_empty() => programs::saved_key(&old.key, &old.url, &new.url, login)?,
                 k => k,
             };
             new.folders = programs::pairs(form)?;
@@ -882,7 +882,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, headers: HeaderMap, body: 
         };
         match action {
             "server" | "check-with" | "convert-with" => {
-                let new = match typed(&form, &view.config.tdarr) {
+                let new = match typed(&form, &view.config.tdarr, app.login.needed()) {
                     Ok(n) => n,
                     Err(e) => return show(&app, &view, None, &at, Some(&e)),
                 };

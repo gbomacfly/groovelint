@@ -467,6 +467,21 @@
         "done": true
       },
       {
+        "title": "Changing the address of a program loses the saved key",
+        "body": "The field says that the key is saved, but saving fails because it is missing.",
+        "done": true
+      },
+      {
+        "title": "Names that only your own DNS server knows",
+        "body": "groovelint cannot find names such as `music.lan` in Docker. Explain it in the error message, in `docker-compose.yaml` and in the guide.",
+        "done": true
+      },
+      {
+        "title": "Ask Music Assistant whether its scan really runs",
+        "body": "So far only the answer to the request counts.",
+        "done": true
+      },
+      {
         "title": "Try everything with real music and real programs",
         "body": "So far mostly tested with made-up files and stand-ins.\n\n- [ ] A few weeks with a large real collection\n- [ ] BPM, key and load marker in Traktor, also for tracks that are already in its collection\n- [ ] DJ drive with Traktor, rekordbox and Serato\n- [ ] Lidarr, Tdarr, Plex and the other players\n- [ ] Login with Authentik\n- [ ] MCP with Claude Code and Claude Desktop"
       },

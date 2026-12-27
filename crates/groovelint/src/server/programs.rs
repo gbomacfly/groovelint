@@ -120,7 +120,7 @@ pub(super) fn work(app: &App, queue: &mpsc::Receiver<BTreeSet<PathBuf>>) {
                 None => eprintln!("groovelint: {} looks for changes", visible(&o.program)),
                 Some(e) => eprintln!("groovelint: {}: {}", visible(&o.program), visible(e)),
             }
-            lock(&app.asked).insert(o.program.clone(), (Instant::now(), result));
+            lock(&app.asked).insert(o.program.clone(), (Instant::now(), result.map(drop)));
             let title = text!("Scan of {}", &o.program);
             app.ended(title, "/programs", began, problem.clone());
             let Some(e) = problem else { return false };
@@ -188,10 +188,7 @@ impl Caller<'_> {
                 request.send(body.to_string())
             }
         };
-        let mut r = answer.map_err(|e| {
-            let e = e.to_string().replace(url, host);
-            t!("{} cannot be reached: {}", host, e)
-        })?;
+        let mut r = answer.map_err(|e| unreachable(host, &e.to_string().replace(url, host)))?;
         match r.status().as_u16() {
             200..=299 => {}
             401 | 403 => return Err(t!("{} does not accept the key or password", host)),
@@ -254,12 +251,14 @@ impl Caller<'_> {
         }
     }
 
-    fn jellyfin(&self, folders: Option<&[String]>) -> Outcome {
+    /// Whether it is certain that it looks there.
+    fn jellyfin(&self, folders: Option<&[String]>) -> Outcome<bool> {
         if let Some(folders) = folders {
             // it says "fine" to every folder, also to one it does not know
             let mut folders: Vec<&String> = folders.iter().collect();
-            let all = self.get("/Library/VirtualFolders");
-            if let Some(all) = all.ok().as_ref().and_then(Value::as_array) {
+            let all = self.get("/Library/VirtualFolders").ok();
+            let all = all.as_ref().and_then(Value::as_array);
+            if let Some(all) = all {
                 let places = all.iter().filter_map(|l| l["Locations"].as_array());
                 let places: Vec<&str> = places.flatten().filter_map(Value::as_str).collect();
                 let first = folders.first().map_or("", |f| f.as_str());
@@ -277,7 +276,8 @@ impl Caller<'_> {
                 .map(|f| json!({"Path": f, "UpdateType": "Modified"}))
                 .collect();
             let updates = json!({ "Updates": updates });
-            return self.post("/Library/Media/Updated", &updates).map(drop);
+            self.post("/Library/Media/Updated", &updates)?;
+            return Ok(all.is_some());
         }
         // "/Library/Refresh" would only answer after the scan
         let tasks = self.get("/ScheduledTasks")?;
@@ -293,7 +293,7 @@ impl Caller<'_> {
         for _ in 0..10 {
             let now = self.get(&format!("/ScheduledTasks/{}", in_url(id)))?;
             if now["State"] != "Idle" || Some(last(&now)) != before {
-                return Ok(());
+                return Ok(true);
             }
             std::thread::sleep(Duration::from_millis(300));
         }
@@ -352,7 +352,8 @@ impl Caller<'_> {
     }
 
     /// Only what comes from files, not streaming services.
-    fn music_assistant(&self) -> Outcome {
+    /// Whether it is certain that it looks for changes.
+    fn music_assistant(&self) -> Outcome<bool> {
         let command = |name: &str, args: Value| {
             let body = json!({"message_id": "groovelint", "command": name, "args": args});
             self.post("/api", &body)
@@ -369,7 +370,47 @@ impl Caller<'_> {
             true => json!({}),
             false => json!({ "providers": files }),
         };
-        command("music/sync", args).map(drop)
+        let answer = command("music/sync", args)?;
+        // older versions do not say what they have started
+        let started = answer.as_array().or_else(|| answer["result"].as_array());
+        let Some(started) = started else {
+            return Ok(false);
+        };
+        if started.is_empty() {
+            return Err(t!(
+                "{} has no source that it could look through; check its music sources",
+                name_of(&self.program.url)
+            ));
+        }
+        let Some(id) = started
+            .iter()
+            .find_map(|t| t["id"].as_str().or_else(|| t["task_id"].as_str()))
+        else {
+            return Ok(false);
+        };
+        // whether it really runs, or has even finished already
+        for _ in 0..10 {
+            let Ok(task) = command("tasks/get", json!({ "task_id": id })) else {
+                return Ok(false);
+            };
+            let task = match task.get("result") {
+                Some(r) => r,
+                None => &task,
+            };
+            match task["status"].as_str() {
+                Some("running" | "success" | "partial_success") => return Ok(true),
+                Some("failed") => {
+                    return Err(t!(
+                        "{} has accepted the request, but its scan has failed: {}",
+                        name_of(&self.program.url),
+                        task["last_error"].as_str().unwrap_or("?")
+                    ))
+                }
+                _ => std::thread::sleep(Duration::from_millis(300)),
+            }
+        }
+        // it waits behind other work there
+        Ok(false)
     }
 
     fn lyrion(&self) -> Outcome {
@@ -435,15 +476,16 @@ fn odd(host: &str) -> String {
     t!("{} sent something unexpected", host)
 }
 
-/// Asks a program to look for changes. `folders`: as they are called there.
-fn ask(program: &Program, folders: Option<&[String]>) -> Outcome {
+/// Asks a program to look for changes. `folders`: as they are called there. Tells whether
+/// more is known than that it has taken the request.
+fn ask(program: &Program, folders: Option<&[String]>) -> Outcome<bool> {
     let caller = caller(program);
     match program.kind {
         Kind::Plex => caller.plex(folders),
-        Kind::Jellyfin | Kind::Emby => caller.jellyfin(folders),
+        Kind::Jellyfin | Kind::Emby => return caller.jellyfin(folders),
         Kind::Subsonic => caller.subsonic(),
         Kind::Lidarr => caller.lidarr(folders),
-        Kind::MusicAssistant => caller.music_assistant(),
+        Kind::MusicAssistant => return caller.music_assistant(),
         Kind::Lyrion => caller.lyrion(),
         Kind::Kodi => caller.kodi(folders),
         Kind::Mpd => mpd(program),
@@ -452,6 +494,7 @@ fn ask(program: &Program, folders: Option<&[String]>) -> Outcome {
             caller.call(&program.url, Some(&body)).map(drop)
         }
     }
+    .map(|()| program.kind != Kind::Webhook)
 }
 
 fn caller(program: &Program) -> Caller<'_> {
@@ -574,20 +617,73 @@ pub(super) fn pairs(form: &[(String, String)]) -> std::result::Result<Vec<Folder
     Ok(out)
 }
 
+/// In words that help, for the two mistakes that nobody understands otherwise.
+pub(super) fn unreachable(host: &str, error: &str) -> String {
+    if error.contains("InvalidContentType") {
+        return t!(
+            "{} does not speak https. Write http:// instead of https:// in the address.",
+            host
+        );
+    }
+    if error.contains("failed to lookup address") || error.contains("host not found") {
+        return t!(
+            "The name {} is not known here. In Docker, groovelint asks the DNS server of the computer it runs on. Enter yours, for example a Pi-hole, in docker-compose.yaml under dns, or use the IP address.",
+            host
+        );
+    }
+    if error.contains("invalid peer certificate") {
+        return t!(
+            "{} has a certificate that groovelint does not trust, for example one of your own. Use http:// in your network, or an address with a public certificate.",
+            host
+        );
+    }
+    t!("{} cannot be reached: {}", host, error)
+}
+
+/// The computer in an address, whatever the port.
+fn machine(url: &str) -> &str {
+    let name = name_of(url);
+    match name.strip_prefix('[').and_then(|n| n.split_once(']')) {
+        Some((v6, _)) => v6,
+        None => name.split(':').next().unwrap_or(name),
+    }
+}
+
+/// The saved key for an address that may be new. Without a login, anybody could have it
+/// sent to a computer of their own by that, so then it stays with its server.
+pub(super) fn saved_key(
+    key: &str,
+    old: &str,
+    new: &str,
+    login: bool,
+) -> std::result::Result<String, String> {
+    if key.is_empty() || login || machine(old).eq_ignore_ascii_case(machine(new)) {
+        return Ok(key.to_owned());
+    }
+    Err(t!(
+        "The saved key belongs to {}. Enter it once more for {}, because groovelint has no login and anybody could redirect it otherwise.",
+        name_of(old),
+        name_of(new)
+    ))
+}
+
 /// `old`: what is saved already, for the fields that are never shown.
-fn typed(form: &[(String, String)], old: Option<&Program>) -> std::result::Result<Program, String> {
+fn typed(
+    form: &[(String, String)],
+    old: Option<&Program>,
+    login: bool,
+) -> std::result::Result<Program, String> {
     let get = |name: &str| field(form, name).unwrap_or_default().trim().to_owned();
     let kind = Kind::from_id(&get("kind")).unwrap_or_default();
     let mut folders = pairs(form)?;
     if !kind.takes_folders() {
         folders.clear();
     }
-    // a key belongs to its server, so it does not go to another one
     let url = get("url");
-    let same = old.filter(|o| o.kind == kind && name_of(&o.url) == name_of(&url));
+    let same = old.filter(|o| o.kind == kind);
     let secret = match (get("secret"), same) {
         _ if field(form, "forget").is_some() => String::new(),
-        (s, Some(o)) if s.is_empty() => o.secret.clone(),
+        (s, Some(o)) if s.is_empty() => saved_key(&o.secret, &o.url, &url, login)?,
         (s, _) => s,
     };
     Ok(Program {
@@ -608,6 +704,7 @@ fn change(
     form: &[(String, String)],
     new: &mut Connect,
     at: Option<usize>,
+    login: bool,
 ) -> std::result::Result<(), String> {
     match field(form, "action").unwrap_or_default() {
         "general" => {
@@ -654,7 +751,7 @@ fn change(
             }
         }
         "program" => {
-            let program = typed(form, at.map(|i| &new.program[i]))?;
+            let program = typed(form, at.map(|i| &new.program[i]), login)?;
             match at {
                 Some(i) => new.program[i] = program,
                 None => new.program.push(program),
@@ -689,7 +786,7 @@ pub(super) async fn save(State(app): State<Arc<App>>, headers: HeaderMap, body: 
             };
             return Ok(scan_now(&app, &view, &new.program[i]));
         }
-        if let Err(e) = change(&app.libraries, &form, &mut new, at) {
+        if let Err(e) = change(&app.libraries, &form, &mut new, at, app.login.needed()) {
             let results = lock(&app.asked).clone();
             let at = address(&view.config, &headers, &app.base);
             let page = ui::programs::page(&app, &view, &results, &at, Some(&e));
@@ -729,14 +826,54 @@ fn scan_now(app: &App, view: &View, program: &Program) -> Response {
             roots.push((there, here, fixed));
         }
     }
-    let error = result.as_ref().err().cloned();
-    lock(&app.asked).insert(program.name.clone(), (Instant::now(), result));
-    html(ui::programs::scanned(program, error.as_deref(), &roots))
+    let page = ui::programs::scanned(program, &result, &roots);
+    lock(&app.asked).insert(program.name.clone(), (Instant::now(), result.map(drop)));
+    html(page)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn https_where_there_is_none() {
+        // answers in plain text, as Music Assistant and many others do
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = server.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            let (mut s, _) = server.accept().unwrap();
+            let _ = s.read(&mut [0; 1024]);
+            let _ = s.write_all(b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\n\r\n");
+        });
+        let program = Program {
+            kind: Kind::MusicAssistant,
+            url: format!("https://127.0.0.1:{port}"),
+            ..Program::default()
+        };
+        let e = ask(&program, None).unwrap_err();
+        assert!(e.contains("does not speak https"), "{e}");
+    }
+
+    #[test]
+    fn names_that_nobody_knows() {
+        // the real error, without a proxy that would look for the name itself
+        let config = ureq::Agent::config_builder().proxy(None).build();
+        let agent = ureq::Agent::new_with_config(config);
+        let e = agent.get("http://groovelint-test.invalid:8095").call();
+        let e = unreachable("music.lan", &e.unwrap_err().to_string());
+        assert!(e.contains("music.lan is not known here"), "{e}");
+    }
+
+    #[test]
+    fn keys_and_their_servers() {
+        let key = |new: &str, login| saved_key("K", "http://ma:8095", new, login);
+        assert_eq!(key("https://MA:8096/x", false).unwrap(), "K");
+        assert!(key("http://10.0.0.5:8095", false).is_err());
+        // whoever has logged in may do that
+        assert_eq!(key("http://10.0.0.5:8095", true).unwrap(), "K");
+        assert_eq!(saved_key("", "http://a", "http://b", false).unwrap(), "");
+        assert_eq!(machine("http://u:p@[fe80::1]:80/x"), "fe80::1");
+    }
 
     #[test]
     fn small_things() {

@@ -938,6 +938,18 @@ waits until nothing has happened for a minute, so that a long run leads to one s
 | Lyrion Music Server, MPD | a password if set | no |
 | Webhook | – | sends the list |
 
+**Names such as `music.lan`:** groovelint asks the DNS server that Docker gives it, which is the one of the computer it
+runs on. If only your Pi-hole or router knows the name, add it to groovelint in `docker-compose.yaml` and run
+`docker compose up -d`:
+
+```yaml
+    dns:
+      - 192.168.1.2
+```
+
+An IP address in place of the name works without that. With `https://`, the certificate must come from a public authority;
+one of your own is not accepted. In your own network, use the direct address of the program with `http://`.
+
 **Folders:** The same music often has another name in another container. If it is `/music` here and `/data/music`
 in Plex, enter both paths side by side; the one of groovelint is filled in already. Then only changed folders are looked at, which is much quicker for large
 libraries. Without it, the program looks at everything.
