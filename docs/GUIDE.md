@@ -147,6 +147,12 @@ The flag of an artist leads to all artists and albums from that country. *Countr
 country is not in your files, so groovelint only knows it for artists whose page you have opened. *Look
 them up* asks MusicBrainz for all the others, in the background and at about one per second.
 
+**Artists you do not have yet:** *Find new artists* searches MusicBrainz by name, also by other spellings. A click on a result
+opens a page like those of your own artists, with text, picture, facts, links and the discography. All albums are grey
+there; if [Prowlarr](#prowlarr) is set up, two icons beside each of them search and download it. Artists you already have are
+marked and lead to their own page. If the search of the library or the one at the top does not find an artist, a link leads
+there with the same words.
+
 If several artists have the same name, groovelint takes the one whose albums you have. If that does not
 help, it asks once. Under *Not the right one, or out of date?* you can paste the address of the right one
 or ask again.
@@ -154,7 +160,7 @@ or ask again.
 Good to know:
 
 - It is off at first, because names are sent to MusicBrainz and Wikipedia. Only those of pages you open
-  are sent, or all artists if you use *Look them up*; never files.
+  are sent, what you type under *Find new artists*, or all artists if you use *Look them up*; never files.
 - MusicBrainz allows one request per second. The first visit to a page takes a few seconds, afterwards the
   answer is stored in `groovelint.online.db` next to the database. You may delete that file.
 - Below the information you see from when it is, and *Refresh* gets it anew. After 30 days, opening the
@@ -1719,7 +1725,7 @@ your IP address.
 
 | Service | Used for | What is sent |
 |---|---|---|
-| MusicBrainz | library pages, matching, countries, covers | names of artists, albums and tracks, IDs from tags |
+| MusicBrainz | library pages, matching, countries, covers | names of artists, albums and tracks, IDs from tags, what you type under *Find new artists* |
 | Wikipedia, Wikidata, Wikimedia Commons | texts and pictures of the library pages | the entry that MusicBrainz names |
 | Cover Art Archive | covers | the ID of the album at MusicBrainz |
 | Deezer, iTunes | covers | artist and title |

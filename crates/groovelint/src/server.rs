@@ -881,6 +881,8 @@ fn router(app: Arc<App>) -> Router {
         .route("/listen", get(listen::listen))
         .route("/library", get(library::index))
         .route("/library/show", get(library::show))
+        .route("/library/find", get(library::find))
+        .route("/library/found", get(library::found))
         .route(
             "/library/countries",
             get(library::countries).post(library::look_up),

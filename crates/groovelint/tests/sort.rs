@@ -474,3 +474,100 @@ fn albums_in_one_file() {
     m.undo(run, None);
     assert!(m.snapshot() == before);
 }
+
+/// Files whose genre changes, in one run: they are written side by side.
+#[test]
+fn many_tags_at_once() {
+    let mut m = Music::new(11);
+    let genre = |value: &str| Values::Tags([(Field::Genre, vec![value.to_owned()])].into());
+    let files = m.db.files(m.library.id).unwrap();
+    let tagged = files.iter().filter(|f| f.track.is_ok());
+    let plans: Vec<Plan> = tagged
+        .map(|f| Plan {
+            library: m.root.clone(),
+            path: f.path.clone(),
+            before: genre("").read(&m.root.join(&f.path)).unwrap().0,
+            after: genre("Changed"),
+        })
+        .collect();
+    assert!(plans.len() > 100);
+    let there = |m: &Music, p: &Plan| genre("").read(&m.root.join(&p.path)).unwrap().0;
+
+    // one was changed by somebody else, one is gone, one appears twice
+    let mut all = plans.clone();
+    let (other, gone, twice) = (5, 9, 30);
+    all.push(Plan {
+        before: genre("Changed"),
+        after: genre("Twice"),
+        ..plans[twice].clone()
+    });
+    let run = m.run(&all);
+    edit::write(
+        &m.root.join(&plans[other].path),
+        1,
+        &[(Field::Genre, vec!["Mine".to_owned()])].into(),
+    )
+    .unwrap();
+    let kept = fs::read(m.root.join(&plans[other].path)).unwrap();
+    fs::remove_file(m.root.join(&plans[gone].path)).unwrap();
+    let steps = std::cell::RefCell::new(Vec::new());
+    let o = apply(
+        &mut m.db,
+        run,
+        Sync::Off,
+        |_| true,
+        |n, _| steps.borrow_mut().push(n),
+    )
+    .unwrap();
+    assert_eq!((o.done, o.failed), (all.len() - 2, 2));
+    let steps = steps.into_inner();
+    assert!(
+        steps.is_sorted() && steps.last() == Some(&all.len()),
+        "{steps:?}"
+    );
+    for (i, p) in plans.iter().enumerate().filter(|(i, _)| *i != gone) {
+        let wanted = match i {
+            _ if i == other => "Mine",
+            _ if i == twice => "Twice",
+            _ => "Changed",
+        };
+        assert!(there(&m, p).same(&genre(wanted)), "{}", p.path.display());
+    }
+    let failed = m.db.changes_with(run, &[Status::Failed]).unwrap();
+    assert!(failed.iter().all(|c| c.message.is_some()));
+    // the database knows them without another scan
+    let known = m.db.files(m.library.id).unwrap();
+    let changed = |f: &&groovelint_core::db::File| {
+        let track = f.track.as_ref().ok();
+        track.and_then(|t| t.genre.as_deref()) == Some("Changed")
+    };
+    assert_eq!(known.iter().filter(changed).count(), plans.len() - 3);
+    let again = scan(&mut m.db, &m.library, false, |_, _| ()).unwrap();
+    assert!(again.read <= 1, "{}", again.read);
+
+    // interrupted in the middle: some are written already, some are not
+    let done = m.db.changes_with(run, &[Status::Done]).unwrap();
+    for c in done.iter().take(10) {
+        m.db.set_status(c.id, Status::Undoing, None).unwrap();
+    }
+    for c in done.iter().take(4) {
+        c.plan
+            .before
+            .write(&m.db, run, &m.root.join(&c.plan.path), c.id)
+            .unwrap()
+            .unwrap();
+    }
+    recover(&m.db).unwrap();
+    assert_eq!(m.db.changes_with(run, &[Status::Undone]).unwrap().len(), 4);
+
+    let o = m.undo(run, None);
+    assert_eq!((o.done, o.failed), (done.len() - 4, 0));
+    for (i, p) in plans.iter().enumerate().filter(|(i, _)| *i != gone) {
+        let path = m.root.join(&p.path);
+        if i == other {
+            assert_eq!(fs::read(&path).unwrap(), kept);
+        } else {
+            assert!(there(&m, p).same(&p.before), "{}", path.display());
+        }
+    }
+}

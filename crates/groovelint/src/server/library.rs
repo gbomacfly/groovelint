@@ -2,7 +2,7 @@
 
 use super::activity::{self, Background};
 use super::*;
-use crate::online::{album_name, cache_name, musicbrainz, Known, Progress};
+use crate::online::{album_name, cache_name, musicbrainz, Candidate, Known, Progress};
 use groovelint_core::album::{album_folder, key, order_of};
 use groovelint_core::config::Online;
 use groovelint_core::db::File;
@@ -31,6 +31,8 @@ pub struct Subject {
     pub name: String,
     /// Of the album.
     pub artist: String,
+    /// Of an artist who is not in the library, at MusicBrainz.
+    pub id: String,
     /// The run that has just changed the album.
     pub changed: Option<i64>,
 }
@@ -180,6 +182,70 @@ fn look_up_all(app: &App, artists: &[String], language: Option<&'static Language
     }
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct FindQuery {
+    pub q: String,
+}
+
+impl FindQuery {
+    fn words(&self) -> String {
+        const LONGEST: usize = 200;
+        self.q.trim().chars().take(LONGEST).collect()
+    }
+}
+
+/// Searching for artists who are not in the library.
+pub(super) async fn find(State(app): State<Arc<App>>, Query(q): Query<FindQuery>) -> Reply {
+    let page = blocking(move || {
+        let view = app.fresh_view()?;
+        Ok(ui::library::find(&app, &view, &q.words()))
+    });
+    Ok(html(page.await?))
+}
+
+/// Links on other websites do not make groovelint ask anybody.
+fn from_elsewhere(headers: &HeaderMap) -> bool {
+    let from = headers.get("sec-fetch-site").map(HeaderValue::as_bytes);
+    !matches!(from, None | Some(b"same-origin" | b"none"))
+}
+
+/// Which one it is at MusicBrainz, as far as that is known without asking.
+fn id_of(app: &App, config: &Online, name: &str) -> Option<String> {
+    let chosen = config.artists.get(name).cloned();
+    chosen.or_else(|| app.online.known_artist(config, name).map(|a| a.id))
+}
+
+/// What MusicBrainz has found, which the script loads into the page.
+pub(super) async fn found(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(q): Query<FindQuery>,
+) -> Reply {
+    let part = blocking(move || {
+        let config = app.fresh_view()?.config.online.clone();
+        let words = q.words();
+        if !config.enabled || words.is_empty() || from_elsewhere(&headers) {
+            return Ok(maud::html! {});
+        }
+        let all = match app.online.find_artists(&config, &words) {
+            Ok(all) => all,
+            Err(e) => return Ok(ui::library::not_searched(&words, &e)),
+        };
+        let own = lock(&app.db).overview(Kind::Artist, "")?;
+        let own: BTreeMap<String, Item> = own.into_iter().map(|i| (key(&i.name), i)).collect();
+        // somebody else may have the same name
+        let mine = |c: &Candidate| {
+            let item = own.get(&key(&c.name))?;
+            let same = id_of(&app, &config, &item.name).is_none_or(|id| id == c.id);
+            same.then(|| item.clone())
+        };
+        let all: Vec<_> = all.into_iter().map(|c| (mine(&c), c)).collect();
+        Ok(ui::library::found(&all))
+    });
+    Ok(html(part.await?))
+}
+
 fn files(app: &App, s: &Subject) -> Result<Vec<(i64, File)>> {
     let db = lock(&app.db);
     Ok(match s.kind {
@@ -193,6 +259,16 @@ pub(super) async fn show(State(app): State<Arc<App>>, Query(s): Query<Subject>) 
     blocking(move || {
         let view = app.fresh_view()?;
         let mut files = files(&app, &s)?;
+        if let (Kind::Artist, Some(id)) = (s.kind, musicbrainz::id(&s.id)) {
+            // since the search, there may be something of them
+            let same = || id_of(&app, &view.config.online, &s.name).is_none_or(|i| i == id);
+            if !files.is_empty() && same() {
+                let to = ui::library::url(s.kind, &s.name, "");
+                return Ok(Redirect::to(&to).into_response());
+            }
+            let s = Subject { id, ..s };
+            return Ok(html(ui::library::newcomer(&app, &view, &s)).into_response());
+        }
         if s.kind == Kind::Album {
             files.sort_by_cached_key(|(l, f)| {
                 let folder = album_folder(&f.path).to_path_buf();
@@ -243,15 +319,24 @@ pub(super) async fn show(State(app): State<Arc<App>>, Query(s): Query<Subject>) 
 }
 
 /// The part from the internet, which the script loads into the page.
-pub(super) async fn online(State(app): State<Arc<App>>, Query(s): Query<Subject>) -> Reply {
+pub(super) async fn online(
+    State(app): State<Arc<App>>,
+    headers: HeaderMap,
+    Query(s): Query<Subject>,
+) -> Reply {
     let part = blocking(move || {
         let config = app.fresh_view()?.config.online.clone();
         if !config.enabled {
             return Ok(ui::library::switched_off(&s));
         }
-        let files = files(&app, &s)?;
-        // only for what is in the library: this is no open door to other servers
-        if files.is_empty() {
+        // only for what is in the library or was found by a search of this page: this is
+        // no open door to other servers
+        let new = is_new(&s);
+        let files = match new {
+            true => Vec::new(),
+            false => files(&app, &s)?,
+        };
+        if files.is_empty() && (!new || from_elsewhere(&headers)) {
             return Ok(maud::html! {});
         }
         Ok(match ask(&app, &config, &s, &files) {
@@ -266,8 +351,16 @@ pub(super) async fn online(State(app): State<Arc<App>>, Query(s): Query<Subject>
     Ok(html(part.await?))
 }
 
+/// An artist who is not in the library, but known by an ID.
+fn is_new(s: &Subject) -> bool {
+    s.kind == Kind::Artist && musicbrainz::id(&s.id).is_some()
+}
+
 /// Under which name the cache knows it.
 fn stored_name(config: &Online, s: &Subject) -> String {
+    if let (Kind::Artist, Some(id)) = (s.kind, musicbrainz::id(&s.id)) {
+        return cache_name("new", config, &id);
+    }
     match s.kind {
         Kind::Artist => cache_name("artist", config, &s.name),
         Kind::Album => cache_name("album", config, &album_name(&s.artist, &s.name)),
@@ -283,6 +376,10 @@ fn ask(
     files: &[(i64, File)],
 ) -> std::result::Result<maud::Html, String> {
     let tracks = || files.iter().filter_map(|(_, f)| f.track.as_ref().ok());
+    if let (Kind::Artist, Some(id)) = (s.kind, musicbrainz::id(&s.id)) {
+        let found = app.online.new_artist(config, &id);
+        return found.map(|f| ui::library::artist(app, s, &f, &[]));
+    }
     match s.kind {
         Kind::Artist => {
             let titles = tracks().flat_map(|t| [t.album.clone(), t.title.clone()]);
@@ -403,6 +500,7 @@ fn renew_one(
         kind,
         name: name.to_owned(),
         artist: artist.to_owned(),
+        id: String::new(),
         changed: None,
     };
     let possible: Vec<Subject> = match kind {
@@ -433,7 +531,13 @@ fn renew_one(
 pub(super) async fn picture(State(app): State<Arc<App>>, Query(s): Query<Subject>) -> Reply {
     let data = blocking(move || {
         let config = &app.view().config.online;
-        let name = cache_name("artist", config, &s.name);
+        let name = stored_name(
+            config,
+            &Subject {
+                kind: Kind::Artist,
+                ..s
+            },
+        );
         Ok(app.online.picture(&name).ok().flatten())
     });
     Ok(send_image(data.await?, "private, max-age=3600"))
@@ -445,6 +549,7 @@ fn subject(form: &[(String, String)]) -> Subject {
         kind: serde_json::from_value(get("kind").into()).unwrap_or_default(),
         name: get("name"),
         artist: get("artist"),
+        id: get("id_of"),
         changed: None,
     }
 }
@@ -463,7 +568,10 @@ pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body
     let language = language(&headers);
     blocking(move || {
         let s = subject(&form);
-        let to = ui::library::url(s.kind, &s.name, &s.artist);
+        let to = match field(&form, "find") {
+            Some(words) => ui::library::find_url(words),
+            None => ui::library::url_of(&s),
+        };
         let name = match s.kind {
             Kind::Album => album_name(&s.artist, &s.name),
             _ => s.name.clone(),
@@ -476,7 +584,7 @@ pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body
                     c.online.language = l;
                 }
             })?,
-            Some("choose") => {
+            Some("choose") if !is_new(&s) => {
                 let typed = field(&form, "id").unwrap_or_default();
                 // nothing typed means: none of these
                 let id = match typed {
@@ -508,7 +616,7 @@ pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body
         }
         let name = stored_name(&app.view().config.online, &s);
         app.online.forget(&name).map_err(anyhow::Error::msg)?;
-        if s.kind == Kind::Artist {
+        if s.kind == Kind::Artist && !is_new(&s) {
             let forgotten = app.online.forget_country(&s.name);
             forgotten.map_err(anyhow::Error::msg)?;
         }

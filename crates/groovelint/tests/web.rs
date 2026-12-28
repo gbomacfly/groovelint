@@ -2635,6 +2635,95 @@ fn internet(path: &str, own: &str) -> Option<Vec<u8>> {
 }
 
 #[test]
+fn artists_who_are_not_in_the_library() {
+    let net = Internet::start(internet);
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    let opts = Options {
+        tracks: 60,
+        seed: 5,
+        defect_percent: 0,
+    };
+    generate(&music, &opts).unwrap();
+    let mp3 = contents(&music).into_keys().find(|p| edit::is_mp3(p));
+    let source = music.join(mp3.unwrap());
+    let config = dir.path().join("groovelint.toml");
+    let s = Server::start_with(dir, &net.address);
+    let text = format!("[online]\nmusicbrainz = {:?}\n", net.address);
+    fs::write(&config, text).unwrap();
+
+    // off at first; switching it on leads back to the search
+    let page = s.get("/library/find?q=Ann").body;
+    assert!(page.contains("Switch on") && !page.contains("data-src"));
+    assert_eq!(s.get("/library/found?q=Ann").body, "");
+    assert_eq!(net.count(), 0, "nothing is asked before it is switched on");
+    let a = s.post("/library/online", "action=on&find=Ann");
+    assert_eq!(a.status, 303, "{} {}", a.head, a.body);
+    assert_eq!(head_of(&a, "location").unwrap(), "/library/find?q=Ann");
+    let page = s.get("/library/find?q=Ann").body;
+    assert!(page.contains("data-src=\"/library/found?q=Ann\""), "{page}");
+    assert_eq!(net.count(), 0, "the page is there before the answer");
+
+    // other websites cannot make groovelint ask
+    let away = "Sec-Fetch-Site: cross-site\r\n";
+    assert_eq!(s.request("GET", "/library/found?q=Ann", away, "").body, "");
+    let new = format!("/library/online?kind=artist&name=Ann&id={ANN}");
+    assert_eq!(s.request("GET", &new, away, "").body, "");
+    assert_eq!(net.count(), 0);
+
+    let found = s.get("/library/found?q=Ann").body;
+    assert!(found.contains(ANN) && found.contains(OTHER_ANN), "{found}");
+    assert!(found.contains("a singer &lt;b&gt;") && !found.contains("In your library"));
+    assert!(s.get("/library/found?q=Zzz").body.contains("Nothing found"));
+    let broken = s.get("/library/found?q=Broken").body;
+    assert!(broken.contains("data-again"), "{broken}");
+    // both searches of the library lead there
+    let page = s.get("/library?view=artist&q=Ann").body;
+    assert!(page.contains("/library/find?q=Ann"), "{page}");
+    assert!(s.get("/search?q=Ann").body.contains("/library/find?q=Ann"));
+
+    let show = format!("/library/show?kind=artist&name=Ann&id={ANN}");
+    let page = s.get(&show);
+    assert_eq!(page.status, 200);
+    assert!(page.body.contains("You have nothing of this artist yet"));
+    let part = s.get(&new).body;
+    for text in ["Ann legt auf", "Berlin", "Not There", "0 of 2 in your"] {
+        assert!(part.contains(text), "{text}: {part}");
+    }
+    let picture = s.get(&format!("/library/picture?name=Ann&id={ANN}"));
+    assert!(picture.head.contains("image/jpeg"));
+    let asked = net.count();
+    s.get(&new);
+    assert_eq!(net.count(), asked, "the answer is kept");
+    let again = format!("kind=artist&name=Ann&id_of={ANN}&action=again");
+    let a = s.post("/library/online", &again);
+    assert!(head_of(&a, "location").unwrap().ends_with(ANN));
+    s.get(&new);
+    assert!(net.count() > asked);
+    // no ID, no question
+    let asked = net.count();
+    let bad = s.get("/library/online?kind=artist&name=Ann&id=../x");
+    assert_eq!((bad.body.as_str(), net.count()), ("", asked));
+    assert_eq!(s.get("/library/show?kind=artist&name=Ann&id=x").status, 404);
+
+    // as soon as there is something, it is an artist like all others
+    let path = music.join("ann.mp3");
+    fs::copy(&source, &path).unwrap();
+    let tags = [(Field::Artist, vec!["Ann".to_owned()])];
+    edit::write(&path, 1, &tags.into()).unwrap();
+    s.post("/scan", "");
+    let start = std::time::Instant::now();
+    while s.get(&show).status != 303 {
+        assert!(start.elapsed().as_secs() < 20, "the scan takes too long");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(s
+        .get("/library/found?q=Ann")
+        .body
+        .contains("In your library: 1 track"));
+}
+
+#[test]
 fn library_pages() {
     use serde_json::json;
     let net = Internet::start(internet);

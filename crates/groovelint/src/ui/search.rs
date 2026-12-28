@@ -22,6 +22,12 @@ pub fn places(c: &Config) -> Vec<(String, String, String)> {
             "/library/countries",
         ),
         (
+            Some(Feature::Library),
+            t!("Find new artists"),
+            t!("discover search musicbrainz not in the library discography"),
+            "/library/find",
+        ),
+        (
             Some(Feature::Statistics),
             t!("Statistics"),
             t!("numbers charts growth years formats bitrate how many"),
@@ -351,6 +357,9 @@ pub fn page(app: &App, view: &View, r: &Results) -> Html {
                         }
                     }))
                     (section(t!("Genres"), m.genres.total, all_of("genre"), items(Kind::Genre, &m.genres.best)))
+                }
+                @if c.has(Feature::Library) && !r.q.is_empty() {
+                    p { a href=(library::find_url(&r.q)) { (t!("Look for “{}” outside your library", visible(&r.q))) } }
                 }
                 (section(t!("Playlists"), playlists.len(), None, names(&playlists)))
                 (section(t!("Pages and settings"), pages.len(), None, names(&pages)))

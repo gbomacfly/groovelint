@@ -164,7 +164,7 @@ pub struct State {
 }
 
 /// Only for choosing; not shown later.
-const TEMPORARY: [&str; 4] = ["covers/", "match/", "release/", "sound/"];
+const TEMPORARY: [&str; 5] = ["covers/", "match/", "new/", "release/", "sound/"];
 
 /// Goes by its age, not by a fixed date.
 const BY_AGE: i64 = -1;
@@ -288,7 +288,7 @@ impl Service {
                 let old = "DELETE FROM answer WHERE until < ?1
                            AND (name LIKE 'covers/%' OR name LIKE 'picture/%'
                              OR name LIKE 'match/%' OR name LIKE 'release/%'
-                             OR name LIKE 'sound/%')";
+                             OR name LIKE 'sound/%' OR name LIKE 'new/%')";
                 c.execute(old, [now() as i64])?;
                 Ok(c)
             };
@@ -661,19 +661,45 @@ impl Service {
                         Found::Nothing => return Ok((Found::Nothing, None)),
                     },
                 };
-                let inc = [("inc", "url-rels artist-rels genres")];
-                let data = self.ask(config, &format!("artist/{id}"), &inc)?;
-                let mut artist = mb::artist(&data);
-                if artist.id.is_empty() {
-                    return Ok((Found::Nothing, None));
+                let found = self.artist_by_id(config, &id)?;
+                if let Found::Hit(artist) = &found.0 {
+                    self.keep_country(name, &artist.country)?;
                 }
-                self.keep_country(name, &artist.country)?;
-                artist.groups = self.groups(config, &artist.id, PAGES)?;
-                let about = self.about(config, &data);
-                (artist.text, artist.trouble) = (about.text, about.trouble);
-                Ok((Found::Hit(artist), about.picture))
+                Ok(found)
             },
         )
+    }
+
+    fn artist_by_id(
+        &self,
+        config: &Online,
+        id: &str,
+    ) -> Result<(Found<Artist>, Option<Vec<u8>>), String> {
+        let inc = [("inc", "url-rels artist-rels genres")];
+        let data = self.ask(config, &format!("artist/{id}"), &inc)?;
+        let mut artist = mb::artist(&data);
+        if artist.id.is_empty() {
+            return Ok((Found::Nothing, None));
+        }
+        artist.groups = self.groups(config, &artist.id, PAGES)?;
+        let about = self.about(config, &data);
+        (artist.text, artist.trouble) = (about.text, about.trouble);
+        Ok((Found::Hit(artist), about.picture))
+    }
+
+    /// Somebody who is not in the library. That is not kept for ever.
+    pub fn new_artist(&self, config: &Online, id: &str) -> Result<Found<Artist>, String> {
+        self.answer(&cache_name("new", config, id), config.refresh_days, || {
+            self.artist_by_id(config, id)
+        })
+    }
+
+    /// Artists whose name fits what somebody has typed, the best first.
+    pub fn find_artists(&self, config: &Online, words: &str) -> Result<Vec<Candidate>, String> {
+        let _turn = lock(&self.turn);
+        let pairs = [("query", words), ("dismax", "true"), ("limit", "25")];
+        let found = self.ask(config, "artist", &pairs)?;
+        Ok(mb::artist_candidates(&found))
     }
 
     fn choose_album(&self, config: &Online, known: &Known) -> Result<Found<String>, String> {

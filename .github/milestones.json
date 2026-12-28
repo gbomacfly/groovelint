@@ -556,6 +556,16 @@
         "title": "Change tags of a whole album on its page",
         "body": "Set the genre and other tags that all tracks have in common, without going through the file browser.",
         "done": true
+      },
+      {
+        "title": "Search for artists who are not in the library yet",
+        "body": "Search MusicBrainz for artists of whom there is nothing in the library, and show the same overview as for those who are there: text, picture, facts, links and discography, with the buttons of Prowlarr beside each album.",
+        "done": true
+      },
+      {
+        "title": "Changing the tags of many files gets slow on a busy drive",
+        "body": "With about 1400 files, a run came down to less than one file per second. groovelint waited for the drive five times per file, one file after the other. Write several files at the same time and note them in the journal together.",
+        "done": true
       }
     ]
   },

@@ -1,11 +1,13 @@
 //! Planned and applied changes. Unlike the rest of the database, this cannot be
 //! restored by a scan, so migrations must never drop these tables.
 
-use crate::db::{Db, Error, Result};
+use crate::db::{save_file, Db, Error, Result};
 use crate::edit::{self, Field, Fields, Head, Items, Pictures, Raw};
 use crate::is_audio;
 use crate::sort::beside;
 use crate::traktor;
+use crate::walk::Entry;
+use crate::Track;
 use rusqlite::{params, OptionalExtension, Row, Transaction};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -222,21 +224,34 @@ impl Values {
         })
     }
 
+    /// Changes of tags need nothing but the file; `None` for all others.
+    pub(crate) fn write_tags(&self, path: &Path, change: i64) -> Option<Written> {
+        Some(match self {
+            Self::Tags(f) => edit::write(path, change, f),
+            Self::Items { tags, items } => edit::write_items(path, change, tags, items),
+            Self::Id3 { tags, id3v1 } => {
+                let tag = match id3v1.as_deref().map(edit::id3v1::from_hex) {
+                    Some(None) => {
+                        return Some(Err("damaged ID3v1 tag in the journal".to_owned()));
+                    }
+                    tag => tag.flatten(),
+                };
+                edit::write_id3(path, change, tags, tag.as_deref())
+            }
+            _ => return None,
+        })
+    }
+
     pub fn write(&self, db: &Db, run: i64, path: &Path, change: i64) -> Result<Written> {
         let picture = |hash: &Hash| {
             let missing = || Error::Message("a picture is missing in the journal".to_owned());
             db.picture(run, hash)?.ok_or_else(missing)
         };
+        if let Some(written) = self.write_tags(path, change) {
+            return Ok(written);
+        }
         Ok(match self {
-            Self::Tags(f) => edit::write(path, change, f),
-            Self::Items { tags, items } => edit::write_items(path, change, tags, items),
-            Self::Id3 { tags, id3v1 } => {
-                let damaged = || Error::Message("damaged ID3v1 tag in the journal".to_owned());
-                let tag = id3v1
-                    .as_deref()
-                    .map(|t| edit::id3v1::from_hex(t).ok_or_else(damaged));
-                edit::write_id3(path, change, tags, tag.transpose()?.as_deref())
-            }
+            Self::Tags(_) | Self::Items { .. } | Self::Id3 { .. } => unreachable!("written above"),
             Self::Embedded { pictures, area } => {
                 let raw = pictures.iter().map(picture).collect::<Result<_>>()?;
                 edit::write_pictures(path, change, &Pictures { raw, area: *area })
@@ -522,6 +537,41 @@ impl Db {
             "UPDATE change SET before = ?2, status = ?3, message = NULL WHERE id = ?1",
             params![c.id, encode(before)?, Status::Writing.name()],
         )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// The same for several changes of tags at once; without values, only the mark.
+    pub(crate) fn begin(&mut self, all: &[(i64, Option<&Values>)], during: Status) -> Result<()> {
+        if all.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.transaction()?;
+        for (id, before) in all {
+            let before = before.map(encode).transpose()?;
+            tx.prepare_cached(
+                "UPDATE change SET before = coalesce(?2, before), status = ?3, message = NULL WHERE id = ?1",
+            )?
+            .execute(params![id, before, during.name()])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// How several changes have ended, and what the files are like now.
+    pub(crate) fn finish(
+        &mut self,
+        ended: &[(i64, Status, Option<String>)],
+        files: &[(i64, Entry, std::result::Result<Track, String>)],
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for (id, status, message) in ended {
+            tx.prepare_cached("UPDATE change SET status = ?2, message = ?3 WHERE id = ?1")?
+                .execute(params![id, status.name(), message])?;
+        }
+        for (library, entry, track) in files {
+            save_file(&tx, *library, entry, track, (entry.time(), None))?;
+        }
         tx.commit()?;
         Ok(())
     }

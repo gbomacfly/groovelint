@@ -1,5 +1,7 @@
 //! Carries out planned changes and takes them back.
 
+mod together;
+
 use crate::db::{Db, Error, Library, Result};
 use crate::edit::{self, id3v1, Fields};
 use crate::journal::{Change, Plan, Status, Values};
@@ -131,9 +133,30 @@ fn process(
     let mut moves = Moves::new(db)?;
     let mut outcome = Outcome::default();
     db.durable(true)?;
+    let known = |c: &Change| libraries.iter().find(|l| l.path == c.plan.library);
+    // files that have been changed together with an earlier one
+    let mut together = 0;
     let result = changes.iter().enumerate().try_for_each(|(i, c)| {
+        if together > 0 {
+            together -= 1;
+            return Ok(());
+        }
         progress(i, changes.len());
-        let library = libraries.iter().find(|l| l.path == c.plan.library);
+        let group = together::group(&changes[i..], &moves, |c| {
+            known(c).filter(|l| writable(&l.path))
+        });
+        if !group.is_empty() {
+            let mut at = i;
+            let done = together::change(db, &group, direction, || {
+                at += 1;
+                progress(at, changes.len());
+            })?;
+            outcome.done += done;
+            outcome.failed += group.len() - done;
+            together = group.len() - 1;
+            return Ok(());
+        }
+        let library = known(c);
         let checked = match library {
             None => Err(t!("this music folder is no longer known").to_owned()),
             Some(l) if !writable(&l.path) => {
@@ -314,12 +337,15 @@ fn items(before: &Values, after: &Fields, path: &Path) -> Option<(Values, Values
 }
 
 /// A change that could not be undone is still applied.
-fn refuse(db: &Db, c: &Change, direction: Direction, message: &str) -> Result<()> {
-    let status = match direction {
+fn refused(direction: Direction) -> Status {
+    match direction {
         Direction::Apply => Status::Failed,
         Direction::Undo => Status::Done,
-    };
-    db.set_status(c.id, status, Some(message))
+    }
+}
+
+fn refuse(db: &Db, c: &Change, direction: Direction, message: &str) -> Result<()> {
+    db.set_status(c.id, refused(direction), Some(message))
 }
 
 /// Where files have been moved to. A change knows the path its file had at that time.
@@ -519,19 +545,7 @@ fn one(
     if !current.same(to) {
         // never overwrite what somebody has changed in the meantime
         if !current.same(from) {
-            let message = match &current {
-                v if v.tags().is_some() => t!(
-                    "the file has other values by now ({}), so nothing was changed",
-                    describe(&current)
-                ),
-                Values::Version { .. } => {
-                    t!("the tag has been changed since, so nothing was changed").to_owned()
-                }
-                _ if !is_cover(&place) => {
-                    t!("the file has other contents by now, so nothing was changed").to_owned()
-                }
-                _ => t!("there is another cover by now, so nothing was changed").to_owned(),
-            };
+            let message = differs(&current, &place);
             refuse(db, c, direction, &message)?;
             return Ok(false);
         }
@@ -558,6 +572,23 @@ fn one(
         })?;
     }
     Ok(true)
+}
+
+/// Why a file is left alone that is neither as before nor as planned.
+fn differs(current: &Values, place: &Path) -> String {
+    match current {
+        v if v.tags().is_some() => t!(
+            "the file has other values by now ({}), so nothing was changed",
+            describe(current)
+        ),
+        Values::Version { .. } => {
+            t!("the tag has been changed since, so nothing was changed").to_owned()
+        }
+        _ if !is_cover(place) => {
+            t!("the file has other contents by now, so nothing was changed").to_owned()
+        }
+        _ => t!("there is another cover by now, so nothing was changed").to_owned(),
+    }
 }
 
 fn describe(values: &Values) -> String {

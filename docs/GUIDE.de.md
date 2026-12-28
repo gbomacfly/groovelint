@@ -153,6 +153,12 @@ Länder. Das Land steht nicht in deinen Dateien, groovelint kennt es also nur f�
 schon geöffnet hast. *Nachschlagen* fragt MusicBrainz nach allen übrigen, im Hintergrund und etwa einen
 pro Sekunde.
 
+**Künstler, die du noch nicht hast:** *Neue Künstler finden* sucht bei MusicBrainz nach dem Namen, auch in anderen
+Schreibweisen. Ein Klick auf einen Treffer öffnet eine Seite wie bei deinen eigenen Künstlern, mit Text, Bild, Eckdaten, Links
+und Diskografie. Dort sind alle Alben grau. Ist [Prowlarr](#prowlarr) eingerichtet, suchen und laden zwei Symbole daneben das
+Album. Künstler, die du schon hast, sind gekennzeichnet und führen auf ihre eigene Seite. Findet die Suche der Bibliothek oder
+die ganz oben einen Künstler nicht, führt ein Link mit denselben Worten dorthin.
+
 Heißen mehrere Künstler gleich, nimmt groovelint den, dessen Alben du hast. Hilft das nicht, fragt es
 einmal. Unter *Nicht das Richtige, oder veraltet?* kannst du die Adresse des richtigen einfügen oder neu
 fragen lassen.
@@ -160,7 +166,7 @@ fragen lassen.
 Gut zu wissen:
 
 - Es ist zunächst aus, weil Namen an MusicBrainz und Wikipedia gehen. Gesendet werden nur die der Seiten,
-  die du öffnest, oder alle Künstler, wenn du *Nachschlagen* benutzt; nie Dateien.
+  die du öffnest, was du unter *Neue Künstler finden* eintippst, oder alle Künstler, wenn du *Nachschlagen* benutzt; nie Dateien.
 - MusicBrainz erlaubt eine Anfrage pro Sekunde. Der erste Besuch einer Seite dauert ein paar Sekunden,
   danach ist die Antwort in `groovelint.online.db` neben der Datenbank gespeichert. Diese Datei darfst du
   löschen.
@@ -1769,7 +1775,7 @@ sieht auch deine IP-Adresse.
 
 | Dienst | Wofür | Was gesendet wird |
 |---|---|---|
-| MusicBrainz | Bibliotheksseiten, Matching, Länder, Cover | Namen von Künstlern, Alben und Tracks, IDs aus Tags |
+| MusicBrainz | Bibliotheksseiten, Matching, Länder, Cover | Namen von Künstlern, Alben und Tracks, IDs aus Tags, was du unter *Neue Künstler finden* eintippst |
 | Wikipedia, Wikidata, Wikimedia Commons | Texte und Bilder der Bibliotheksseiten | der Eintrag, den MusicBrainz nennt |
 | Cover Art Archive | Cover | die ID des Albums bei MusicBrainz |
 | Deezer, iTunes | Cover | Künstler und Titel |

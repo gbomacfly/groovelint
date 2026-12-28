@@ -26,6 +26,23 @@ pub fn url(kind: Of, name: &str, artist: &str) -> String {
     format!("/library/show?{q}")
 }
 
+/// Also of artists who are not in the library.
+pub fn url_of(s: &Subject) -> String {
+    let mut url = url(s.kind, &s.name, &s.artist);
+    if !s.id.is_empty() {
+        url += "&";
+        url += &query(&[("id", &s.id)]);
+    }
+    url
+}
+
+pub fn find_url(words: &str) -> String {
+    match query(&[("q", words)]) {
+        q if words.is_empty() || q.is_empty() => "/library/find".to_owned(),
+        q => format!("/library/find?{q}"),
+    }
+}
+
 fn large(library: i64, path: &std::path::Path) -> Html {
     let q = query(&[
         ("lib", &library.to_string()),
@@ -59,7 +76,7 @@ pub fn index(app: &App, view: &View, q: &LibraryQuery, all: &[Item]) -> Html {
             (header(app, view, "/library"))
             main .wide {
                 h1 { (t!("Library")) }
-                (tabs(Some(q.view), &q.q, &q.country))
+                (tabs(Tab::Of(q.view), &q.q, &q.country))
                 @if !q.country.is_empty() {
                     p .row .from {
                         span { (t!("From")) " " strong { (tr(countries::name(&q.country))) } " " (t!("{}, as far as looked up", countries::flag(&q.country))) }
@@ -73,7 +90,10 @@ pub fn index(app: &App, view: &View, q: &LibraryQuery, all: &[Item]) -> Html {
                     button { (t!("Search")) }
                 }
                 @if all.is_empty() { p { (t!("Nothing found.")) } }
-                @else { p .muted { (all.len()) } }
+                @if all.is_empty() && q.view == Of::Artist && !q.q.trim().is_empty() {
+                    p { a href=(find_url(q.q.trim())) { (t!("Look for “{}” outside your library", visible(q.q.trim()))) } }
+                }
+                @if !all.is_empty() { p .muted { (all.len()) } }
                 ul .cards-of {
                     @for i in all.iter().skip(current * CARDS).take(CARDS) {
                         li { a href=(url(q.view, &i.name, &i.artist)) {
@@ -340,7 +360,92 @@ fn hidden(s: &Subject) -> Html {
         input type="hidden" name="kind" value=(name_of(s.kind));
         input type="hidden" name="name" value=(s.name);
         input type="hidden" name="artist" value=(s.artist);
+        @if !s.id.is_empty() { input type="hidden" name="id_of" value=(s.id); }
     }
+}
+
+/// Searches MusicBrainz for artists who are not in the library.
+pub fn find(app: &App, view: &View, words: &str) -> Html {
+    let online = view.config.online.enabled;
+    page(
+        t!("Find new artists"),
+        html! {
+            (header(app, view, "/library/find"))
+            main .wide {
+                h1 { (t!("Library")) }
+                (tabs(Tab::New, "", ""))
+                p .muted { (t!("Look for artists you have nothing of yet, and see what they have made. What you type is sent to MusicBrainz.")) }
+                @if online {
+                    form .search {
+                        input type="search" name="q" value=(words) placeholder=(t!("Name of an artist")) aria-label=(t!("Name of an artist")) autofocus[words.is_empty()];
+                        button { (t!("Search")) }
+                    }
+                    @if !words.is_empty() {
+                        @let part = format!("/library/found?{}", query(&[("q", words)]));
+                        section #online data-src=(part) aria-live="polite" {
+                            p .muted { (t!("Looking it up …")) }
+                            noscript { p { a href=(part) { (t!("Show what the internet knows")) } } }
+                        }
+                    }
+                } @else {
+                    form .notice .row method="post" action="/library/online" {
+                        input type="hidden" name="find" value=(words);
+                        span { (t!("This needs information from the internet, from MusicBrainz and Wikipedia.")) }
+                        button name="action" value="on" { (t!("Switch on")) }
+                    }
+                }
+            }
+        },
+    )
+}
+
+/// Everybody who was found, with what the library has of them.
+pub fn found(all: &[(Option<Item>, Candidate)]) -> Html {
+    html! {
+        @if all.is_empty() { p { (t!("Nothing found.")) } }
+        ul .hits {
+            @for (mine, c) in all {
+                @let to = match mine {
+                    Some(i) => url(Of::Artist, &i.name, ""),
+                    None => url_of(&Subject { kind: Of::Artist, name: c.name.clone(), id: c.id.clone(), ..Subject::default() }),
+                };
+                li {
+                    a href=(to) { (visible(&c.name)) }
+                    @if !c.about.is_empty() { small { (visible(&c.about)) } }
+                    @if let Some(i) = mine { small { strong { (t!("In your library: {}", tracks(i.files))) } } }
+                }
+            }
+        }
+    }
+}
+
+pub fn not_searched(words: &str, error: &str) -> Html {
+    html! { div .notice .row data-again {
+        span { (t!("Nothing could be looked up: {}", visible(error))) }
+        a .button href=(find_url(words)) { (t!("Try again")) }
+    } }
+}
+
+/// The page of an artist of whom there is nothing in the library.
+pub fn newcomer(app: &App, view: &View, s: &Subject) -> Html {
+    let part = query(&[("kind", "artist"), ("name", &s.name), ("id", &s.id)]);
+    page(
+        &s.name,
+        html! {
+            (header(app, view, "/library/find"))
+            main .wide {
+                p { a href=(find_url(&s.name)) { (t!("Find new artists")) } }
+                h1 { (visible(&s.name)) }
+                p .muted { (t!("You have nothing of this artist yet.")) }
+                section #online data-src={ "/library/online?" (part) } aria-live="polite" {
+                    @if view.config.online.enabled {
+                        p .muted { (t!("Looking it up …")) }
+                        noscript { p { a href={ "/library/online?" (part) } { (t!("Show what the internet knows")) } } }
+                    } @else { (switched_off(s)) }
+                }
+            }
+        },
+    )
 }
 
 pub fn switched_off(s: &Subject) -> Html {
@@ -419,7 +524,7 @@ fn not_found(s: &Subject) -> Html {
     html! {
         details .online {
             summary { (t!("Nothing found on the internet. Do you know better?")) }
-            @if s.kind == Of::Genre { (again(s, t!("Look again"))) } @else { (choice(s, &[])) }
+            @if s.kind == Of::Genre || !s.id.is_empty() { (again(s, t!("Look again"))) } @else { (choice(s, &[])) }
         }
     }
 }
@@ -490,7 +595,7 @@ pub fn countries(app: &App, view: &View, c: &Countries, p: &Progress) -> Html {
             (header(app, view, "/library/countries"))
             main .wide {
                 h1 { (t!("Library")) }
-                (tabs(None, "", ""))
+                (tabs(Tab::Countries, "", ""))
                 p .muted {
                     (t!("Where artists come from is not in your files, MusicBrainz knows it. Looked up so far: {} of {} artists", c.artists - c.open, c.artists))
                     @if c.unknown > 0 { (t!(", {} of them without a clear answer", c.unknown)) }
@@ -524,7 +629,14 @@ pub fn countries(app: &App, view: &View, c: &Countries, p: &Progress) -> Html {
     )
 }
 
-fn tabs(on: Option<Of>, q: &str, country: &str) -> Html {
+#[derive(PartialEq, Clone, Copy)]
+enum Tab {
+    Of(Of),
+    Countries,
+    New,
+}
+
+fn tabs(on: Tab, q: &str, country: &str) -> Html {
     let link = |kind: Of| {
         let q = query(&[("view", name_of(kind)), ("q", q), ("country", country)]);
         format!("/library?{q}")
@@ -533,9 +645,10 @@ fn tabs(on: Option<Of>, q: &str, country: &str) -> Html {
         nav .chips aria-label=(t!("Show")) {
             @for (kind, title) in [(Of::Artist, t!("Artists")), (Of::Album, t!("Albums")), (Of::Genre, t!("Genres"))] {
                 // a genre has no country
-                @if kind != Of::Genre || country.is_empty() { a .on[on == Some(kind)] href=(link(kind)) { (title) } }
+                @if kind != Of::Genre || country.is_empty() { a .on[on == Tab::Of(kind)] href=(link(kind)) { (title) } }
             }
-            a .on[on.is_none()] href="/library/countries" { (t!("Countries")) }
+            a .on[on == Tab::Countries] href="/library/countries" { (t!("Countries")) }
+            a .on[on == Tab::New] href=(find_url(if on == Tab::Of(Of::Artist) { q } else { "" })) { (t!("Find new artists")) }
         }
     }
 }
@@ -561,7 +674,7 @@ fn wrong(s: &Subject) -> Html {
         details {
             summary .muted { (t!("Not the right one, or out of date?")) }
             (again(s, t!("Look again")))
-            @if s.kind != Of::Genre { (choice(s, &[])) }
+            @if s.kind != Of::Genre && s.id.is_empty() { (choice(s, &[])) }
         }
     }
 }
@@ -601,7 +714,7 @@ pub fn artist(app: &App, s: &Subject, found: &Found<online::Artist>, owned: &[Ow
             div .subject {
                 @if let Some(t) = a.text.as_ref().filter(|t| !t.picture.is_empty()) {
                     a .portrait href=(t.page) target="_blank" rel="noreferrer" title=(t!("Source and licence of the picture")) {
-                        img .cover src={ "/library/picture?" (query(&[("name", &s.name)])) } alt=(a.name);
+                        img .cover src={ "/library/picture?" (query(&[("name", &s.name), ("id", &s.id)])) } alt=(a.name);
                     }
                 }
                 div {

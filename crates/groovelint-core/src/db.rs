@@ -7,7 +7,7 @@ use crate::t;
 use crate::walk::{Entry, Stamp};
 use crate::Track;
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
@@ -432,6 +432,57 @@ fn range(folder: &Path) -> (Vec<u8>, Vec<u8>) {
         to.push(b'0');
     }
     (from, to)
+}
+
+/// What has been read from a file. `origin`: since when it is known and its number, if it is new.
+pub(crate) fn save_file(
+    tx: &Transaction<'_>,
+    library: i64,
+    entry: &Entry,
+    track: &std::result::Result<Track, String>,
+    (added, uid): (i64, Option<i64>),
+) -> Result<()> {
+    let none = Track::default();
+    let (t, error) = match track {
+        Ok(t) => (t, None),
+        Err(e) => (&none, Some(e)),
+    };
+    let mut q = tx.prepare_cached(
+        "INSERT OR REPLACE INTO file (library_id, path, size, mtime_ns, ctime_ns, error, title,
+                 artist, album, album_artist, genre, date, track_number, track_total, disc_number,
+                 mb_release_id, embedded_pictures, embedded_pixels, duration_ms, several, bpm, initial_key, added, uid) VALUES
+                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,
+                 coalesce((SELECT added FROM file WHERE library_id = ?1 AND path = ?2), ?23),
+                 coalesce((SELECT uid FROM file WHERE library_id = ?1 AND path = ?2), ?24, random()))",
+    )?;
+    q.execute(params![
+        library,
+        blob(&entry.path),
+        entry.stamp.size,
+        entry.stamp.mtime_ns,
+        entry.stamp.ctime_ns,
+        error,
+        t.title,
+        t.artist,
+        t.album,
+        t.album_artist,
+        t.genre,
+        t.date,
+        t.track_number,
+        t.track_total,
+        t.disc_number,
+        t.mb_release_id,
+        t.embedded_pictures,
+        t.embedded_pixels,
+        t.duration_ms,
+        t.several,
+        t.bpm,
+        t.initial_key,
+        added,
+        uid,
+    ])?;
+
+    Ok(())
 }
 
 impl Db {
@@ -932,49 +983,8 @@ impl Db {
         origin: impl Fn(&Entry) -> (i64, Option<i64>),
     ) -> Result<()> {
         let tx = self.conn.transaction()?;
-        {
-            let mut q = tx.prepare_cached(
-                "INSERT OR REPLACE INTO file (library_id, path, size, mtime_ns, ctime_ns, error, title,
-                 artist, album, album_artist, genre, date, track_number, track_total, disc_number,
-                 mb_release_id, embedded_pictures, embedded_pixels, duration_ms, several, bpm, initial_key, added, uid) VALUES
-                 (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,
-                 coalesce((SELECT added FROM file WHERE library_id = ?1 AND path = ?2), ?23),
-                 coalesce((SELECT uid FROM file WHERE library_id = ?1 AND path = ?2), ?24, random()))",
-            )?;
-            let none = Track::default();
-            for (entry, result) in batch {
-                let (t, error) = match result {
-                    Ok(t) => (t, None),
-                    Err(e) => (&none, Some(e)),
-                };
-                let (added, uid) = origin(entry);
-                q.execute(params![
-                    library,
-                    blob(&entry.path),
-                    entry.stamp.size,
-                    entry.stamp.mtime_ns,
-                    entry.stamp.ctime_ns,
-                    error,
-                    t.title,
-                    t.artist,
-                    t.album,
-                    t.album_artist,
-                    t.genre,
-                    t.date,
-                    t.track_number,
-                    t.track_total,
-                    t.disc_number,
-                    t.mb_release_id,
-                    t.embedded_pictures,
-                    t.embedded_pixels,
-                    t.duration_ms,
-                    t.several,
-                    t.bpm,
-                    t.initial_key,
-                    added,
-                    uid,
-                ])?;
-            }
+        for (entry, track) in batch {
+            save_file(&tx, library, entry, track, origin(entry))?;
         }
         tx.commit()?;
         Ok(())

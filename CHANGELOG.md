@@ -5,6 +5,17 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.21.0] - 2026-12-28
+
+### Added
+- *Library → Find new artists* searches MusicBrainz for artists you have nothing of yet. Their page shows text, picture, facts, links
+  and the discography, and Prowlarr can fetch each album. Both searches lead there, too. (#147)
+
+### Changed
+- Changing the tags of many files is much faster on a drive that is busy or slow: groovelint writes up to eight files at the same
+  time and notes 24 at once in its journal, instead of waiting for the drive five times for each file. Undoing gains as much. After
+  a crash, it still knows what has happened to each file. (#148)
+
 ## [0.20.3] - 2026-12-28
 
 ### Added
