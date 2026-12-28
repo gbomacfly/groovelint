@@ -783,12 +783,15 @@ fn change_files(app: &App, db: &mut Db, run: i64, undo: Option<Option<i64>>) -> 
         Err(e) => return vec![e],
     };
     let writable = |library: &Path| config.may_write(library);
+    let adopts = |path: &Path| {
+        config.has(Feature::Inbox) && groovelint_core::inbox::is_handed_over(&config.inbox, path)
+    };
     let progress = |done, total| app.progress(done, total);
     let lists = playlists::and_cues(app);
     let (name, result) = match undo {
         None => (
             "changed",
-            apply::apply_with(db, run, config.id3v1, &lists, writable, progress),
+            apply::apply_with(db, run, config.id3v1, &lists, adopts, writable, progress),
         ),
         Some(only) => (
             "restored",

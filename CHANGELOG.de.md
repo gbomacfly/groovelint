@@ -5,6 +5,13 @@
 Alle nennenswerten Änderungen an groovelint. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die
 Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.20.2] - 2026-12-28
+
+### Behoben
+- Ein *Eingang* nimmt auch Dateien an, die einem anderen Benutzer gehören, etwa von einem Download-Client mit eigenem Benutzer.
+  Bisher scheiterte das mit „Besitzer der Datei behalten: Operation not permitted“. Die Dateien gehören danach groovelint und
+  behalten ihre Rechte und, wenn möglich, ihre Gruppe. (#144)
+
 ## [0.20.1] - 2026-12-28
 
 ### Neu

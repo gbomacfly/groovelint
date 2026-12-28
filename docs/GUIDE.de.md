@@ -1066,7 +1066,7 @@ services:
       - /srv/downloads/groovelint:/music/Consume
 ```
 
-Leg den Ordner vorher an und gib ihn dem Benutzer beider Container. Damit sie ihn sehen, müssen beide danach **neu angelegt**
+Leg den Ordner vorher an, sodass beide Container hineinschreiben dürfen. Damit sie ihn sehen, müssen beide danach **neu angelegt**
 werden, ein Neustart mit `docker compose restart` genügt nicht:
 
 ```sh
@@ -1152,6 +1152,22 @@ groovelint hier eine Kopie:
 
 Die Kopie braucht noch einmal so viel Platz, bis du den Torrent löschst.
 
+### Wenn der Client unter einem anderen Benutzer läuft
+
+Der Client darf unter einem anderen Benutzer laufen als groovelint. Im Eingang macht groovelint die Dateien zu seinen eigenen,
+für andere Programme musst du also nichts umstellen. Es muss nur in die Ordner des Clients schreiben können. Das klappt, wenn
+beide dieselbe Gruppe haben:
+
+```sh
+sudo chgrp -R users /srv/downloads/groovelint
+sudo chmod -R g+rwX /srv/downloads/groovelint
+sudo find /srv/downloads/groovelint -type d -exec chmod g+s {} +
+```
+
+Bei groovelint ist die Gruppe die zweite Zahl von `user` in der `docker-compose.yaml`, `getent group users` zeigt sie. Der
+Client muss außerdem Ordner anlegen, in die die Gruppe schreiben darf: Bei NZBGet ist das *Settings → Security → UMask* `002`,
+bei SABnzbd `775`.
+
 ### Welchen Treffer es nimmt
 
 Im Namen müssen Künstler und Titel stehen. Gibt es keinen solchen, sucht es das Album. Es lässt weg, was größer als deine
@@ -1168,7 +1184,7 @@ richtig, nimmt es nichts.
 | Der Download ist da, aber nichts kommt an | Der Client hat ihn woanders abgelegt: Prüf die Kategorie im Client und die Volumes beider Container |
 | Dateien bleiben im Eingang | Die Seite des Eingangs nennt den Grund: Tags fehlen, oder den Titel gibt es schon |
 | Der Client meldet fehlende Rechte, obwohl der Ordner dem richtigen Benutzer gehört | Der Container kennt das neue Volume noch nicht. Leg ihn mit `docker compose up -d --force-recreate` neu an, ein Neustart genügt nicht |
-| Keine Rechte | Beide Container brauchen denselben Benutzer, siehe `PUID` und `PGID` oder `user` |
+| Keine Rechte | groovelint muss in die Ordner des Clients schreiben können, siehe [Wenn der Client unter einem anderen Benutzer läuft](#wenn-der-client-unter-einem-anderen-benutzer-läuft) |
 
 ## Tdarr
 

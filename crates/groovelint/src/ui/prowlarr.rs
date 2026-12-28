@@ -240,7 +240,7 @@ fn setup(app: &App, view: &View, now: &Now) -> Html {
                     dt { (t!("none is surely the right one")) } dd { (t!("groovelint only takes a result whose name has the artist and the title or album, and that is not larger than your limit. Everything else you choose yourself with the magnifying glass.")) }
                     dt { (t!("The download is there, but nothing arrives in groovelint")) } dd { (t!("The client has put it into another folder: check the category in the client, and the volumes of both containers.")) }
                     dt { (t!("Files stay in the inbox")) } dd { (t!("The page of the inbox says why. Often tags are missing, or the track is there already.")) }
-                    dt { (t!("The client cannot write, or groovelint cannot move")) } dd { (t!("Both containers need the same user, see PUID and PGID or user in their docker-compose.yaml. If the folder has the right user already, the container does not know the new volume yet: create it again with docker compose up -d --force-recreate.")) }
+                    dt { (t!("The client cannot write, or groovelint cannot move")) } dd { (t!("Both containers may run as different users. But groovelint has to be able to write in the folders of the client: let both use the same group, with PGID or user in their docker-compose.yaml, and let the client create folders that the group may write to. If the folder has the right user already, the container does not know the new volume yet: create it again with docker compose up -d --force-recreate.")) }
                 }
             }))
         }

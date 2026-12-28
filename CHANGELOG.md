@@ -5,6 +5,13 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.20.2] - 2026-12-28
+
+### Fixed
+- An *Inbox* also takes files that belong to another user, such as those of a download client that runs as a user of its own.
+  Until now, that failed with "keeping the owner of the file: Operation not permitted". The files belong to groovelint then, and
+  keep their permissions and, where possible, their group. (#144)
+
 ## [0.20.1] - 2026-12-28
 
 ### Added

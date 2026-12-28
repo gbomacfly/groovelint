@@ -1042,7 +1042,7 @@ services:
       - /srv/downloads/groovelint:/music/Consume
 ```
 
-Create the folder first and give it to the user of both containers. For them to see it, both have to be **created again**
+Create the folder first, so that both containers may write to it. For them to see it, both have to be **created again**
 afterwards, restarting them with `docker compose restart` is not enough:
 
 ```sh
@@ -1128,6 +1128,22 @@ copy:
 
 The copy needs the same space once more, until you delete the torrent.
 
+### If the client runs as another user
+
+The client may run as another user than groovelint. In an inbox, groovelint makes the files its own, so nothing has to be
+changed for other programs. It only has to be able to write in the folders of the client. That works if both have the same
+group:
+
+```sh
+sudo chgrp -R users /srv/downloads/groovelint
+sudo chmod -R g+rwX /srv/downloads/groovelint
+sudo find /srv/downloads/groovelint -type d -exec chmod g+s {} +
+```
+
+For groovelint, the group is the second number of `user` in `docker-compose.yaml`; `getent group users` shows it. The client
+must also create folders in which the group may write: in NZBGet, that is *Settings → Security → UMask* `002`, in SABnzbd
+`775`.
+
 ### Which result it takes
 
 The name must have the artist and the title. If there is none, it searches for the album. It leaves out what is larger than
@@ -1144,7 +1160,7 @@ surely right, it takes nothing.
 | The download is there, but nothing arrives | The client has put it into another folder: check the category in the client, and the volumes of both containers |
 | Files stay in the inbox | The page of the inbox says why: tags are missing, or the track is there already |
 | The client reports missing permissions, although the folder belongs to the right user | The container does not know the new volume yet. Create it again with `docker compose up -d --force-recreate`, restarting is not enough |
-| No permission | Both containers need the same user, see `PUID` and `PGID`, or `user` |
+| No permission | groovelint has to be able to write in the folders of the client, see [If the client runs as another user](#if-the-client-runs-as-another-user) |
 
 ## Tdarr
 

@@ -180,6 +180,15 @@ pub fn of<'a>(inboxes: &'a [Inbox], path: &Path) -> Option<&'a Inbox> {
     all.max_by_key(|i| Path::new(&i.folder).components().count())
 }
 
+/// Whether a file lies in an inbox or its folder for unclear ones. What arrives there is for
+/// groovelint, whoever has put it there.
+pub fn is_handed_over(inboxes: &[Inbox], path: &Path) -> bool {
+    let unclear = |i: &Inbox| !i.unclear.is_empty() && path.starts_with(&i.unclear);
+    inboxes
+        .iter()
+        .any(|i| path.starts_with(&i.folder) || unclear(i))
+}
+
 /// Whether a file lies in a folder in which a download client is still at work, or has given
 /// up: `_UNPACK_…` and `_FAILED_…` of SABnzbd, `_unpack` of NZBGet. SABnzbd takes the
 /// beginning away when all is well.

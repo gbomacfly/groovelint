@@ -33,20 +33,29 @@ pub fn apply(
     writable: impl Fn(&Path) -> bool,
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
-    apply_with(db, run, sync, &Lists::new(), writable, progress)
+    apply_with(db, run, sync, &Lists::new(), |_| false, writable, progress)
 }
 
-/// The same without searching in the folders that are in `lists`.
+/// The same without searching in the folders that are in `lists`. Files of other users become
+/// ours if `adopts` says so for their path in the music folder.
 pub fn apply_with(
     db: &mut Db,
     run: i64,
     sync: id3v1::Sync,
     lists: &Lists,
+    adopts: impl Fn(&Path) -> bool,
     writable: impl Fn(&Path) -> bool,
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
     let mut changes = db.changes_with(run, &[Status::Planned, Status::Failed])?;
     let moves = Moves::new(db)?;
+    for c in &changes {
+        let path = moves.present(c);
+        if adopts(&path) && writable(&c.plan.library) {
+            // if that fails, so will the change itself, which then says why
+            let _ = edit::adopt(&c.plan.library.join(path));
+        }
+    }
     for c in &mut changes {
         extend(db, c, sync, &moves)?;
     }

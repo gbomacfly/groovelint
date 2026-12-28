@@ -23,7 +23,7 @@ pub use comments::Items;
 pub use field::{Field, Fields};
 pub use head::Head;
 pub use picture::{image, with_front, Raw};
-pub use place::{move_file, new_folder, repair};
+pub use place::{adopt, move_file, new_folder, repair};
 pub use sound::same_sound;
 
 use crate::i18n::tr;

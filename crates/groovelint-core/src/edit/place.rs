@@ -14,7 +14,7 @@ use super::{context, copy_mode, copy_xattrs, sync_folder, Result, TEMP_PREFIX};
 use crate::t;
 use std::fs::{self, File};
 use std::io::ErrorKind;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{fchown, MetadataExt};
 use std::path::{Component, Path, PathBuf};
 
 /// Moves a file to another place below `root`; both paths are relative to it. Creates
@@ -108,7 +108,11 @@ fn copy_to(source: &Path, copy: &Path) -> Result<()> {
     let size = context(t!("copying the file"), std::io::copy(&mut old, &mut new))?;
     copy_mode(&was, &new)?;
     // another drive may know neither owners nor attributes
-    let _ = std::os::unix::fs::fchown(&new, Some(was.uid()), Some(was.gid()));
+    if fchown(&new, Some(was.uid()), Some(was.gid())).is_err() {
+        // only root may give files away, but the group may still be ours
+        let _ = fchown(&new, None, Some(was.gid()));
+        copy_mode(&was, &new)?;
+    }
     let _ = copy_xattrs(source, &old, &new);
     if let Ok(time) = was.modified() {
         let _ = new.set_times(fs::FileTimes::new().set_modified(time));
@@ -119,6 +123,34 @@ fn copy_to(source: &Path, copy: &Path) -> Result<()> {
     if size != was.size() || same(&is) != same(&was) {
         return Err(t!("another program is changing the file right now").to_owned());
     }
+    Ok(())
+}
+
+/// A file of another user that we cannot give back to them becomes ours, with the same
+/// content, group and permissions. Then it can be changed like any other.
+pub fn adopt(path: &Path) -> Result<()> {
+    let was = context(t!("reading the file"), fs::symlink_metadata(path))?;
+    // with hard links, it would be there twice
+    if !was.is_file() || was.nlink() > 1 {
+        return Ok(());
+    }
+    let copy = hidden(path, "own");
+    let probe = context(t!("creating the new file"), File::create(&copy))?;
+    let ours = probe.metadata().is_ok_and(|m| m.uid() == was.uid());
+    let result = match ours || fchown(&probe, Some(was.uid()), Some(was.gid())).is_ok() {
+        true => context(t!("removing the file"), fs::remove_file(&copy)),
+        false => take(path, &copy),
+    };
+    if result.is_err() {
+        let _ = fs::remove_file(&copy);
+    }
+    result
+}
+
+fn take(path: &Path, copy: &Path) -> Result<()> {
+    copy_to(path, copy)?;
+    context(t!("replacing the file"), fs::rename(copy, path))?;
+    sync_folder(path);
     Ok(())
 }
 
@@ -196,6 +228,26 @@ fn remove_empty(root: &Path, from: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_of_somebody_else_is_replaced_by_an_equal_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.mp3");
+        fs::write(&file, "music").unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o664)).unwrap();
+        let old = fs::metadata(&file).unwrap();
+        // our own stays as it is
+        adopt(&file).unwrap();
+        assert_eq!(fs::metadata(&file).unwrap().ino(), old.ino());
+        take(&file, &hidden(&file, "own")).unwrap();
+        let new = fs::metadata(&file).unwrap();
+        assert_ne!(new.ino(), old.ino());
+        assert_eq!((new.mode(), new.gid()), (old.mode(), old.gid()));
+        assert_eq!(new.modified().unwrap(), old.modified().unwrap());
+        assert_eq!(fs::read(&file).unwrap(), b"music");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
 
     #[test]
     fn to_another_drive() {

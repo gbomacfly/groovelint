@@ -541,6 +541,11 @@
         "title": "All documents in German",
         "body": "Changelog, security, contributing, code of conduct, accessibility and translating, beside README and guide.",
         "done": true
+      },
+      {
+        "title": "Take files of other users in an inbox",
+        "body": "A download client often runs as a user of its own. Changing its files fails, because only root may keep a foreign owner. In an inbox, the files should belong to groovelint afterwards.",
+        "done": true
       }
     ]
   },
