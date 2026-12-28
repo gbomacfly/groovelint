@@ -7,6 +7,7 @@ use groovelint_core::album::{album_folder, key, order_of};
 use groovelint_core::config::Online;
 use groovelint_core::db::File;
 use groovelint_core::i18n::{self, Language};
+use groovelint_core::journal::Status;
 use groovelint_core::overview::{albums, Item, Kind, Owned};
 use groovelint_core::{t, text};
 
@@ -30,6 +31,8 @@ pub struct Subject {
     pub name: String,
     /// Of the album.
     pub artist: String,
+    /// The run that has just changed the album.
+    pub changed: Option<i64>,
 }
 
 /// What there is of it.
@@ -40,6 +43,10 @@ pub struct Stock {
     pub single: Vec<usize>,
     /// Folders with problems: library, folder, number.
     pub problems: Vec<(i64, String, usize)>,
+    /// The run that has just changed it, and how many files.
+    pub changed: Option<(i64, usize)>,
+    /// All genres there are, as suggestions.
+    pub genres: Vec<String>,
 }
 
 pub(super) async fn index(State(app): State<Arc<App>>, Query(q): Query<LibraryQuery>) -> Reply {
@@ -214,7 +221,17 @@ pub(super) async fn show(State(app): State<Arc<App>>, Query(s): Query<Subject>) 
         };
         let problems = view.report.albums.iter().filter(near);
         let problems = problems.map(|a| (a.library_id, a.folder.clone(), a.findings.len()));
+        let db = lock(&app.db);
+        let run = s.changed.map(|id| db.run(id)).transpose()?.flatten();
+        let changed = run.map(|r| (r.id, r.count(Status::Done)));
+        let genres = match s.kind {
+            Kind::Album => db.overview(Kind::Genre, "")?,
+            _ => Vec::new(),
+        };
+        drop(db);
         let stock = Stock {
+            changed: changed.filter(|(_, n)| *n > 0),
+            genres: genres.into_iter().map(|g| g.name).collect(),
             problems: problems.collect(),
             albums,
             single,
@@ -386,6 +403,7 @@ fn renew_one(
         kind,
         name: name.to_owned(),
         artist: artist.to_owned(),
+        changed: None,
     };
     let possible: Vec<Subject> = match kind {
         "artist" => vec![new(Kind::Artist, name, "")],
@@ -427,6 +445,7 @@ fn subject(form: &[(String, String)]) -> Subject {
         kind: serde_json::from_value(get("kind").into()).unwrap_or_default(),
         name: get("name"),
         artist: get("artist"),
+        changed: None,
     }
 }
 

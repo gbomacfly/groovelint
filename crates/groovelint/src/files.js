@@ -178,7 +178,17 @@ browser.addEventListener("click", (e) => {
   if (!r) return;
   const id = r.dataset.file;
   const box = e.target.closest(".c-check");
+  const page = e.target.closest("a[data-page]");
   e.preventDefault();
+  if (page && !e.shiftKey && !command(e)) {
+    return guarded(() => {
+      // so that the way back leads to this file
+      const here = new URL(location.href);
+      here.searchParams.set("file", id);
+      history.replaceState(null, "", here);
+      location.href = page.href;
+    });
+  }
   list().focus({ preventScroll: true });
   guarded(() => {
     if (e.shiftKey) {

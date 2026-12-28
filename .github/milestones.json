@@ -546,6 +546,16 @@
         "title": "Take files of other users in an inbox",
         "body": "A download client often runs as a user of its own. Changing its files fails, because only root may keep a foreign owner. In an inbox, the files should belong to groovelint afterwards.",
         "done": true
+      },
+      {
+        "title": "Artists and albums in the file browser lead to their pages",
+        "body": "A click on an artist or an album in the list should open its page in the library.",
+        "done": true
+      },
+      {
+        "title": "Change tags of a whole album on its page",
+        "body": "Set the genre and other tags that all tracks have in common, without going through the file browser.",
+        "done": true
       }
     ]
   },

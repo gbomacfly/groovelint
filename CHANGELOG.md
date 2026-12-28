@@ -5,6 +5,14 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.20.3] - 2026-12-28
+
+### Added
+- In the *File browser*, a click on an artist, an album artist or an album opens its page in the library. A click beside the name
+  selects the file as before. (#145)
+- *Change tags of all tracks* on the page of an album sets genre, date, album and album artist of the whole album at once, with preview
+  and undo. (#146)
+
 ## [0.20.2] - 2026-12-28
 
 ### Fixed

@@ -7,6 +7,7 @@ use groovelint_core::about::{self, About};
 use groovelint_core::db::Column;
 use groovelint_core::edit::Field;
 use groovelint_core::i18n::tr;
+use groovelint_core::overview::Kind as Of;
 use groovelint_core::{n, t};
 
 const VIEWS: [(&str, &str); 6] = [
@@ -188,12 +189,11 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
 
 /// The page of the library for what is chosen on the left.
 fn about_url(view: &View, p: &Place) -> Option<String> {
-    use groovelint_core::overview::Kind;
     let value = p.value.as_deref().filter(|v| !v.is_empty())?;
     let kind = match p.view.as_str() {
-        "artist" | "album_artist" => Kind::Artist,
-        "album" => Kind::Album,
-        "genre" => Kind::Genre,
+        "artist" | "album_artist" => Of::Artist,
+        "album" => Of::Album,
+        "genre" => Of::Genre,
         _ => return None,
     };
     let on = view.config.has(Feature::Library);
@@ -293,6 +293,15 @@ fn picture(q: &str) -> Html {
     html! { img .thumb src={ "/thumb?" (q) } alt="" width="36" height="36" loading="lazy" decoding="async"; }
 }
 
+/// An artist or an album, leading to its page in the library.
+fn subject(c: &Config, kind: Of, name: Option<&str>, artist: &str) -> Html {
+    let there = name.filter(|n| c.has(Feature::Library) && !n.trim().is_empty());
+    html! {
+        @if let Some(n) = there { a data-page tabindex="-1" href=(library::url(kind, n, artist)) { (tag(name)) } }
+        @else { (tag(name)) }
+    }
+}
+
 fn table(c: &Config, l: &Listing, start: &Place) -> Html {
     let p = &l.place;
     if l.files.is_empty() {
@@ -337,10 +346,11 @@ fn table(c: &Config, l: &Listing, start: &Place) -> Html {
                         }
                         @match &f.track {
                             Ok(t) => {
+                                @let by = [&t.album_artist, &t.artist].into_iter().flatten().find(|a| !a.trim().is_empty()).map_or("", String::as_str);
                                 td .c-title { (tag(t.title.as_deref())) }
-                                td .c-artist { (tag(t.artist.as_deref())) }
-                                td .c-album { (tag(t.album.as_deref())) }
-                                td .c-aartist { (tag(t.album_artist.as_deref())) }
+                                td .c-artist { (subject(c, Of::Artist, t.artist.as_deref(), "")) }
+                                td .c-album { (subject(c, Of::Album, t.album.as_deref(), by)) }
+                                td .c-aartist { (subject(c, Of::Artist, t.album_artist.as_deref(), "")) }
                                 td .c-disc { (tag(t.disc_number.as_deref())) }
                                 td .c-track { (tag(t.track_number.as_deref())) }
                                 td .c-genre { (tag(t.genre.as_deref())) }
@@ -429,13 +439,15 @@ fn rename(id: &str, name: &str) -> Html {
     }
 }
 
-fn input(f: Field, shown: &Shown, id: &str) -> Html {
+/// `suggest`: with the suggestions of the page, where no script asks for them.
+pub(super) fn input(f: Field, shown: &Shown, id: &str, suggest: bool) -> Html {
     let name = f.id();
     let (text, different) = match shown {
         Shown::Same(t) => (t.as_str(), false),
         Shown::Different => ("", true),
     };
     let hint = different.then_some(t!("different values"));
+    let list = (f == Field::Genre && suggest).then_some("genres");
     html! {
         div .field .narrow[narrow(f)] data-field=(name) {
             label for=(id) { (tr(f.name())) }
@@ -449,7 +461,7 @@ fn input(f: Field, shown: &Shown, id: &str) -> Html {
             } @else if f == Field::Comment || text.contains('\n') {
                 textarea id=(id) name={ "f." (name) } rows="2" placeholder=[hint] { (text) }
             } @else {
-                input type="text" id=(id) name={ "f." (name) } value=(text) spellcheck="false" placeholder=[hint];
+                input type="text" id=(id) name={ "f." (name) } value=(text) spellcheck="false" placeholder=[hint] list=[list];
             }
             @if different {
                 label .check .clear { input type="checkbox" name={ "x." (name) } value="1"; span { (t!("empty all")) } }
@@ -500,7 +512,7 @@ pub fn panel(p: &Panel) -> Html {
                 p .notice { (t!("groovelint may not change files here yet. Allow it in the")) " " a href="/settings" { (t!("settings")) } "." }
             }
             div .fields {
-                @for (f, shown) in &p.values { (input(*f, shown, &format!("f-{}", f.id()))) }
+                @for (f, shown) in &p.values { (input(*f, shown, &format!("f-{}", f.id()), false)) }
             }
             @if p.values.iter().any(|(f, _)| *f == Field::Genre) { p .hint { (t!("Several artists, genres and the like: separate them with a semicolon.")) } }
             @if !p.values.iter().any(|(f, _)| *f == Field::Composer) { p .hint { (t!("With this many files, only the main fields are shown.")) } }
@@ -508,7 +520,7 @@ pub fn panel(p: &Panel) -> Html {
                 details .own open[!p.others.is_empty() && p.others.len() <= 6] {
                     summary { (t!("More fields")) @if !p.others.is_empty() { ": " (p.others.len()) } }
                     div .fields {
-                        @for (i, (f, shown)) in p.others.iter().enumerate() { (input(*f, shown, &format!("f-other-{i}"))) }
+                        @for (i, (f, shown)) in p.others.iter().enumerate() { (input(*f, shown, &format!("f-other-{i}"), false)) }
                         div .field .new {
                             label for="new-name" { (t!("Add a field")) }
                             input #new-name type="text" name="new.name" list="more-names" placeholder=(t!("Name")) maxlength="60" spellcheck="false" autocapitalize="off";

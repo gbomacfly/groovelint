@@ -129,6 +129,11 @@ Seiten, Einstellungen, Regeln und die Kapitel dieser Anleitung.
 *Bibliothek* listet Künstler, Alben und Genres. Jede Seite zeigt, was du davon hast: Alben mit Cover,
 Tracks, Genres, Jahre und Ordner mit Problemen. *Im Dateibrowser zeigen* öffnet die Dateien.
 
+**Ein ganzes Album ändern:** *Tags aller Tracks ändern* auf der Seite eines Albums zeigt Genre, Datum, Album und Album-Künstler.
+Was du dort änderst, gilt für alle seine Tracks. Was du nicht anfasst, bleibt, auch wenn die Tracks sich darin
+unterscheiden. *Speichern* schreibt sofort und bietet Undo an, *Vorschau* zeigt die Änderungen vorher. Alle anderen Tags
+stehen im [Dateibrowser](#dateibrowser).
+
 Mit *Einschalten* oder unter *Einstellungen → Infos aus dem Internet* zeigt die Seite auch, was
 anderswo bekannt ist:
 
@@ -215,6 +220,9 @@ Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Speichern* schreibt
 Ein Klick auf eine Spalte sortiert die Liste, ein zweiter dreht sie um. *Sortierung löschen* führt zurück zur
 Reihenfolge des Albums: Ordner, Disc, Track. Die ausgewählte Datei bleibt ausgewählt: Steht sie danach auf einer
 anderen Seite der Liste, öffnet sich diese Seite.
+
+Ein Klick auf den Namen von Künstler, Album-Künstler oder Album öffnet dessen Seite in der [Bibliothek](#bibliothek), *Zurück*
+im Browser führt wieder zur Datei. Willst du die Datei stattdessen auswählen, klick neben den Namen.
 
 **Anhören:** Der Knopf auf dem Bild einer Datei oder `P` startet den Player am unteren Rand. Er läuft
 weiter, während du andere Dateien wählst oder Tags änderst. Mit *Weiterspielen* folgt danach die nächste

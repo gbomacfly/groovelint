@@ -125,6 +125,10 @@ pages, settings, rules and the chapters of this guide.
 *Library* lists artists, albums and genres. Each has a page with what you have of it: albums with
 covers, tracks, genres, years, and folders with problems. *Show in the file browser* opens the files.
 
+**Change a whole album:** *Change tags of all tracks* on the page of an album shows genre, date, album and album artist. What you
+change there applies to all its tracks, what you leave alone stays as it is, even where the tracks differ. *Save* writes at
+once and offers to undo, *Preview* shows the changes first. All other tags are in the [file browser](#file-browser).
+
 With *Switch on*, or under *Settings → Information from the internet*, the page also shows what is known
 elsewhere:
 
@@ -208,6 +212,9 @@ to undo; *Preview* shows the changes first. Several genres are separated by a se
 A click on a column sorts the list, a second click turns it round. *Clear sorting* leads back to the order of
 the album: folder, disc, track. The selected file stays selected: if it is on another page of the list afterwards,
 that page opens.
+
+A click on the name of an artist, album artist or album opens its page in the [library](#library), and *Back* returns to the
+file. To select the file instead, click beside the name.
 
 **Listening:** the button on the picture of a file, or `P`, starts the player at the bottom. It goes on
 while you select other files or edit tags. With *Play on*, the next file of the list follows. The browser

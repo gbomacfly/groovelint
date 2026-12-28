@@ -7,6 +7,7 @@ use groovelint_core::db::{Browse, Column, File, Group};
 use groovelint_core::edit::{Details, Field, Fields};
 use groovelint_core::i18n::tr;
 use groovelint_core::journal::Status;
+use groovelint_core::overview::Kind;
 use groovelint_core::steps::{current, plan, Step};
 use groovelint_core::t;
 
@@ -15,7 +16,7 @@ pub const ROWS: usize = 500;
 /// Entries of the list on the left.
 const ENTRIES: usize = 500;
 /// Files changed at once.
-pub(super) const MAX_FILES: usize = 5000;
+pub const MAX_FILES: usize = 5000;
 /// Above this, only what the scan knows is shown for several files.
 const READ_ALL: usize = 40;
 const SUGGESTIONS: usize = 12;
@@ -239,6 +240,20 @@ pub(super) fn known(app: &App, names: &[String]) -> Result<Vec<(Library, File)>>
     Ok(out)
 }
 
+/// What these files have in common, as far as the scan knows it.
+pub fn shared(files: &[&File], fields: &[Field]) -> Vec<(Field, Shown)> {
+    let tracks: Vec<_> = files.iter().filter_map(|f| f.track.as_ref().ok()).collect();
+    let shown = |f: Field| {
+        let mut all = tracks.iter().map(|t| f.of(t).unwrap_or_default());
+        let first = all.next().unwrap_or_default();
+        match all.all(|v| v == first) {
+            true => Shown::Same(first.split('\0').collect::<Vec<_>>().join(BETWEEN)),
+            false => Shown::Different,
+        }
+    };
+    fields.iter().map(|f| (*f, shown(*f))).collect()
+}
+
 fn panel(app: &App, names: &[String]) -> Result<Panel> {
     let files = known(app, names)?;
     let config = app.fresh_view()?;
@@ -444,8 +459,20 @@ pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body
     let script = headers
         .get(header::ACCEPT)
         .is_some_and(|a| a == "application/json");
-    let answer = blocking(move || store(&app, &form)).await?;
+    let (inner, sent) = (app.clone(), form.clone());
+    let answer = blocking(move || store(&inner, &sent)).await?;
     match answer {
+        Ok((run, true)) if !script && field(&form, "back") == Some("album") => {
+            // most albums are done in a moment; for others, the page of the run shows how far it is
+            for _ in 0..50 {
+                if !app.pending(run) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            let album = blocking(move || album_after(&app, run, &form)).await?;
+            Ok(album.map_or_else(|| to_run(Some(run)), |to| Redirect::to(&to).into_response()))
+        }
         Ok((run, apply)) if script => json(&serde_json::json!({ "run": run, "applied": apply })),
         Ok((run, _)) => Ok(to_run(Some(run))),
         Err(text) if script => {
@@ -458,6 +485,30 @@ pub(super) async fn change(State(app): State<Arc<App>>, headers: HeaderMap, body
             Ok((StatusCode::BAD_REQUEST, page).into_response())
         }
     }
+}
+
+/// The page of the album after its tags have changed, perhaps under a new name; `None` if
+/// that is not done yet or has not worked everywhere.
+fn album_after(app: &App, run: i64, form: &[(String, String)]) -> Result<Option<String>> {
+    if app.pending(run) {
+        return Ok(None);
+    }
+    let stored = lock(&app.db).run(run)?;
+    if stored.is_none_or(|r| r.count(Status::Done) != r.total()) {
+        return Ok(None);
+    }
+    let files = known(app, &chosen_files(form))?;
+    let Some(track) = files.iter().find_map(|(_, f)| f.track.as_ref().ok()) else {
+        return Ok(None);
+    };
+    let Some(album) = track.album.as_deref().filter(|a| !a.trim().is_empty()) else {
+        return Ok(None);
+    };
+    // without an artist, the page was about all albums of this name
+    let artist = field(form, "by").filter(|a| !a.is_empty());
+    let artist = artist.and(track.album_artist.as_deref().or(track.artist.as_deref()));
+    let to = ui::library::url(Kind::Album, album, artist.unwrap_or_default());
+    Ok(Some(format!("{to}&changed={run}")))
 }
 
 /// Creates the run; saving is the permission to apply it at once.

@@ -4777,6 +4777,106 @@ fn inbox_leaves_unfinished_downloads() {
     assert!(inbox.join("_FAILED_Ann - Sun/1.mp3").exists());
 }
 
+/// Artists and albums in the list lead to pages that exist, also with odd names.
+#[test]
+fn files_lead_to_the_library() {
+    let s = small_library(&[
+        ("a.mp3", "A & B", "One", "House"),
+        ("b.mp3", "", "Two", "House"),
+    ]);
+    let more = [
+        (Field::Album, vec!["Up/Down?".to_owned()]),
+        (Field::Artist, vec!["Ann".to_owned(), "Bob".to_owned()]),
+    ];
+    edit::write(&s.music().join("b.mp3"), 1, &more.into()).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let page = s.get("/files").body;
+    let links: Vec<String> = page
+        .split("<a data-page")
+        .skip(1)
+        .map(|a| a.split('"').find(|p| p.starts_with("/library")).unwrap())
+        .map(|a| a.replace("&amp;", "&"))
+        .collect();
+    assert_eq!(links.len(), 3, "{page}");
+    for link in &links {
+        assert_eq!(s.get(link).status, 200, "{link}");
+    }
+    let config = s.dir.path().join("groovelint.toml");
+    let old = fs::read_to_string(&config).unwrap_or_default();
+    fs::write(&config, format!("features_off = [\"library\"]\n{old}")).unwrap();
+    assert_eq!(s.get("/library").status, 404);
+    assert!(!s.get("/files").body.contains("<a data-page"));
+}
+
+/// On the page of an album, for all tracks at once: only what has been changed.
+#[test]
+fn tags_of_a_whole_album() {
+    let s = small_library(&[
+        ("X/1.mp3", "Ann", "One", "House"),
+        ("X/2.mp3", "Bob", "Two", "Techno"),
+        ("Y/3.mp3", "Cid", "Three", "Dub"),
+    ]);
+    for (name, album) in [
+        ("X/1.mp3", "Aura"),
+        ("X/2.mp3", "Aura"),
+        ("Y/3.mp3", "Other"),
+    ] {
+        let more = [
+            (Field::Album, vec![album.to_owned()]),
+            (Field::AlbumArtist, vec!["Ann".to_owned()]),
+        ];
+        edit::write(&s.music().join(name), 1, &more.into()).unwrap();
+    }
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let page = s.get("/library/show?kind=album&name=Aura&artist=Ann").body;
+    assert!(page.contains("Change tags of all tracks"), "{page}");
+    assert!(page.contains("different values") && page.contains("<option value=\"Dub\">"));
+    assert!(page.contains("name=\"o.album\" value=\"Aura\""));
+
+    let form = |action: &str, genre: &str, album: &str| {
+        encode(&[
+            ("back", "album"),
+            ("by", "Ann"),
+            ("file", "1:X/1.mp3"),
+            ("file", "1:X/2.mp3"),
+            ("o.genre", ""),
+            ("f.genre", genre),
+            ("o.album", "Aura"),
+            ("f.album", album),
+            ("o.album_artist", "Ann"),
+            ("f.album_artist", "Ann"),
+            ("action", action),
+        ])
+    };
+    let read = |name: &str| groovelint_core::read_track(&s.music().join(name)).unwrap();
+    let to = s.location(&s.post("/files/change", &form("preview", "Reggae", "Aura")));
+    assert!(to.starts_with("/changes/"), "{to}");
+    assert_eq!(read("X/2.mp3").genre.as_deref(), Some("Techno"));
+
+    let to = s.location(&s.post("/files/change", &form("save", "Reggae; Dub", "Aura II")));
+    assert!(to.starts_with("/library/show?"), "{to}");
+    let page = s.get(&to).body;
+    assert!(
+        page.contains("name=\"o.album\" value=\"Aura II\"") && page.contains("2 files changed."),
+        "{page}"
+    );
+    for (name, artist) in [("X/1.mp3", "Ann"), ("X/2.mp3", "Bob")] {
+        let t = read(name);
+        assert_eq!(t.genre.as_deref(), Some("Reggae\0Dub"));
+        assert_eq!(t.artist.as_deref(), Some(artist), "left alone");
+    }
+    assert_eq!(read("Y/3.mp3").genre.as_deref(), Some("Dub"));
+    let run = to.rsplit_once("changed=").unwrap().1;
+    s.post(&format!("/changes/{run}"), "action=undo");
+    s.wait_until_idle();
+    assert_eq!(read("X/2.mp3").genre.as_deref(), Some("Techno"));
+    assert_eq!(read("X/2.mp3").album.as_deref(), Some("Aura"));
+    let a = s.post("/files/change", &form("save", "", "Aura"));
+    assert!(a.status == 400 && a.body.contains("Nothing has been changed."));
+}
+
 /// Files for Jellyfin, Emby and Kodi: with preview and undo, and never over those of others.
 #[test]
 fn nfo_files() {

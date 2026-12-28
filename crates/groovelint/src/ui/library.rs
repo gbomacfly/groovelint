@@ -2,7 +2,9 @@
 
 use super::*;
 use crate::online::{self, countries, Candidate, Found, Progress, Text};
+use crate::server::files::{shared, MAX_FILES};
 use crate::server::library::{Countries, LibraryQuery, Stock, Subject, CARDS};
+use groovelint_core::edit::Field;
 use groovelint_core::i18n::tr;
 use groovelint_core::overview::{Item, Kind as Of, Owned};
 use groovelint_core::t;
@@ -216,6 +218,14 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
                         }
                     }
                 }
+                @if let Some((run, n)) = stock.changed {
+                    form .notice .row method="post" action={ "/changes/" (run) } role="status" {
+                        span { (t!("{} file changed.|{} files changed.", n)) }
+                        button name="action" value="undo" { (t!("Undo")) }
+                        a href={ "/changes/" (run) } { (t!("Show changes")) }
+                    }
+                }
+                @if s.kind == Of::Album { (edit_album(app, view, s, stock)) }
                 section #online data-src={ "/library/online?" (part) } aria-live="polite" {
                     @if view.config.online.enabled {
                         p .muted { (t!("Looking it up …")) }
@@ -258,6 +268,44 @@ pub fn show(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
             (player(&view.config))
         },
     )
+}
+
+/// Tags that all tracks of an album have in common, to change them at once.
+fn edit_album(app: &App, view: &View, s: &Subject, stock: &Stock) -> Html {
+    const FIELDS: [Field; 4] = [Field::Genre, Field::Date, Field::Album, Field::AlbumArtist];
+    let readable = stock.files.iter().filter(|(_, f)| f.track.is_ok());
+    let files: Vec<&(i64, File)> = readable.collect();
+    if files.is_empty() || files.len() > MAX_FILES || !view.config.has(Feature::Files) {
+        return html! {};
+    }
+    let writable = |id: i64| {
+        let library = app.libraries.iter().find(|l| l.id == id);
+        library.is_some_and(|l| view.config.may_write(&l.path))
+    };
+    let locked = !files.iter().all(|(l, _)| writable(*l));
+    let tags: Vec<&File> = files.iter().map(|(_, f)| f).collect();
+    html! {
+        details .edit-album {
+            summary .button { (t!("Change tags of all tracks")) }
+            form method="post" action="/files/change" autocomplete="off" {
+                input type="hidden" name="back" value="album";
+                input type="hidden" name="by" value=(s.artist);
+                @for (lib, f) in &files { input type="hidden" name="file" value={ (lib) ":" (f.path.to_string_lossy()) }; }
+                @if locked {
+                    p .notice { (t!("groovelint may not change files here yet. Allow it in the")) " " a href="/settings" { (t!("settings")) } "." }
+                }
+                div .fields {
+                    @for (f, shown) in shared(&tags, &FIELDS) { (files::input(f, &shown, &format!("f-{}", f.id()), true)) }
+                }
+                datalist #genres { @for g in &stock.genres { option value=(g) {} } }
+                p .hint { (t!("What you leave alone stays as it is. Several genres or artists: separate them with a semicolon.")) }
+                div .row {
+                    button .primary name="action" value="save" disabled[locked] { (t!("Save")) }
+                    button name="action" value="preview" disabled[locked] { (t!("Preview")) }
+                }
+            }
+        }
+    }
 }
 
 fn own_albums(s: &Subject, albums: &[Owned]) -> Html {
