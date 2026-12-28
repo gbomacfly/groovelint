@@ -5,6 +5,12 @@
 Alle nennenswerten Änderungen an groovelint. Das Format folgt [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), die
 Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
+## [0.21.1] - 2026-12-28
+
+### Neu
+- Der *Dateibrowser* hat Knöpfe über der Liste: *Alle markieren*, *Nichts markieren* und *Markierung invertieren*. (#149)
+- *In Ordner sortieren* im *Dateibrowser* sortiert die markierten Dateien nach deinen Vorlagen, mit Vorschau. (#150)
+
 ## [0.21.0] - 2026-12-28
 
 ### Neu

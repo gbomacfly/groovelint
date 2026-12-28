@@ -223,6 +223,10 @@ Beim Tippen kommen Vorschläge aus deiner eigenen Sammlung. *Speichern* schreibt
 | F2 | Datei umbenennen |
 | / | suchen |
 
+Mit Maus oder Finger geht das über die Knöpfe über der Liste: *Alle markieren*, *Nichts markieren* und *Markierung
+invertieren*, das markierte und übrige Dateien tauscht. Sie gelten für die Dateien, die die Liste zeigt. Hat sie mehrere
+Seiten, ist das die aktuelle.
+
 Ein Klick auf eine Spalte sortiert die Liste, ein zweiter dreht sie um. *Sortierung löschen* führt zurück zur
 Reihenfolge des Albums: Ordner, Disc, Track. Die ausgewählte Datei bleibt ausgewählt: Steht sie danach auf einer
 anderen Seite der Liste, öffnet sich diese Seite.
@@ -251,6 +255,7 @@ Unter den Tags stehen Werkzeuge für die gewählten Dateien, alle mit Vorschau:
 | Tracks nummerieren | in der Reihenfolge der Liste, pro Ordner, mit Gesamtzahl |
 | Load-Marker für Traktor | nur für Dateien, die Traktor kennt, [siehe unten](#load-marker-für-traktor) |
 | Dateiname aus den Tags | [siehe unten](#umbenennen) |
+| In Ordner sortieren | verschiebt die Dateien dorthin, wo die [Vorlagen](#dateien-sortieren) sie haben wollen; ein Album zieht immer ganz um, auch wenn nur einige Tracks markiert sind |
 
 Künstler, Album-Künstler, Komponist, Remixer, Genre und eigene Felder können mehrere Werte haben:
 Trenne sie mit einem Semikolon. Viele Player und DJ-Programme zeigen nur den ersten Künstler. Ist das

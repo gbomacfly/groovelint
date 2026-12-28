@@ -98,6 +98,8 @@ pub struct Panel {
     pub groups: Vec<String>,
     /// The tool that reads file names.
     pub file_names: bool,
+    /// Sorting by path templates is switched on.
+    pub sort: bool,
     /// To add files to, if that is possible.
     pub playlists: Option<Vec<(String, String)>>,
 }
@@ -269,6 +271,7 @@ fn panel(app: &App, names: &[String]) -> Result<Panel> {
             .map(|g| g.name.clone())
             .collect(),
         file_names: config.config.has(Feature::FileNames),
+        sort: config.config.has(Feature::Sort),
         playlists: (config.config.has(Feature::Playlists) && !files.is_empty()).then(|| {
             let lib = format!("{}:", files[0].0.id);
             let mut all = playlists::choices(app);
@@ -530,6 +533,14 @@ fn store(app: &App, form: &[(String, String)]) -> Result<std::result::Result<(i6
             return Ok(Err(t!("At most {} files at once.", MAX_FILES)));
         }
         let run = rename::from_tags(app, form, &known(app, &names)?)?;
+        return Ok(run.map(|run| (run, false)));
+    }
+    if field(form, "action") == Some("sort") {
+        let names = chosen_files(form);
+        if names.len() > MAX_FILES {
+            return Ok(Err(t!("At most {} files at once.", MAX_FILES)));
+        }
+        let run = sort::chosen(app, &known(app, &names)?)?;
         return Ok(run.map(|run| (run, false)));
     }
     let (steps, title) = match wanted(app, form) {

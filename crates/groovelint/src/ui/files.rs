@@ -167,6 +167,15 @@ pub fn browse(app: &App, view: &View, l: &Listing) -> Html {
                             div .keys { (keys()) }
                         }
                     }
+                    // only the script can select several files, so it also shows this
+                    @if l.total > 0 {
+                        div #select .select role="group" aria-label=(t!("Selection")) hidden {
+                            span .muted aria-hidden="true" { (t!("Selection")) }
+                            button type="button" data-select="all" title=[(l.total > ROWS).then(|| t!("All files on this page of the list"))] { (t!("Select all")) }
+                            button type="button" data-select="none" { (t!("Select none")) }
+                            button type="button" data-select="invert" { (t!("Invert selection")) }
+                        }
+                    }
                     div #list .list tabindex="-1" {
                         (table(&view.config, l, &start))
                     }
@@ -563,6 +572,13 @@ pub fn panel(p: &Panel) -> Html {
                 summary { (t!("File name from the tags")) }
                 (tools::rename())
                 button name="action" value="rename" disabled[p.locked] { (t!("Preview")) }
+            }
+            @if p.sort {
+                details {
+                    summary { (t!("Sort into folders")) }
+                    p .hint { (t!("Moves the files to the places that your templates name. An album moves as a whole, also if only some of its tracks are chosen.")) " " a href="/sort" { (t!("Show the templates")) } }
+                    button name="action" value="sort" disabled[p.locked] { (t!("Preview")) }
+                }
             }
             @if let Some(d) = p.details.as_ref().filter(|d| !d.others.is_empty()) {
                 details {

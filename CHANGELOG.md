@@ -5,6 +5,12 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.21.1] - 2026-12-28
+
+### Added
+- The *File browser* has buttons above the list: *Select all*, *Select none* and *Invert selection*. (#149)
+- *Sort into folders* in the *File browser* sorts the chosen files by your templates, with preview. (#150)
+
 ## [0.21.0] - 2026-12-28
 
 ### Added

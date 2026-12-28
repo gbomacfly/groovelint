@@ -2290,6 +2290,36 @@ fn new_files_are_sorted() {
     let id = run.rsplit('/').next().unwrap();
     let a = s.post("/sort/after", &encode(&[("run", id)]));
     assert_eq!(a.status, 303, "{}", a.body);
+    // the same from the file browser, for one chosen file
+    let file = "1:Techno/Neu - Sechs.mp3";
+    let panel = s.post("/files/show", &encode(&[("file", file)])).body;
+    assert!(panel.contains("value=\"sort\""), "{panel}");
+    let chosen = |file: &str| {
+        let form = encode(&[("file", file), ("action", "sort")]);
+        s.request(
+            "POST",
+            "/files/change",
+            "Accept: application/json\r\n",
+            &form,
+        )
+    };
+    let a = chosen(file);
+    assert!(
+        a.status == 200 && a.body.contains("\"applied\":false"),
+        "{}",
+        a.body
+    );
+    let run = a.body.split("\"run\":").nth(1).unwrap();
+    let run: String = run.chars().take_while(char::is_ascii_digit).collect();
+    let page = s.get(&format!("/changes/{run}")).body;
+    assert!(
+        page.contains("Neu - Sechs.mp3") && page.contains("Trance"),
+        "{page}"
+    );
+    assert!(!page.contains("Fünf"), "only what was chosen: {page}");
+    assert!(there("Techno/Neu - Sechs.mp3"), "a preview moves nothing");
+    let a = chosen("1:Nobody/knows.mp3");
+    assert_eq!(a.status, 400, "{}", a.body);
     settings(&[("after_changes", "on")]);
     merge("Trance", "Goa");
     wait("Goa/Neu - Sechs.mp3");

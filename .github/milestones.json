@@ -566,6 +566,16 @@
         "title": "Changing the tags of many files gets slow on a busy drive",
         "body": "With about 1400 files, a run came down to less than one file per second. groovelint waited for the drive five times per file, one file after the other. Write several files at the same time and note them in the journal together.",
         "done": true
+      },
+      {
+        "title": "Buttons to select files in the file browser",
+        "body": "Select all, select none and invert the selection, above the list. Until now, only keys do that, which nobody finds on a phone.",
+        "done": true
+      },
+      {
+        "title": "Sort chosen files from the file browser",
+        "body": "Choose files in the file browser and send them to sorting from there, with the usual preview. Until now, that works for a whole folder or right after a change of tags.",
+        "done": true
       }
     ]
   },

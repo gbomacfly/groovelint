@@ -215,6 +215,9 @@ to undo; *Preview* shows the changes first. Several genres are separated by a se
 | F2 | rename the file |
 | / | search |
 
+The buttons above the list do the same with the mouse or a finger: *Select all*, *Select none* and *Invert selection*, which
+swaps selected and other files. They count for the files the list shows. If it has several pages, that is the current one.
+
 A click on a column sorts the list, a second click turns it round. *Clear sorting* leads back to the order of
 the album: folder, disc, track. The selected file stays selected: if it is on another page of the list afterwards,
 that page opens.
@@ -243,6 +246,7 @@ Below the tags there are tools for the selected files, all with a preview:
 | Number the tracks | in the order of the list, per folder, with total |
 | Load marker for Traktor | only for files Traktor knows, [see below](#load-marker-for-traktor) |
 | File name from the tags | [see below](#renaming) |
+| Sort into folders | moves the files to the places that the [templates](#sorting-files) name; an album moves as a whole, also if only some of its tracks are chosen |
 
 Artist, album artist, composer, remixer, genre and your own fields can have several values: separate
 them with a semicolon. Many players and DJ programs only show the first artist, so write

@@ -330,16 +330,21 @@ fn waiting(app: &App, config: &Config) -> Result<Vec<(i64, PathBuf, String)>> {
     Ok(out)
 }
 
-fn plan(app: &App, title: &str, only: Option<i64>, which: Which<'_>) -> Result<Response> {
-    let config = &app.fresh_view()?.config;
+/// Moves in several music folders, and what stays in each of them, and why.
+type Moves<'a> = (Vec<Plan>, Vec<(&'a Library, Vec<(PathBuf, String)>)>);
+
+/// `which`: what is to be sorted in a music folder, if anything.
+fn moves<'a, 'w>(
+    app: &'a App,
+    config: &Config,
+    which: impl Fn(&Library) -> Option<Which<'w>>,
+) -> Result<Moves<'a>> {
     let mut plans = Vec::new();
     let mut left_out = Vec::new();
-    let mut allowed = false;
-    for lib in &app.libraries {
-        if only.is_some_and(|id| id != lib.id) || !config.may_write(&lib.path) {
+    for lib in app.libraries.iter().filter(|l| config.may_write(&l.path)) {
+        let Some(which) = which(lib) else {
             continue;
-        }
-        allowed = true;
+        };
         let files = lock(&app.db).files(lib.id)?;
         let sorted = core::plan_but(&lib.path, &files, &config.sort, which, |p| {
             config.is_fixed(&lib.path, p)
@@ -348,24 +353,72 @@ fn plan(app: &App, title: &str, only: Option<i64>, which: Which<'_>) -> Result<R
         plans.extend(sorted.plans);
         left_out.push((lib, sorted.left_out));
     }
-    if !allowed {
-        let text = t!("groovelint may not change files yet. Allow it in the settings.");
-        let page = html(ui::message(t!("Not possible yet"), text));
-        return Ok((StatusCode::BAD_REQUEST, page).into_response());
-    }
-    if plans.is_empty() {
-        let stay: Vec<_> = left_out
-            .iter()
-            .flat_map(|(lib, files)| files.iter().map(|(f, why)| (lib.id, f, why)))
-            .collect();
-        return Ok(html(ui::sort::nothing(config, &stay)));
-    }
+    Ok((plans, left_out))
+}
+
+fn store(app: &App, title: &str, (plans, left_out): Moves<'_>) -> Result<i64> {
     let mut db = lock(&app.db);
     let run = db.add_run(title, now(), &[], &plans)?;
     for (lib, files) in left_out {
         db.add_left_out(run, &lib.path, &files)?;
     }
-    Ok(to_run(Some(run)))
+    Ok(run)
+}
+
+/// The files chosen in the file browser and the rest of their albums: the preview, or why
+/// there is none.
+pub(super) fn chosen(
+    app: &App,
+    files: &[(Library, File)],
+) -> Result<std::result::Result<i64, String>> {
+    let config = &app.fresh_view()?.config;
+    if !config.has(Feature::Sort) {
+        return Ok(Err(t!("This is switched off in the settings.").to_owned()));
+    }
+    let mut chosen: BTreeMap<i64, HashSet<PathBuf>> = BTreeMap::new();
+    for (lib, f) in files {
+        if !config.may_write(&lib.path) {
+            return Ok(Err(t!(
+                "groovelint may not change files in {} yet. Allow it in the settings.",
+                lib.path.to_string_lossy()
+            )));
+        }
+        chosen.entry(lib.id).or_default().insert(f.path.clone());
+    }
+    let found = moves(app, config, |l| chosen.get(&l.id).map(Which::Changed))?;
+    if found.0.is_empty() {
+        let stay: Vec<_> = found.1.iter().flat_map(|(_, files)| files).collect();
+        let Some((path, why)) = stay.first() else {
+            return Ok(Err(t!("Everything is in its place").to_owned()));
+        };
+        let mut text = format!("{}: {why}", path.display());
+        if stay.len() > 1 {
+            text += &format!(" {}", t!("({} files left out)", stay.len()));
+        }
+        return Ok(Err(text));
+    }
+    store(app, t!("Sort chosen files"), found).map(Ok)
+}
+
+fn plan(app: &App, title: &str, only: Option<i64>, which: Which<'_>) -> Result<Response> {
+    let config = &app.fresh_view()?.config;
+    let wanted = |l: &Library| only.is_none_or(|id| id == l.id);
+    let mut all = app.libraries.iter();
+    if !all.any(|l| wanted(l) && config.may_write(&l.path)) {
+        let text = t!("groovelint may not change files yet. Allow it in the settings.");
+        let page = html(ui::message(t!("Not possible yet"), text));
+        return Ok((StatusCode::BAD_REQUEST, page).into_response());
+    }
+    let found = moves(app, config, |l| wanted(l).then_some(which))?;
+    if found.0.is_empty() {
+        let stay: Vec<_> = found
+            .1
+            .iter()
+            .flat_map(|(lib, files)| files.iter().map(|(f, why)| (lib.id, f, why)))
+            .collect();
+        return Ok(html(ui::sort::nothing(config, &stay)));
+    }
+    Ok(to_run(Some(store(app, title, found)?)))
 }
 
 /// Exceptions for a folder stay with its music.

@@ -207,6 +207,15 @@ browser.addEventListener("click", (e) => {
   });
 });
 
+browser.addEventListener("click", (e) => {
+  const how = e.target.closest("[data-select]")?.dataset.select;
+  if (!how) return;
+  guarded(() => {
+    const wanted = { all: () => true, none: () => false, invert: (r) => r.getAttribute("aria-selected") !== "true" }[how];
+    choose(rows().filter(wanted).map((r) => r.dataset.file));
+  });
+});
+
 let asked = 0;
 let wait;
 function show() {
@@ -575,6 +584,11 @@ browser.addEventListener("submit", async (e) => {
     return toast(_("Filled in, not saved yet."));
   }
   data.set("action", action);
+  // places come from what is saved
+  if (action === "sort") return guarded(() => preview(data));
+  return preview(data);
+});
+async function preview(data) {
   const answer = await post(base + "/files/change", data);
   if (answer.error) return toast(answer.error);
   if (answer.applied) {
@@ -591,7 +605,7 @@ browser.addEventListener("submit", async (e) => {
   }
   dirty = false;
   location.href = base + "/changes/" + answer.run;
-});
+}
 
 // ---- columns
 const standard = ["aartist", "disc", "length", "cover", "added"];
@@ -620,6 +634,7 @@ document.addEventListener("click", (e) => {
 function start() {
   $("#count").dataset.all = $("#count").textContent;
   columns();
+  $("#select")?.removeAttribute("hidden");
   const first = selected()[0]?.dataset.file;
   if (first) {
     anchor = first;
