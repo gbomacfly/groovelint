@@ -53,9 +53,10 @@ macOS programs the Homebrew tap. Each of these secrets switches on one place, wi
 
 | Secret | For |
 |---|---|
-| `CARGO_REGISTRY_TOKEN` | crates.io, with the right to publish new crates and updates |
 | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Docker Hub, an access token that may read and write |
 | `TAP_KEY` | the private half of a deploy key of `homebrew-tap` |
+
+crates.io needs no secret: both crates trust the workflow `ci.yml` of this repository (*Settings → Trusted Publishing* there).
 
 By contributing you agree that your work is under the [Apache License 2.0](LICENSE).
 Please read the [code of conduct](CODE_OF_CONDUCT.md), too.

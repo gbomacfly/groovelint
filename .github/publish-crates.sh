@@ -1,11 +1,7 @@
 #!/usr/bin/env bash
-# Publishes both crates on crates.io. Needs CARGO_REGISTRY_TOKEN.
+# Publishes both crates on crates.io. CARGO_REGISTRY_TOKEN comes from Trusted Publishing, see ci.yml.
 # A version there can never be replaced, so what is there already is left out.
 set -euo pipefail
-if [[ -z ${CARGO_REGISTRY_TOKEN:-} ]]; then
-    echo "::notice::no secret CARGO_REGISTRY_TOKEN, nothing is published on crates.io"
-    exit 0
-fi
 version=$(cargo pkgid -p groovelint | sed 's/.*[#@]//')
 if [[ $GITHUB_REF_NAME != "v$version" ]]; then
     echo "tag $GITHUB_REF_NAME does not match version $version" >&2
