@@ -1041,23 +1041,22 @@ services:
       - /srv/downloads/groovelint:/music/Consume
 ```
 
-Create the folder first and give it to the user of both containers.
+Create the folder first and give it to the user of both containers. For them to see it, both have to be **created again**
+afterwards, restarting them with `docker compose restart` is not enough:
 
-- **NZBGet:** *Settings → Categories*: `Name` groovelint, `DestDir` /consume, `Unpack` yes. Under *Paths*, `InterDir` must
-  not be empty, so that unfinished files are somewhere else.
-- **SABnzbd:** *Config → Categories*: a line with `groovelint`, *Processing* +Delete, *Folder/Path* /consume.
-- **qBittorrent:** groovelint moves files out of the folder, so a torrent that still shares them would lack them. Copy
-  them instead: create the category `groovelint` with its usual folder, save this as `groovelint.sh` in the config folder,
-  and make it executable with `chmod +x`:
+```sh
+docker compose up -d --force-recreate nzbget groovelint
+```
 
-  ```sh
-  #!/bin/sh
-  # $1: category, $2: path of the finished torrent
-  [ "$1" = groovelint ] || exit 0
-  cp -r -- "$2" /consume/
-  ```
+This command shows whether the folder has arrived. It has to print a line:
 
-  Then, under *Options → Downloads → Run external program on torrent finished*: `/config/groovelint.sh "%L" "%F"`
+```sh
+docker compose exec nzbget grep " /consume " /proc/mounts
+```
+
+`/consume` is only a name inside the container, you can take another one. It then has to be the same everywhere, in the volume
+and in the settings of the client. These come next: [NZBGet](#setting-up-nzbget), [SABnzbd](#setting-up-sabnzbd), or
+[qBittorrent](#setting-up-qbittorrent).
 
 ### 4. An inbox
 
@@ -1069,6 +1068,64 @@ others stay in the inbox as unclear, and you can delete them.
 
 Press the arrow beside a missing track. The download appears in your client with the category `groovelint`, a few
 minutes after its end it is in the inbox, and then in its place. *Changes* undoes it.
+
+### Setting up NZBGet
+
+1. *Settings → Paths*: `InterDir` must not be empty, and not inside `/consume`. NZBGet downloads and unpacks there, and only
+   what is finished goes to `/consume`.
+2. *Settings → Categories → Add*, change three fields:
+
+   | Field | Value |
+   |---|---|
+   | `Name` | `groovelint` |
+   | `DestDir` | `/consume` |
+   | `Unpack` | `yes` |
+
+3. Press *Save all changes* at the bottom and then *Reload NZBGet*, or the category does not count yet.
+
+If NZBGet could not move a download, you need not download it again: remove the cause, open it under *History*, and choose
+*Post-Process Again*.
+
+### Setting up SABnzbd
+
+1. *Config → Folders*: *Temporary Download Folder* must not be inside `/consume`.
+2. *Config → Categories*, a new line:
+
+   | Field | Value |
+   |---|---|
+   | *Category* | `groovelint` |
+   | *Processing* | *+Delete* |
+   | *Folder/Path* | `/consume` |
+
+   The slash at the beginning matters. Without it, SABnzbd looks for the folder inside its own folder for finished downloads.
+3. Press *Save* in this line.
+
+If the containers run as different users of the same group, enter `775` under *Config → Folders → Permissions for completed
+downloads*, so that groovelint may move the files.
+
+### Setting up qBittorrent
+
+groovelint moves files out of the folder. A torrent that still shares them would then lack them, so here groovelint gets a
+copy:
+
+1. On the left, under *Categories*, create the category `groovelint` with a right click. As the save path, take the folder
+   where your torrents usually are, **not** `/consume`.
+2. Save this as `groovelint.sh` in the config folder of qBittorrent, and make it executable with `chmod +x groovelint.sh`:
+
+   ```sh
+   #!/bin/sh
+   # $1: category, $2: path of the finished torrent
+   [ "$1" = groovelint ] || exit 0
+   cp -r -- "$2" /consume/
+   ```
+
+3. *Options → Downloads → Run external program*: switch on *Run on torrent finished* and enter:
+
+   ```sh
+   /config/groovelint.sh "%L" "%F"
+   ```
+
+The copy needs the same space once more, until you delete the torrent.
 
 ### Which result it takes
 
@@ -1085,6 +1142,7 @@ surely right, it takes nothing.
 | none is surely the right one | Choose yourself with the magnifying glass |
 | The download is there, but nothing arrives | The client has put it into another folder: check the category in the client, and the volumes of both containers |
 | Files stay in the inbox | The page of the inbox says why: tags are missing, or the track is there already |
+| The client reports missing permissions, although the folder belongs to the right user | The container does not know the new volume yet. Create it again with `docker compose up -d --force-recreate`, restarting is not enough |
 | No permission | Both containers need the same user, see `PUID` and `PGID`, or `user` |
 
 ## Tdarr

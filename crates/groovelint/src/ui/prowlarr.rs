@@ -200,7 +200,7 @@ fn setup(app: &App, view: &View, now: &Now) -> Html {
             (one(2, html! {
                 p { (t!("The client puts finished downloads into a folder that groovelint sees as its consume folder. Both containers need the same folder of the server:")) }
                 pre .copy { (COMPOSE) }
-                p { (t!("Replace /srv/… by your paths, create the folder first, and give it to the user of both containers. Then run docker compose up -d for both.")) }
+                p { (t!("Replace /srv/… by your paths, create the folder first, and give it to the user of both containers. Then create both containers again with docker compose up -d --force-recreate, restarting them is not enough.")) }
                 p { (t!("Then tell the client that the category belongs there:")) }
                 details open { summary { strong { "NZBGet" } }
                     p { (t!("Settings → Categories, add one:")) }
@@ -214,7 +214,7 @@ fn setup(app: &App, view: &View, now: &Now) -> Html {
                 details { summary { strong { "qBittorrent" } }
                     p { (t!("groovelint moves the files out of the folder. A torrent that still shares them would then lack them, so here they are copied. Create the category groovelint with its usual folder, not /consume. Save this script as groovelint.sh in the config folder of qBittorrent and make it executable with chmod +x:")) }
                     pre .copy { (SCRIPT) }
-                    p { (t!("Then under Options → Downloads → Run external program on torrent finished:")) }
+                    p { (t!("Then under Options → Downloads → Run external program, switch on “Run on torrent finished” and enter:")) }
                     pre .copy { "/config/groovelint.sh \"%L\" \"%F\"" }
                 }
             }))
@@ -240,7 +240,7 @@ fn setup(app: &App, view: &View, now: &Now) -> Html {
                     dt { (t!("none is surely the right one")) } dd { (t!("groovelint only takes a result whose name has the artist and the title or album, and that is not larger than your limit. Everything else you choose yourself with the magnifying glass.")) }
                     dt { (t!("The download is there, but nothing arrives in groovelint")) } dd { (t!("The client has put it into another folder: check the category in the client, and the volumes of both containers.")) }
                     dt { (t!("Files stay in the inbox")) } dd { (t!("The page of the inbox says why. Often tags are missing, or the track is there already.")) }
-                    dt { (t!("The client cannot write, or groovelint cannot move")) } dd { (t!("Both containers need the same user, see PUID and PGID or user in their docker-compose.yaml.")) }
+                    dt { (t!("The client cannot write, or groovelint cannot move")) } dd { (t!("Both containers need the same user, see PUID and PGID or user in their docker-compose.yaml. If the folder has the right user already, the container does not know the new volume yet: create it again with docker compose up -d --force-recreate.")) }
                 }
             }))
         }

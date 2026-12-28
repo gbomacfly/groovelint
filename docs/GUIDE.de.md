@@ -1065,23 +1065,22 @@ services:
       - /srv/downloads/groovelint:/music/Consume
 ```
 
-Leg den Ordner vorher an und gib ihn dem Benutzer beider Container.
+Leg den Ordner vorher an und gib ihn dem Benutzer beider Container. Damit sie ihn sehen, müssen beide danach **neu angelegt**
+werden, ein Neustart mit `docker compose restart` genügt nicht:
 
-- **NZBGet:** *Settings → Categories*: `Name` groovelint, `DestDir` /consume, `Unpack` yes. Unter *Paths* darf `InterDir`
-  nicht leer sein, damit Unfertiges woanders liegt.
-- **SABnzbd:** *Config → Categories*: eine Zeile mit `groovelint`, *Processing* +Delete, *Folder/Path* /consume.
-- **qBittorrent:** groovelint holt die Dateien aus dem Ordner, einem Torrent, der sie noch verteilt, würden sie also fehlen.
-  Lass sie stattdessen kopieren: Leg die Kategorie `groovelint` mit ihrem üblichen Ordner an, speichere dies als
-  `groovelint.sh` im Config-Ordner und mach es mit `chmod +x` ausführbar:
+```sh
+docker compose up -d --force-recreate nzbget groovelint
+```
 
-  ```sh
-  #!/bin/sh
-  # $1: Kategorie, $2: Pfad des fertigen Torrents
-  [ "$1" = groovelint ] || exit 0
-  cp -r -- "$2" /consume/
-  ```
+Ob der Ordner angekommen ist, zeigt dieser Befehl. Er muss eine Zeile ausgeben:
 
-  Dann unter *Options → Downloads → Run external program on torrent finished*: `/config/groovelint.sh "%L" "%F"`
+```sh
+docker compose exec nzbget grep " /consume " /proc/mounts
+```
+
+`/consume` ist nur ein Name im Container, du kannst einen anderen nehmen. Er muss dann überall gleich sein, im Volume und in
+den Einstellungen des Clients. Die trägst du jetzt ein: [NZBGet](#nzbget-einrichten), [SABnzbd](#sabnzbd-einrichten) oder
+[qBittorrent](#qbittorrent-einrichten).
 
 ### 4. Ein Eingang
 
@@ -1093,6 +1092,64 @@ ein ganzes Album, bleiben die anderen als unklar im Eingang, und du kannst sie l
 
 Drück den Pfeil neben einem fehlenden Titel. Der Download erscheint in deinem Client mit der Kategorie `groovelint`, ein
 paar Minuten nach seinem Ende ist er im Eingang und danach an seinem Platz. *Änderungen* nimmt es zurück.
+
+### NZBGet einrichten
+
+1. *Settings → Paths*: `InterDir` darf nicht leer sein und nicht in `/consume` liegen. Dort lädt und entpackt NZBGet, erst
+   Fertiges kommt nach `/consume`.
+2. *Settings → Categories → Add*, drei Felder ändern:
+
+   | Feld | Wert |
+   |---|---|
+   | `Name` | `groovelint` |
+   | `DestDir` | `/consume` |
+   | `Unpack` | `yes` |
+
+3. Unten *Save all changes* und danach *Reload NZBGet* drücken, sonst gilt die Kategorie noch nicht.
+
+Konnte NZBGet einen Download nicht verschieben, musst du ihn nicht noch einmal laden: Behebe die Ursache, öffne ihn unter
+*History* und wähl *Post-Process Again*.
+
+### SABnzbd einrichten
+
+1. *Config → Folders*: *Temporary Download Folder* darf nicht in `/consume` liegen.
+2. *Config → Categories*, eine neue Zeile:
+
+   | Feld | Wert |
+   |---|---|
+   | *Category* | `groovelint` |
+   | *Processing* | *+Delete* |
+   | *Folder/Path* | `/consume` |
+
+   Der Schrägstrich am Anfang ist wichtig. Ohne ihn sucht SABnzbd den Ordner in seinem eigenen Ordner für fertige Downloads.
+3. *Save* in dieser Zeile drücken.
+
+Laufen die Container unter verschiedenen Benutzern derselben Gruppe, trag unter *Config → Folders → Permissions for completed
+downloads* `775` ein, damit groovelint die Dateien verschieben darf.
+
+### qBittorrent einrichten
+
+groovelint holt die Dateien aus dem Ordner. Einem Torrent, der sie noch verteilt, würden sie also fehlen. Deshalb bekommt
+groovelint hier eine Kopie:
+
+1. Leg links unter *Categories* mit einem Rechtsklick die Kategorie `groovelint` an. Als Speicherpfad nimmst du den Ordner, in
+   dem deine Torrents sonst auch liegen, **nicht** `/consume`.
+2. Speichere dies als `groovelint.sh` im Config-Ordner von qBittorrent und mach es mit `chmod +x groovelint.sh` ausführbar:
+
+   ```sh
+   #!/bin/sh
+   # $1: Kategorie, $2: Pfad des fertigen Torrents
+   [ "$1" = groovelint ] || exit 0
+   cp -r -- "$2" /consume/
+   ```
+
+3. *Options → Downloads → Run external program*: Schalte *Run on torrent finished* ein und trag ein:
+
+   ```sh
+   /config/groovelint.sh "%L" "%F"
+   ```
+
+Die Kopie braucht noch einmal so viel Platz, bis du den Torrent löschst.
 
 ### Welchen Treffer es nimmt
 
@@ -1109,6 +1166,7 @@ richtig, nimmt es nichts.
 | keiner ist sicher der richtige | Wähl selbst mit der Lupe |
 | Der Download ist da, aber nichts kommt an | Der Client hat ihn woanders abgelegt: Prüf die Kategorie im Client und die Volumes beider Container |
 | Dateien bleiben im Eingang | Die Seite des Eingangs nennt den Grund: Tags fehlen, oder den Titel gibt es schon |
+| Der Client meldet fehlende Rechte, obwohl der Ordner dem richtigen Benutzer gehört | Der Container kennt das neue Volume noch nicht. Leg ihn mit `docker compose up -d --force-recreate` neu an, ein Neustart genügt nicht |
 | Keine Rechte | Beide Container brauchen denselben Benutzer, siehe `PUID` und `PGID` oder `user` |
 
 ## Tdarr
