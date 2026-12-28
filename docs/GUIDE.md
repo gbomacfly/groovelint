@@ -1137,19 +1137,23 @@ The copy needs the same space once more, until you delete the torrent.
 
 ### If the client runs as another user
 
-The client may run as another user than groovelint. In an inbox, groovelint makes the files its own, so nothing has to be
-changed for other programs. It only has to be able to write in the folders of the client. That works if both have the same
-group:
+The client may run as another user than groovelint, and can stay that way. In an inbox, groovelint makes the files its own. But it
+has to be able to write in the folders of the client, and these often belong to the client alone. Then you see *Permission denied*
+when a file is created or moved.
+
+An additional permission (ACL) solves that for this one folder. The settings of the client and all its other folders stay as they
+are. On the server, `1000` being the user of groovelint, the first number of `user` in `docker-compose.yaml`:
 
 ```sh
-sudo chgrp -R users /srv/downloads/groovelint
-sudo chmod -R g+rwX /srv/downloads/groovelint
-sudo find /srv/downloads/groovelint -type d -exec chmod g+s {} +
+sudo setfacl -R -m u:1000:rwX /srv/downloads/groovelint
+sudo setfacl -R -d -m u:1000:rwX /srv/downloads/groovelint
 ```
 
-For groovelint, the group is the second number of `user` in `docker-compose.yaml`; `getent group users` shows it. The client
-must also create folders in which the group may write: in NZBGet, that is *Settings → Security → UMask* `002`, in SABnzbd
-`775`.
+The first line is for what is there already, the second for everything the client puts there later. Then choose *Once more* in the
+inbox. If `setfacl` is missing, install the package `acl`.
+
+If the drive says *Operation not supported*, it knows no such permissions. Then give both containers the same group, and let the client
+create folders in which the group may write: in NZBGet with *Settings → Security → UMask* `002`, in SABnzbd with `775`.
 
 ### Which result it takes
 

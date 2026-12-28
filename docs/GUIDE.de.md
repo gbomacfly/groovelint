@@ -1162,19 +1162,24 @@ Die Kopie braucht noch einmal so viel Platz, bis du den Torrent löschst.
 
 ### Wenn der Client unter einem anderen Benutzer läuft
 
-Der Client darf unter einem anderen Benutzer laufen als groovelint. Im Eingang macht groovelint die Dateien zu seinen eigenen,
-für andere Programme musst du also nichts umstellen. Es muss nur in die Ordner des Clients schreiben können. Das klappt, wenn
-beide dieselbe Gruppe haben:
+Der Client darf unter einem anderen Benutzer laufen als groovelint, und das kann so bleiben. Im Eingang macht groovelint die Dateien
+zu seinen eigenen. Es muss aber in die Ordner des Clients schreiben können, und die gehören oft ihm allein. Dann steht beim
+Anlegen oder Verschieben einer Datei *Permission denied*.
+
+Ein zusätzliches Recht (ACL) löst das nur für diesen einen Ordner. Die Einstellungen des Clients und alle seine anderen Ordner
+bleiben, wie sie sind. Auf dem Server, wobei `1000` der Benutzer von groovelint ist, die erste Zahl von `user` in der
+`docker-compose.yaml`:
 
 ```sh
-sudo chgrp -R users /srv/downloads/groovelint
-sudo chmod -R g+rwX /srv/downloads/groovelint
-sudo find /srv/downloads/groovelint -type d -exec chmod g+s {} +
+sudo setfacl -R -m u:1000:rwX /srv/downloads/groovelint
+sudo setfacl -R -d -m u:1000:rwX /srv/downloads/groovelint
 ```
 
-Bei groovelint ist die Gruppe die zweite Zahl von `user` in der `docker-compose.yaml`, `getent group users` zeigt sie. Der
-Client muss außerdem Ordner anlegen, in die die Gruppe schreiben darf: Bei NZBGet ist das *Settings → Security → UMask* `002`,
-bei SABnzbd `775`.
+Die erste Zeile gilt für alles, was schon da ist, die zweite für alles, was der Client später dort ablegt. Drück danach im Eingang
+auf *Noch einmal*. Fehlt `setfacl`, installiere das Paket `acl`.
+
+Meldet das Laufwerk *Operation not supported*, kennt es solche Rechte nicht. Dann gib beiden Containern dieselbe Gruppe und lass den
+Client Ordner anlegen, in die die Gruppe schreiben darf: bei NZBGet mit *Settings → Security → UMask* `002`, bei SABnzbd mit `775`.
 
 ### Welchen Treffer es nimmt
 
