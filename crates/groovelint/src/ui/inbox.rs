@@ -118,8 +118,11 @@ pub fn page(app: &App, view: &View, contents: &[Content], state: &Now) -> Html {
                         h2 { (visible(&i.folder)) @if i.paused { " " span .muted { (t!("(paused)")) } } }
                         ul .rules-of { @for r in rules(c, i) { li { (visible(&r)) } } }
                         p {
-                            @if content.waiting == 0 && content.unclear.is_empty() && content.back.is_empty() { span .muted { (t!("Empty.")) } }
+                            @if content.waiting == 0 && content.unfinished == 0 && content.unclear.is_empty() && content.back.is_empty() { span .muted { (t!("Empty.")) } }
                             @if i.paused && content.waiting > 0 { (t!("{} files", content.waiting)) } @else if content.waiting > 0 { (t!("{} file waits until nothing has changed for {} min.|{} files wait until nothing has changed for {} min.", content.waiting, i.quiet_minutes)) }
+                        }
+                        @if content.unfinished > 0 {
+                            p .muted { (t!("{} file belongs to a download that is not finished or has failed (_UNPACK_… or _FAILED_…) and stays there.|{} files belong to downloads that are not finished or have failed (_UNPACK_… or _FAILED_…) and stay there.", content.unfinished)) }
                         }
                         @if !content.unclear.is_empty() {
                             h3 { (t!("Unclear: {}", content.unclear.len())) }

@@ -1,5 +1,7 @@
 # Contributing
 
+**English** · [Deutsch](CONTRIBUTING.de.md)
+
 Thank you for helping. You need not be a programmer for that.
 
 ## Without programming
@@ -42,6 +44,9 @@ What matters here, in this order:
 Texts in the web UI go through `t!("…")`. After adding some, run
 `GROOVELINT_UPDATE_TEXTS=1 cargo test -p groovelint --test texts` and fill in the new lines in `locales/de.toml`, or say
 that you do not speak German.
+
+The documents are there in English and German, `X.md` and `X.de.md`. If you change one, change the other as well, or say that it is
+still missing.
 
 Most of the code was written by an AI, and AI is welcome for contributions, too. You are responsible for what you send:
 read it, try it out, and say so in the pull request.

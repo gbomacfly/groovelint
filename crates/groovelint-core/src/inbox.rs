@@ -180,6 +180,17 @@ pub fn of<'a>(inboxes: &'a [Inbox], path: &Path) -> Option<&'a Inbox> {
     all.max_by_key(|i| Path::new(&i.folder).components().count())
 }
 
+/// Whether a file lies in a folder in which a download client is still at work, or has given
+/// up: `_UNPACK_…` and `_FAILED_…` of SABnzbd, `_unpack` of NZBGet. SABnzbd takes the
+/// beginning away when all is well.
+pub fn is_unfinished(path: &Path) -> bool {
+    let folders = path.parent().into_iter().flatten();
+    folders.into_iter().any(|c| {
+        let name = c.to_string_lossy();
+        name.starts_with("_UNPACK_") || name.starts_with("_FAILED_") || name == "_unpack"
+    })
+}
+
 /// Changes of the tags of these files. Those that cannot be changed are left alone: the
 /// place may still be clear.
 pub fn tags(library: &Path, files: &[&File], inbox: &Inbox, config: &Config) -> Vec<Plan> {
@@ -310,6 +321,16 @@ mod tests {
         assert_eq!(at("New/Techno/a.mp3"), Some("New/Techno"));
         assert_eq!(at("New/_unclear/a.mp3"), None);
         assert_eq!(at("Newer/a.mp3"), None);
+        for (path, yes) in [
+            ("New/_UNPACK_Ann - Moon/a.mp3", true),
+            ("New/_FAILED_Ann - Moon/CD 1/a.mp3", true),
+            ("New/_unpack/a.mp3", true),
+            ("New/Ann - Moon/a.mp3", false),
+            ("New/_unpacked/a.mp3", false),
+            ("New/_FAILED_a.mp3", false),
+        ] {
+            assert_eq!(is_unfinished(Path::new(path)), yes, "{path}");
+        }
     }
 
     #[test]

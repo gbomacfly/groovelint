@@ -750,7 +750,8 @@ fills in the tags and sorts it. *Inbox* in the menu creates one; there can be se
 **What happens**, in this order:
 
 1. groovelint waits until nothing has changed in the folder of an album for a few minutes. As long as there are
-   files such as `.part`, it waits as well.
+   files such as `.part`, it waits as well. It leaves folders called `_UNPACK_…` and `_FAILED_…` alone: SABnzbd is still at
+   work on the former, the latter have failed.
 2. Missing tags come from the file names, with a pattern of your own or automatically. Then the steps of an action
    group run, if you have chosen one.
 3. Files without a genre get the one of the inbox, and old genres become the new ones: first by the list of the

@@ -1,5 +1,7 @@
 # Translating groovelint
 
+**English** · [Deutsch](TRANSLATING.de.md)
+
 The texts of the web UI are in [`locales/`](https://github.com/gbomacfly/groovelint/tree/main/locales), one file
 per language. English is in the source itself, German is complete. You need neither Rust nor a build to add a
 language or to change single words.

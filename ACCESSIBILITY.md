@@ -1,5 +1,7 @@
 # Accessibility
 
+**English** · [Deutsch](ACCESSIBILITY.de.md)
+
 groovelint should be usable by everybody, whatever they see with or type on. The goal is
 [WCAG 2.2](https://www.w3.org/TR/WCAG22/), level AA. Nobody has certified that.
 

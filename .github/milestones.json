@@ -531,6 +531,16 @@
         "title": "Keep the selected track when sorting moves it to another page",
         "body": "In the file browser, a selected track stays selected after sorting only if it is on the same page of the list. In long lists it can end up on another one.",
         "done": true
+      },
+      {
+        "title": "Leave unfinished and failed downloads in an inbox alone",
+        "body": "SABnzbd unpacks into `_UNPACK_…` and leaves what has failed in `_FAILED_…`. An inbox takes files from there, so half an album can be sorted.",
+        "done": true
+      },
+      {
+        "title": "All documents in German",
+        "body": "Changelog, security, contributing, code of conduct, accessibility and translating, beside README and guide.",
+        "done": true
       }
     ]
   },

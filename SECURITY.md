@@ -1,5 +1,7 @@
 # Security
 
+**English** · [Deutsch](SECURITY.de.md)
+
 ## Reporting a problem
 
 Please report security problems privately, not as a public issue:

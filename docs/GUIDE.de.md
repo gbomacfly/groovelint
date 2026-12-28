@@ -772,7 +772,8 @@ z. B. `Eingang/Techno` und `Eingang/Alben`, jeder mit eigenen Regeln. Liegt eine
 **Was passiert**, in dieser Reihenfolge:
 
 1. groovelint wartet, bis sich im Ordner eines Albums ein paar Minuten nichts geändert hat. Solange dort Dateien
-   wie `.part` liegen, wartet es auch.
+   wie `.part` liegen, wartet es auch. Ordner namens `_UNPACK_…` und `_FAILED_…` lässt es liegen: An den einen arbeitet
+   SABnzbd noch, die anderen sind fehlgeschlagen.
 2. Fehlende Tags kommen aus den Dateinamen, mit eigenem Muster oder automatisch. Danach laufen die Schritte einer
    Aktionsgruppe, wenn du eine gewählt hast.
 3. Dateien ohne Genre bekommen das des Eingangs, und alte Genres werden zu den neuen: zuerst nach der Liste des
@@ -1694,7 +1695,7 @@ language = "Deutsch"
 ```
 
 Links steht der englische Text, rechts deiner. Alle Texte und wie man eine ganze Sprache beisteuert, stehen in
-[Translating](TRANSLATING.md) (englisch). Für die Texte über Künstler und Alben aus dem Netz gibt es eine eigene
+[Übersetzen](TRANSLATING.de.md). Für die Texte über Künstler und Alben aus dem Netz gibt es eine eigene
 Einstellung unter *Einstellungen → Infos aus dem Internet*.
 
 ## Backup und Umzug
@@ -1729,7 +1730,7 @@ stellst es vor dem ersten Start wieder her. Die Undo-Historie passt nur, wenn di
 denselben Pfad hat; lass also die rechte Seite des Volumes gleich, z. B. `:/music`.
 
 Ändert ein Update die Datenbank, kann eine ältere Version sie nicht mehr öffnen; das steht dann im
-[Changelog](../CHANGELOG.md). Willst du zurückkönnen, mach vorher ein Backup:
+[Changelog](../CHANGELOG.de.md). Willst du zurückkönnen, mach vorher ein Backup:
 `docker exec groovelint /groovelint backup`.
 
 ## Was ins Internet geht
@@ -1842,4 +1843,4 @@ nicht brauchst.
 
 **Etwas stimmt nicht.** Eröffne bitte ein [Issue](https://github.com/gbomacfly/groovelint/issues) mit der
 Version aus der oberen Leiste und den Zeilen aus `docker compose logs groovelint`. Sicherheitsprobleme:
-siehe [SECURITY.md](../SECURITY.md).
+siehe [SECURITY.de.md](../SECURITY.de.md).

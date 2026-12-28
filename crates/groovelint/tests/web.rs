@@ -4742,6 +4742,41 @@ fn inbox_as_consume_folder() {
     assert!(s.get("/changes").body.contains("recognized by sound"));
 }
 
+/// SABnzbd unpacks into `_UNPACK_…` and renames the folder when all is well, or to `_FAILED_…`.
+#[test]
+fn inbox_leaves_unfinished_downloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let put = |folder: &str, title: &str| {
+        let folder = dir.path().join("music/Consume").join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        let file = folder.join("1.mp3");
+        fs::write(&file, SILENCE).unwrap();
+        let tags = [(Field::Title, title), (Field::Artist, "Ann")];
+        edit::write(&file, 1, &tags.map(|(f, v)| (f, vec![v.to_owned()])).into()).unwrap();
+    };
+    put("_UNPACK_Ann - Moon", "Moon");
+    put("_FAILED_Ann - Sun", "Sun");
+    put("Ann - Star", "Star");
+    let music = dir.path().join("music").canonicalize().unwrap();
+    let text = format!(
+        "writable = [{:?}]\n[sort]\nsingle = \"<artist>/<title>\"\n[[inbox]]\nfolder = \"Consume\"\n\
+         quiet_minutes = 0\n",
+        music.to_str().unwrap()
+    );
+    fs::write(dir.path().join("groovelint.toml"), text).unwrap();
+    let s = Server::start_in(dir);
+    let sorted = |title: &str| s.music().join(format!("Ann/{title}.mp3"));
+    wait_for("the finished one is sorted", || sorted("Star").exists());
+    s.wait_until_idle();
+    assert!(!sorted("Moon").exists() && !sorted("Sun").exists());
+    assert!(s.get("/inbox").body.contains("2 files belong to downloads"));
+    let inbox = s.music().join("Consume");
+    fs::rename(inbox.join("_UNPACK_Ann - Moon"), inbox.join("Ann - Moon")).unwrap();
+    wait_for("sorted under its real name", || sorted("Moon").exists());
+    s.wait_until_idle();
+    assert!(inbox.join("_FAILED_Ann - Sun/1.mp3").exists());
+}
+
 /// Files for Jellyfin, Emby and Kodi: with preview and undo, and never over those of others.
 #[test]
 fn nfo_files() {

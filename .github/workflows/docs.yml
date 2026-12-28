@@ -3,9 +3,9 @@ name: docs
 on:
   push:
     branches: [main]
-    paths: [README*.md, SECURITY.md, CHANGELOG.md, docs/**, .github/workflows/docs.yml]
+    paths: ["*.md", docs/**, .github/workflows/docs.yml]
   pull_request:
-    paths: [README*.md, SECURITY.md, CHANGELOG.md, docs/**, .github/workflows/docs.yml]
+    paths: ["*.md", docs/**, .github/workflows/docs.yml]
   workflow_dispatch:
 
 permissions:

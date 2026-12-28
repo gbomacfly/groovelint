@@ -1,7 +1,20 @@
 # Changelog
 
+**English** · [Deutsch](CHANGELOG.de.md)
+
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
+
+## [0.20.1] - 2026-12-28
+
+### Added
+- The guide sets up NZBGet, SABnzbd and qBittorrent step by step, each in a section of its own. It and *Settings → Prowlarr* now say
+  that a container has to be created again before it knows a new volume. (#134)
+- Changelog, security, contributing, code of conduct, accessibility and translating are there in German, too. (#143)
+
+### Fixed
+- An *Inbox* leaves folders alone in which SABnzbd or NZBGet is still at work, or whose download has failed (`_UNPACK_…`,
+  `_FAILED_…`, `_unpack`). Until now, half an album could be sorted. The page says how many files are there. (#142)
 
 ## [0.20.0] - 2026-12-28
 

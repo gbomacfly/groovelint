@@ -12,7 +12,7 @@
 [![Docker](https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ed?logo=docker&logoColor=white)](https://github.com/gbomacfly/groovelint/pkgs/container/groovelint)
 [![Anleitung](https://img.shields.io/badge/Anleitung-online-0b6b5d)](https://gbomacfly.github.io/groovelint/)
 [![Rust](https://img.shields.io/badge/made%20with-Rust-b7410e?logo=rust)](Cargo.toml)
-[![Sprachen](https://img.shields.io/badge/Sprachen-Deutsch%20%7C%20English-555)](docs/TRANSLATING.md)
+[![Sprachen](https://img.shields.io/badge/Sprachen-Deutsch%20%7C%20English-555)](docs/TRANSLATING.de.md)
 [![Lizenz](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 [English](README.md) · **Deutsch**
@@ -534,17 +534,17 @@ Für `docker-compose.yaml`. Auf der Kommandozeile gibt es die meisten auch als O
 ### Sprache
 
 Die Web-UI gibt es auf Deutsch und Englisch, umschaltbar im Menü unter *Einstellungen*. Weitere Sprachen und eigene
-Wörter kommen aus Dateien im Ordner `locales` neben der Konfiguration, siehe [Translating](docs/TRANSLATING.md)
-(englisch). Übersetzungen sind willkommen, dafür braucht es kein Rust.
+Wörter kommen aus Dateien im Ordner `locales` neben der Konfiguration, siehe [Übersetzen](docs/TRANSLATING.de.md).
+Übersetzungen sind willkommen, dafür braucht es kein Rust.
 
 ## Sicherheit
 
-[SECURITY.md](SECURITY.md) (englisch) beschreibt, wie du Probleme meldest und worauf du beim
+[SECURITY.de.md](SECURITY.de.md) beschreibt, wie du Probleme meldest und worauf du beim
 Betrieb achten solltest. Setz ein Passwort, bevor andere groovelint erreichen, und stell es nicht direkt ins Internet.
 
 ## Entwicklung
 
-Hilfe ist willkommen, auch ohne Programmieren: siehe [CONTRIBUTING.md](CONTRIBUTING.md) (englisch). Fragen und Ideen gehören in
+Hilfe ist willkommen, auch ohne Programmieren: siehe [CONTRIBUTING.de.md](CONTRIBUTING.de.md). Fragen und Ideen gehören in
 die [Discussions](https://github.com/gbomacfly/groovelint/discussions), Deutsch ist dort völlig in Ordnung.
 
 ```sh

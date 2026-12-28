@@ -1,5 +1,7 @@
 # Code of conduct
 
+**English** · [Deutsch](CODE_OF_CONDUCT.de.md)
+
 groovelint is a spare-time project for people who like their music in order. Everybody is welcome here, whatever they
 know, wherever they come from and whoever they are.
 

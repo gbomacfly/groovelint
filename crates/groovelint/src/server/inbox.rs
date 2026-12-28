@@ -287,9 +287,11 @@ struct Here<'a> {
 }
 
 impl Here<'_> {
-    /// In the inbox itself.
+    /// In the inbox itself, without what a download client has not finished.
     fn inside(&self, config: &Config) -> Vec<File> {
-        let mine = |f: &&File| core::of(&config.inbox, &f.path) == Some(self.inbox);
+        let mine = |f: &&File| {
+            core::of(&config.inbox, &f.path) == Some(self.inbox) && !core::is_unfinished(&f.path)
+        };
         self.all.iter().filter(mine).cloned().collect()
     }
 
@@ -592,6 +594,8 @@ fn start(app: &App, title: &str, plans: &[Plan]) -> Result<bool> {
 #[derive(Default)]
 pub struct Content {
     pub waiting: usize,
+    /// In folders of downloads that are not finished or have failed.
+    pub unfinished: usize,
     /// Library, path and reason.
     pub unclear: Vec<(i64, PathBuf, String)>,
     pub back: Vec<(i64, PathBuf)>,
@@ -612,6 +616,10 @@ fn contents(app: &App, config: &Config) -> Result<Vec<Content>> {
                 files.extend(aside.into_iter().filter(mine));
             }
             for f in files {
+                if core::is_unfinished(&f.path) {
+                    c.unfinished += 1;
+                    continue;
+                }
                 match stages.get(&f.uid) {
                     Some((Stage::Unclear, why)) => c.unclear.push((lib.id, f.path, why.clone())),
                     Some((Stage::Done, _)) if inbox.sort == Target::Stay => {}
@@ -746,7 +754,8 @@ fn show(app: &App, config: &Config, inbox: &Inbox) -> Result<Vec<(i64, Outcome)>
     inboxes.push(inbox.clone());
     for lib in &app.libraries {
         let all = lock(&app.db).files(lib.id)?;
-        let mine = |f: &&File| core::of(&inboxes, &f.path) == Some(inbox);
+        let mine =
+            |f: &&File| core::of(&inboxes, &f.path) == Some(inbox) && !core::is_unfinished(&f.path);
         let some: HashSet<PathBuf> = all
             .iter()
             .filter(mine)

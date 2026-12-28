@@ -33,8 +33,8 @@ BOOKS = {
         overview="Überblick",
         skip=["Sicherheit", "Entwicklung", "Lizenz"],
         parts=("Einrichten", "Anleitung", "Mehr"),
-        more=[("Roadmap", "docs/ROADMAP.de.md"), ("Übersetzen (englisch)", "docs/TRANSLATING.md"),
-              ("Sicherheit (englisch)", "SECURITY.md"), ("Changelog (englisch)", "CHANGELOG.md")],
+        more=[("Roadmap", "docs/ROADMAP.de.md"), ("Mitmachen", "CONTRIBUTING.de.md"), ("Übersetzen", "docs/TRANSLATING.de.md"),
+              ("Barrierefreiheit", "ACCESSIBILITY.de.md"), ("Sicherheit", "SECURITY.de.md"), ("Changelog", "CHANGELOG.de.md")],
     ),
 }
 
@@ -48,6 +48,23 @@ def slug(text):
 def outside_code(text, change):
     parts = re.split(r"(^```.*?^```$)", text, flags=re.S | re.M)
     return "".join(p if i % 2 else change(p) for i, p in enumerate(parts))
+
+
+def without_choice(text):
+    """The choice of the language at the top belongs to GitHub, the website has its own."""
+    return re.sub(r"^(\*\*English\*\* · \[Deutsch\]|\[English\]).*\n\n", "", text, count=1, flags=re.M)
+
+
+def same_versions():
+    """Every version has to be in both changelogs, with the same issues."""
+    def of(file):
+        text = (ROOT / file).read_text()
+        parts = re.split(r"^## \[([^]]+)\]", text, flags=re.M)[1:]
+        return {v: sorted(re.findall(r"#\d+", t)) for v, t in zip(parts[::2], parts[1::2])}
+    en, de = of("CHANGELOG.md"), of("CHANGELOG.de.md")
+    bad = [v for v in {**en, **de} if en.get(v) != de.get(v)]
+    if bad:
+        sys.exit("CHANGELOG.md and CHANGELOG.de.md differ in: " + ", ".join(bad))
 
 
 def sections(text):
@@ -107,7 +124,7 @@ def book(code, b, out):
         toc[1].append(page)
     for title, file in b["more"]:
         page = f"{Path(file).stem.split('.')[0].lower()}.md"
-        add(page, file, title, (ROOT / file).read_text())
+        add(page, file, title, without_choice((ROOT / file).read_text()))
         toc[2].append(page)
 
     for page, file, text in pages:
@@ -190,6 +207,7 @@ def check(out):
 
 
 def main():
+    same_versions()
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "target/site").resolve()
     shutil.rmtree(out, ignore_errors=True)
     for code, b in BOOKS.items():
