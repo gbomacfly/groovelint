@@ -150,7 +150,15 @@ pub fn scan(
     db.sync_covers(library.id, &found.covers, pixels, unlisted)?;
     // a sheet that cannot be read says nothing
     let sheet = |p: &Path| cue::read(root, p).map_or_else(|_| Sheet::default(), |s| s.0);
-    db.sync_cues(library.id, &found.cues, &found.audio, sheet, unlisted)?;
+    let embedded_sheet = |p: &Path| cue::read_embedded(root, p);
+    db.sync_cues(
+        library.id,
+        &found.cues,
+        &found.audio,
+        sheet,
+        embedded_sheet,
+        unlisted,
+    )?;
 
     Ok(Summary {
         files: found.audio.len(),
@@ -277,5 +285,36 @@ mod tests {
         assert_eq!(new, old);
         let again = scan(&mut db, &library, false, |_, _| ()).unwrap();
         assert_eq!((again.read, again.unchanged), (0, 1));
+    }
+    #[test]
+    fn embedded_cuesheet_is_attached_and_not_duplicated_by_a_file_sheet() {
+        const FLAC: &[u8] = include_bytes!("../../testlib/fixtures/silence.flac");
+        const CUE: &str = "FILE \"original.wav\" WAVE\nTRACK 01 AUDIO\nTITLE \"One\"\nINDEX 01 00:00:00\nTRACK 02 AUDIO\nTITLE \"Two\"\nINDEX 01 03:00:00\n";
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Album.flac");
+        fs::write(&path, FLAC).unwrap();
+
+        let field = crate::edit::Field::other("CUESHEET").unwrap();
+        let mut fields = std::collections::BTreeMap::new();
+        fields.insert(field, vec![CUE.to_owned()]);
+        crate::edit::write(&path, 1, &fields).unwrap();
+
+        let mut db = Db::in_memory().unwrap();
+        let library = db.add_library(dir.path()).unwrap();
+        scan(&mut db, &library, false, |_, _| ()).unwrap();
+        let first = db.files(library.id).unwrap();
+        assert_eq!(first.len(), 1);
+        assert_eq!(first[0].sheet.as_ref().map(|s| s.tracks), Some(2));
+        assert_eq!(
+            first[0].sheet.as_ref().and_then(|s| s.names.as_deref()),
+            Some("Album.flac")
+        );
+
+        fs::write(dir.path().join("Album.cue"), CUE).unwrap();
+        let summary = scan(&mut db, &library, false, |_, _| ()).unwrap();
+        let second = db.files(library.id).unwrap();
+        assert_eq!(second.len(), 1);
+        assert_eq!(second[0].sheet.as_ref().map(|s| s.tracks), Some(2));
+        assert_eq!(summary.cues, vec![PathBuf::from("Album.cue")]);
     }
 }
