@@ -10,7 +10,8 @@
 [![CI](https://github.com/gbomacfly/groovelint/actions/workflows/ci.yml/badge.svg)](https://github.com/gbomacfly/groovelint/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/gbomacfly/groovelint)](https://github.com/gbomacfly/groovelint/releases)
 [![crates.io](https://img.shields.io/crates/v/groovelint.svg)](https://crates.io/crates/groovelint)
-[![Docker](https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ed?logo=docker&logoColor=white)](https://github.com/gbomacfly/groovelint/pkgs/container/groovelint)
+[![Docker](https://img.shields.io/badge/ghcr.io-groovelint-blue.svg?logo=docker&logoColor=white)](https://github.com/gbomacfly/groovelint/pkgs/container/groovelint)
+[![Docker Hub](https://img.shields.io/badge/Docker%20Hub-gbomacfly%2Fgroovelint-blue.svg?logo=docker&logoColor=white)](https://hub.docker.com/r/gbomacfly/groovelint)
 [![Anleitung](https://img.shields.io/badge/Anleitung-online-0b6b5d)](https://gbomacfly.github.io/groovelint/)
 [![Rust](https://img.shields.io/badge/made%20with-Rust-b7410e?logo=rust)](Cargo.toml)
 [![Sprachen](https://img.shields.io/badge/Sprachen-Deutsch%20%7C%20English-555)](docs/TRANSLATING.de.md)
@@ -100,7 +101,7 @@ Danach `http://<host>:3230` öffnen. Der Benutzer in `docker-compose.yaml` (1000
 `config` und `backup` schreiben und die Musik lesen können. Die Musik ist nur lesend eingebunden.
 Wie groovelint Dateien ändern darf, steht unter [Dateien ändern](#dateien-ändern).
 
-Dieselben Images gibt es auf Docker Hub: `gbomacfly/groovelint`.
+Dieselben Images gibt es auf [Docker Hub](https://hub.docker.com/r/gbomacfly/groovelint): `gbomacfly/groovelint`.
 
 > [!IMPORTANT]
 > Ohne Passwort kann jeder in deinem Netz groovelint benutzen. Setz eins unter
