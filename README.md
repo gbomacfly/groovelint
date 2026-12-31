@@ -110,21 +110,27 @@ The same images are on Docker Hub: `gbomacfly/groovelint`.
 | | |
 |---|---|
 | Mac | `brew install gbomacfly/tap/groovelint` |
-| Debian, Ubuntu, Proxmox container | the `.deb` from the [releases](https://github.com/gbomacfly/groovelint/releases), see below |
+| Debian, Ubuntu, Proxmox container | `apt install groovelint` from the [package source](https://github.com/gbomacfly/apt), see below |
 | With Rust | `cargo binstall groovelint` gets the finished program, `cargo install --locked groovelint` compiles it (needs a C compiler) |
 | Anything else | programs for Linux and macOS from the [releases](https://github.com/gbomacfly/groovelint/releases) |
 
-Then `groovelint serve ~/Music` starts it, and `http://127.0.0.1:3230` opens it. The `.deb` brings a systemd service along:
+Then `groovelint serve ~/Music` starts it, and `http://127.0.0.1:3230` opens it. On Debian and
+Ubuntu, a systemd service comes along, and updates with `apt upgrade`. The package source is the same as for
+[WatchYourLAN](https://github.com/gbomacfly/WatchYourLAN) and [rbtop](https://github.com/gbomacfly/rbtop): if you have it already, start with `apt update`.
 
 ```sh
-sudo apt install ./groovelint_*_amd64.deb   # or arm64
-sudo vim /etc/default/groovelint            # your music folder, and who may open the web UI
+sudo install -d -m 755 /etc/apt/keyrings
+sudo curl -fsSLo /etc/apt/keyrings/gbomacfly.asc https://gbomacfly.github.io/apt/gbomacfly.asc
+sudo curl -fsSLo /etc/apt/sources.list.d/gbomacfly.sources https://gbomacfly.github.io/apt/gbomacfly.sources
+sudo apt update && sudo apt install groovelint
+sudo vim /etc/default/groovelint   # your music folder, and who may open the web UI
 sudo systemctl enable --now groovelint
 ```
 
 It runs as the user `groovelint`, who must be able to read your music, and to write it if groovelint is to change files. To
 run it as somebody else, `sudo systemctl edit groovelint` and enter `[Service]` and `User=name`. The database is in
-`/var/lib/groovelint` and stays when you remove the package. For an update, install the newer `.deb`.
+`/var/lib/groovelint` and stays when you remove the package. Without the package source, install the
+`.deb` from the [releases](https://github.com/gbomacfly/groovelint/releases), also for each update.
 
 ## Compared with others
 

@@ -60,6 +60,7 @@ macOS programs the Homebrew tap. Each of these secrets switches on one place, wi
 |---|---|
 | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Docker Hub, an access token that may read and write |
 | `TAP_KEY` | the private half of a deploy key of `homebrew-tap` |
+| `APT_KEY` | the private half of a deploy key of [`apt`](https://github.com/gbomacfly/apt), the package source for Debian and Ubuntu |
 
 crates.io needs no secret: both crates trust the workflow `ci.yml` of this repository (*Settings → Trusted Publishing* there).
 

@@ -63,6 +63,7 @@ ausgelassen:
 |---|---|
 | `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Docker Hub, ein Access Token, das lesen und schreiben darf |
 | `TAP_KEY` | der private Teil eines Deploy Keys von `homebrew-tap` |
+| `APT_KEY` | der private Teil eines Deploy Keys von [`apt`](https://github.com/gbomacfly/apt), der Paketquelle für Debian und Ubuntu |
 
 crates.io braucht kein Secret: Beide Crates vertrauen dem Workflow `ci.yml` dieses Repositorys (dort *Settings → Trusted
 Publishing*).

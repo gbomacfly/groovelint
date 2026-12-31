@@ -5,6 +5,12 @@
 All notable changes to groovelint. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- A [package source for apt](https://github.com/gbomacfly/apt), the same as for [WatchYourLAN](https://github.com/gbomacfly/WatchYourLAN) and [rbtop](https://github.com/gbomacfly/rbtop): on Debian,
+  Ubuntu and Proxmox VE, `apt upgrade` now updates groovelint, too.
+
 ## [0.21.1] - 2026-12-28
 
 ### Added

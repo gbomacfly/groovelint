@@ -386,6 +386,7 @@ services:
 | Release-Binaries (Linux statisch, macOS) | v0.1 |
 | Docker Compose | v0.2 |
 | Homebrew-Tap, `.deb` mit systemd-Dienst, crates.io / `cargo binstall` | v0.20 |
+| Paketquelle für apt (`gbomacfly/apt`), gemeinsam mit WatchYourLAN und rbtop | nach v0.21.1 |
 | AUR, Skript für Proxmox-LXC | geplant für v1.5 |
 
 ## Was die bliss-Nutzer wollten

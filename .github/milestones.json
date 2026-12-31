@@ -675,6 +675,11 @@
         "done": true
       },
       {
+        "title": "Package source for apt",
+        "body": "For Debian, Ubuntu and Proxmox VE, so that updates come with apt upgrade. A signed archive in gbomacfly/apt, so that one address is enough for WatchYourLAN, groovelint and rbtop.",
+        "done": true
+      },
+      {
         "title": "Images on Docker Hub",
         "body": "Many look for images only there. The same tags as on ghcr.io, for every release.",
         "done": true

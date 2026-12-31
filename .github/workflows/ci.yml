@@ -103,6 +103,17 @@ jobs:
       - run: shellcheck bench/*.sh .github/*.sh packaging/*/*.sh packaging/deb/{postinst,prerm,postrm}
       - run: docker compose config --quiet
 
+  # The packages are in the release, the package source gbomacfly/apt gets them from there.
+  # Without the secret APT_KEY, nothing happens.
+  apt:
+    if: github.ref_type == 'tag' && github.repository == 'gbomacfly/groovelint'
+    needs: [linux, lint]
+    permissions:
+      contents: read
+    uses: gbomacfly/apt/.github/workflows/announce.yml@main
+    secrets:
+      APT_KEY: ${{ secrets.APT_KEY }}
+
   # Last, because a version on crates.io can never be taken back.
   # Trusted Publishing: no stored token. crates.io trusts this workflow (ci.yml) and
   # gives it a token for this run, which the action revokes when the job ends.
