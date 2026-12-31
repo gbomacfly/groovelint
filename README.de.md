@@ -9,6 +9,7 @@
 
 [![CI](https://github.com/gbomacfly/groovelint/actions/workflows/ci.yml/badge.svg)](https://github.com/gbomacfly/groovelint/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/gbomacfly/groovelint)](https://github.com/gbomacfly/groovelint/releases)
+[![crates.io](https://img.shields.io/crates/v/groovelint.svg)](https://crates.io/crates/groovelint)
 [![Docker](https://img.shields.io/badge/docker-amd64%20%7C%20arm64-2496ed?logo=docker&logoColor=white)](https://github.com/gbomacfly/groovelint/pkgs/container/groovelint)
 [![Anleitung](https://img.shields.io/badge/Anleitung-online-0b6b5d)](https://gbomacfly.github.io/groovelint/)
 [![Rust](https://img.shields.io/badge/made%20with-Rust-b7410e?logo=rust)](Cargo.toml)

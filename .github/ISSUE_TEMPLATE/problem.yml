@@ -1,24 +1,28 @@
-name: Problem
-description: Something does not work, or a message is wrong
+name: Problem / Fehler melden
+description: Something does not work, or a message is wrong. / Etwas geht nicht, oder eine Meldung stimmt nicht.
+labels: [bug]
 body:
+  - type: markdown
+    attributes:
+      value: English or German, both are fine. / Deutsch oder Englisch, beides ist in Ordnung.
   - type: textarea
     attributes:
-      label: What happened, and what did you expect?
+      label: What happened, and what did you expect? / Was ist passiert, und was hast du erwartet?
     validations:
       required: true
   - type: input
     attributes:
       label: Version
-      description: Shown next to the name at the top of every page
+      description: Shown next to the name at the top of every page / Steht oben auf jeder Seite neben dem Namen
     validations:
       required: true
   - type: input
     attributes:
       label: Installation
-      placeholder: Docker, or a binary on Linux or macOS
+      placeholder: Docker, .deb, Homebrew, cargo, ...
   - type: textarea
     attributes:
-      label: The last lines of the log
+      label: The last lines of the log / Die letzten Zeilen des Logs
       description: docker compose logs --tail 50 groovelint
       render: text
   - type: markdown
@@ -26,3 +30,6 @@ body:
       value: |
         Please do not attach music that you may not share. Security problems belong
         [here](https://github.com/gbomacfly/groovelint/security/advisories/new), not in a public issue.
+
+        Bitte keine Musik anhängen, die du nicht weitergeben darfst. Sicherheitslücken gehören
+        [hierher](https://github.com/gbomacfly/groovelint/security/advisories/new), nicht in ein öffentliches Issue.

@@ -23,7 +23,7 @@ BOOKS = {
         overview="Overview",
         skip=["Security", "Development", "License"],
         parts=("Setting up", "User guide", "More"),
-        more=[("Contributing", "CONTRIBUTING.md"), ("Translating", "docs/TRANSLATING.md"), ("Accessibility", "ACCESSIBILITY.md"),
+        more=[("Roadmap", "docs/ROADMAP.md"), ("Contributing", "CONTRIBUTING.md"), ("Translating", "docs/TRANSLATING.md"), ("Accessibility", "ACCESSIBILITY.md"),
               ("Security", "SECURITY.md"), ("Changelog", "CHANGELOG.md")],
     ),
     "de": dict(

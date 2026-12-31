@@ -1,8 +1,8 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Questions and ideas
+  - name: Question or idea / Frage oder Idee
     url: https://github.com/gbomacfly/groovelint/discussions
-    about: Ask, suggest or show how you use groovelint. German is fine, too.
-  - name: Security problem
+    about: Ask, suggest or show how you use groovelint. / Fragen, vorschlagen oder zeigen, wie du groovelint nutzt.
+  - name: Security problem / Sicherheitslücke
     url: https://github.com/gbomacfly/groovelint/security/advisories/new
-    about: Please report these in private.
+    about: Please report privately, not as an issue. / Bitte vertraulich melden, nicht als Issue.
