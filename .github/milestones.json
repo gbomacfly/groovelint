@@ -680,6 +680,11 @@
         "done": true
       },
       {
+        "title": "Script for Proxmox VE",
+        "body": "A script of our own in packaging/proxmox that creates a container with the package from apt and connects the folder with the music. The one for community-scripts comes later.",
+        "done": true
+      },
+      {
         "title": "Images on Docker Hub",
         "body": "Many look for images only there. The same tags as on ghcr.io, for every release.",
         "done": true

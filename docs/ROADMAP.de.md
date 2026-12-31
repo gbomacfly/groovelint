@@ -337,7 +337,8 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 - Offline-Index aus den MusicBrainz-Dumps, zuerst als Prototyp
 
 ### v1.5: Gefunden werden
-- Vorlagen für Unraid und TrueNAS
+- Unraid und TrueNAS: Vorlagen sind fertig, müssen noch bei den Katalogen eingereicht werden
+- **Fertig nach v0.21.1:** eigenes Skript für Proxmox VE
 - **Fertig in v0.20.0:** Homebrew-Tap, `.deb` mit systemd-Dienst, crates.io mit `cargo binstall`, Docker Hub
 - AUR (Arch Linux)
 - Verzeichnisse für MCP-Server
@@ -389,7 +390,8 @@ services:
 | Docker Compose | v0.2 |
 | Homebrew-Tap, `.deb` mit systemd-Dienst, crates.io / `cargo binstall` | v0.20 |
 | Paketquelle für apt (`gbomacfly/apt`), gemeinsam mit WatchYourLAN und rbtop | nach v0.21.1 |
-| AUR, Skript für Proxmox-LXC | geplant für v1.5 |
+| Skript für Proxmox VE, Vorlage für Unraid, eigene App für TrueNAS | nach v0.21.1 |
+| AUR, Proxmox-Skript bei community-scripts | geplant für v1.5 |
 
 ## Was die bliss-Nutzer wollten
 

@@ -6,6 +6,7 @@ Easier to read and with a search: [gbomacfly.github.io/groovelint](https://gboma
 for the latest version. For another version, choose its tag on GitHub.
 
 - [First steps](#first-steps)
+- [Proxmox, Unraid and TrueNAS](#proxmox-unraid-and-truenas)
 - [Finding and fixing problems](#finding-and-fixing-problems)
 - [Search](#search)
 - [Library](#library)
@@ -64,6 +65,77 @@ database and its size, the music folders and whether they may be changed.
 > [!TIP]
 > Leave changing off for folders that Lidarr manages. Otherwise both programs overwrite each
 > other's tags.
+
+## Proxmox, Unraid and TrueNAS
+
+None of the three has been tried on a real server yet, only with stand-ins. If something does not work, please
+[tell us](https://github.com/gbomacfly/groovelint/issues).
+
+### Proxmox VE
+
+This script creates a small Debian container with groovelint, without Docker. Run it in the shell of the Proxmox host:
+
+```sh
+bash -c "$(wget -qO- https://raw.githubusercontent.com/gbomacfly/groovelint/main/packaging/proxmox/create.sh)"
+```
+
+It asks for the folder with your music on the host, and whether groovelint may change the files. Without that, the
+folder is read-only in the container. The user in the container gets the numbers of the owner of the folder, so nothing
+has to change in the permissions of your music. If the folder belongs to root, groovelint can only read it.
+
+Afterwards, the script shows the address. Set a password there first, under *Settings → Login*. Updates come with
+`apt update && apt upgrade` in the container.
+
+To answer the questions beforehand, put variables in front, for example `YES=1 MUSIC=/tank/music WRITE=1`. All of them
+are at the top of the [script](https://github.com/gbomacfly/groovelint/blob/main/packaging/proxmox/create.sh).
+
+### Unraid
+
+1. The template is not in Community Applications yet, because it is still being tested. The command that gets it is in
+   [this pull request](https://github.com/gbomacfly/unraid-templates/pull/1). Run it in a terminal on the server.
+2. Open *Docker → Add Container* and choose *groovelint* under *Template*.
+3. Check the folder with your music and click *Apply*.
+
+groovelint runs as `nobody:users` (99:100), like most apps on Unraid. To let it change files, set the access mode of the
+music folder to *Read/Write* and allow it in groovelint under *Settings → Rules and files*.
+
+### TrueNAS
+
+For version 24.10 or newer, as a custom app:
+
+1. Under *Datasets*, create one dataset each for the configuration and the backups. The user `apps` (568) must be able to
+   write to both, and to read the music.
+2. Open *Apps → Discover Apps*, then the menu with the three dots, and choose *Install via YAML*.
+3. Enter `groovelint` as the name and paste this, with your own paths:
+
+   ```yaml
+   services:
+     groovelint:
+       image: ghcr.io/gbomacfly/groovelint:latest
+       user: "568:568"
+       restart: unless-stopped
+       ports:
+         - "3230:3230"
+       environment:
+         TZ: Europe/Berlin
+       volumes:
+         - /mnt/tank/groovelint/config:/config
+         - /mnt/tank/groovelint/backup:/backup
+         - /mnt/tank/music:/music:ro
+       read_only: true
+       cap_drop: [ALL]
+       security_opt: ["no-new-privileges:true"]
+   ```
+
+4. When the app is running, open `http://<address of the server>:3230`.
+
+To let groovelint change files, remove `:ro`, give `apps` write access to the music, and allow it in groovelint under
+*Settings → Rules and files*.
+
+### Portainer, Synology and others
+
+Whatever takes a Compose file can use the [one of groovelint](https://github.com/gbomacfly/groovelint/blob/main/docker-compose.yaml).
+Replace `./config` and `./backup` with full paths, create both folders beforehand, and set `user` to the owner of them.
 
 ## Finding and fixing problems
 

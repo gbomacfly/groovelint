@@ -107,6 +107,9 @@ Dieselben Images gibt es auf [Docker Hub](https://hub.docker.com/r/gbomacfly/gro
 > Ohne Passwort kann jeder in deinem Netz groovelint benutzen. Setz eins unter
 > *Einstellungen → Anmeldung*.
 
+**Proxmox VE, Unraid, TrueNAS, Portainer:** Skript, Vorlage und Anleitung stehen in der
+[Anleitung](docs/GUIDE.de.md#proxmox-unraid-und-truenas).
+
 **Ohne Docker:**
 
 | | |
