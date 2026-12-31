@@ -12,6 +12,8 @@ versions follow [Semantic Versioning](https://semver.org/).
   Ubuntu and Proxmox VE, `apt upgrade` now updates groovelint, too.
 - For Proxmox VE, a [script](packaging/proxmox/create.sh) creates a container with groovelint and connects the folder with your music.
   The [guide](docs/GUIDE.md#proxmox-unraid-and-truenas) also covers Unraid, TrueNAS and Portainer. Not yet tried on real servers.
+- `man groovelint` explains all commands and options, in English and German. The page comes with the package for Debian and Ubuntu and
+  with Homebrew, and is in the archives of the releases.
 
 ## [0.21.1] - 2026-12-28
 

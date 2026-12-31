@@ -1,0 +1,218 @@
+.\" @VERSION@ and @DATE@ are filled in by packaging/man/fill.sh
+.TH GROOVELINT 1 "@DATE@" "groovelint @VERSION@" "Dienstprogramme für Benutzer"
+.SH BEZEICHNUNG
+groovelint \- prüft, taggt, sortiert und pflegt deine Musiksammlung
+.SH ÜBERSICHT
+.B groovelint
+.RB [ \-\-db
+.IR DATEI ]
+.RB [ \-\-config
+.IR DATEI ]
+.I BEFEHL
+.RI [ ARGUMENTE ]
+.SH BESCHREIBUNG
+.B groovelint
+findet Probleme in einer Musiksammlung und behebt sie: Tags, Cover, Genres,
+Dateinamen, Ordner und Duplikate. Es gleicht Alben mit MusicBrainz ab und
+erkennt BPM und Tonart.
+.PP
+Das meiste passiert in der Web-UI, die
+.B groovelint serve
+unter http://127.0.0.1:3230 anbietet. Nur dort werden Dateien geändert, und nur,
+wenn du es unter
+.I Einstellungen, Dateien ändern
+erlaubt hast. Vorher gibt es eine Vorschau, und Änderungen lassen sich
+rückgängig machen.
+.PP
+Beim ersten Mal brauchen die Befehle deine Musikordner. Danach sind sie bekannt.
+.SH BEFEHLE
+.TP
+.BR serve " [\fIOPTIONEN\fR] [\fIORDNER\fR...]"
+Startet die Web-UI. Sie scannt beim Start und danach regelmäßig. Ohne
+\fIORDNER\fR nimmt sie alle bekannten Musikordner.
+.RS
+.TP
+.BI \-\-listen " ADRESSE"
+Adresse und Port (Vorgabe: 127.0.0.1:3230). Mit 0.0.0.0:3230 kann jeder in
+deinem Netz sie öffnen. Setz dann ein Passwort unter
+.IR "Einstellungen, Anmeldung" .
+.TP
+.BI \-\-scan\-hours " STUNDEN"
+Stunden zwischen zwei Scans (Vorgabe: 6). 0: nur auf Wunsch.
+.TP
+.BI \-\-settle\-seconds " SEKUNDEN"
+Wie lange eine neue Datei unverändert sein muss, bevor sie einsortiert wird
+(Vorgabe: 60).
+.TP
+.BI \-\-inbox\-seconds " SEKUNDEN"
+Wie oft in die Eingänge geschaut wird, für Netzlaufwerke, die Änderungen nicht
+melden (Vorgabe: 300). 0: nie.
+.TP
+.BI \-\-host " NAME"
+Name wie music.example.org, unter dem sie ohne Passwort geöffnet werden darf.
+Mehrere mit Kommas. Adressen, Namen ohne Punkt und Namen wie nas.local gehen
+immer.
+.TP
+.BI \-\-base\-path " PFAD"
+Pfad, unter dem ein Reverse Proxy sie anbietet, etwa /groovelint.
+.RE
+.TP
+.BR scan " [\fIOPTIONEN\fR] [\fIORDNER\fR...]"
+Liest neue und geänderte Dateien in die Datenbank ein.
+.RS
+.TP
+.B \-\-json
+Gibt das Ergebnis als JSON aus.
+.TP
+.B \-\-allow\-empty
+Nimmt hin, dass ein Ordner jetzt leer ist, in dem vorher Musik war.
+.RE
+.TP
+.BR check " [\fIOPTIONEN\fR] [\fIORDNER\fR...]"
+Scannt und listet dann alle Probleme auf. Kennt die Optionen von \fBscan\fR und
+dazu:
+.RS
+.TP
+.B \-\-no\-scan
+Nimmt das Ergebnis des letzten Scans.
+.RE
+.TP
+.BR export " [\fIOPTIONEN\fR] [\fINAME\fR]"
+Kopiert Musik auf ein anderes Laufwerk, wie in der Web-UI unter \fIExport\fR
+eingerichtet. Ohne \fINAME\fR listet es die Exporte auf.
+.RS
+.TP
+.BI \-\-to " ORDNER"
+Ein anderer Zielordner als der gespeicherte.
+.TP
+.BR \-\-preset " " dj | usb | car
+Alles für DJ-Software, einen Stick oder ein Autoradio, ohne gespeicherten
+Export. Braucht \fB\-\-to\fR.
+.TP
+.B \-\-dry\-run
+Zeigt nur, was zu tun ist.
+.RE
+.TP
+.BR backup " [\fIORDNER\fR]"
+Sichert jetzt die Datenbank und die Einstellungen, zum Beispiel aus einem
+Cronjob. Mit \fIORDNER\fR nur dorthin, sonst an alle eingerichteten Ziele. Deine
+Musik gehört nicht dazu.
+.TP
+.BI restore " DATEI"
+Setzt ein Backup an die Stelle der Datenbank. Der Server darf dabei nicht
+laufen. Die jetzigen Dateien bleiben unter einem anderen Namen erhalten.
+\fIDATEI\fR kann auch \fIZiel:Ordner/Datei\fR für
+.BR rclone (1)
+sein.
+.TP
+.BR mcp " [\fIOPTIONEN\fR]"
+Verbindet einen Assistenten auf diesem Computer, etwa Claude Desktop, mit einem
+groovelint anderswo.
+.RS
+.TP
+.BI \-\-url " URL"
+Adresse der Web-UI (Vorgabe: http://127.0.0.1:3230).
+.TP
+.BI \-\-key\-file " DATEI"
+Datei mit einem Schlüssel aus \fIEinstellungen, MCP\fR, statt
+.BR GROOVELINT_KEY .
+.RE
+.TP
+.B config
+Prüft die Konfigurationsdatei auf Fehler.
+.TP
+.B libraries
+Listet die bekannten Musikordner auf.
+.TP
+.BI forget " ORDNER"
+Vergisst einen Musikordner. Er verschwindet aus der Datenbank, nicht von der
+Platte.
+.TP
+.BR help " [\fIBEFEHL\fR]"
+Zeigt die Hilfe zu einem Befehl (auf Englisch).
+.SH OPTIONEN
+Sie gelten für jeden Befehl.
+.TP
+.BI \-\-db " DATEI"
+Datenbank. Alles andere liegt daneben.
+.TP
+.BI \-\-config " DATEI"
+Konfigurationsdatei (Vorgabe: groovelint.toml neben der Datenbank).
+.TP
+.BR \-h ", " \-\-help
+Zeigt die Hilfe.
+.TP
+.BR \-V ", " \-\-version
+Zeigt die Version. Geht nur ohne Befehl.
+.SH EXIT-STATUS
+.TP
+.B 0
+Alles in Ordnung.
+.TP
+.B 1
+.B check
+hat Probleme gefunden.
+.TP
+.B 2
+Ein Fehler.
+.SH UMGEBUNGSVARIABLEN
+Optionen auf der Kommandozeile gehen vor.
+.TP
+.BR GROOVELINT_DB ", " GROOVELINT_CONFIG
+Wie \fB\-\-db\fR und \fB\-\-config\fR.
+.TP
+.BR GROOVELINT_LISTEN ", " GROOVELINT_SCAN_HOURS ", " GROOVELINT_SETTLE_SECONDS ", " GROOVELINT_INBOX_SECONDS ", " GROOVELINT_HOSTS ", " GROOVELINT_BASE_PATH
+Wie die Optionen von \fBserve\fR.
+.TP
+.BR GROOVELINT_PASSWORD ", " GROOVELINT_PASSWORD_FILE
+Passwort für die Anmeldung oder eine Datei damit. In der Web-UI lässt es sich
+dann nicht ändern.
+.TP
+.B GROOVELINT_OIDC_CA_FILE
+Zertifikate einer eigenen Zertifizierungsstelle, für die Anmeldung mit OpenID
+Connect.
+.TP
+.B GROOVELINT_BACKUP
+Ordner für die nächtlichen Backups.
+.TP
+.BR GROOVELINT_URL ", " GROOVELINT_KEY
+Adresse und Schlüssel für \fBmcp\fR.
+.TP
+.B TZ
+Zeitzone für die Backups.
+.SH DATEIEN
+.TP
+.I ~/.local/share/groovelint/groovelint.db
+Datenbank, mit allem, was sich rückgängig machen lässt. Ist \fBXDG_DATA_HOME\fR
+gesetzt, liegt sie dort.
+.TP
+.I ~/.local/share/groovelint/groovelint.toml
+Einstellungen. Auch die Web-UI schreibt hinein.
+.TP
+.I ~/.local/share/groovelint/login.json
+Anmeldung. Hast du das Passwort vergessen, lösch diese Datei und starte neu.
+.TP
+.I /etc/default/groovelint
+Einstellungen für den Dienst aus dem Debian-Paket: Musikordner, Adresse, Scans
+und Backup. Seine Datenbank liegt in \fI/var/lib/groovelint\fR.
+.SH BEISPIELE
+.TP
+.B groovelint serve ~/Musik
+Startet die Web-UI für diesen Ordner.
+.TP
+.B groovelint check \-\-json ~/Musik
+Listet alle Probleme für ein anderes Programm auf.
+.TP
+.B groovelint export \-\-preset usb \-\-to /media/stick \-\-dry\-run
+Zeigt, was auf einen Stick kopiert würde.
+.TP
+.B sudo systemctl enable \-\-now groovelint
+Startet den Dienst aus dem Debian-Paket, jetzt und bei jedem Start des
+Computers. Trag vorher deinen Musikordner in \fI/etc/default/groovelint\fR ein.
+.SH FEHLER
+https://github.com/gbomacfly/groovelint/issues
+.SH SIEHE AUCH
+.BR rclone (1),
+.BR systemctl (1)
+.PP
+Anleitung: https://gbomacfly.github.io/groovelint/de/

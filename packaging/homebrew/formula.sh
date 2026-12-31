@@ -26,6 +26,8 @@ class Groovelint < Formula
 
   def install
     bin.install "groovelint"
+    man1.install "groovelint.1"
+    (man/"de/man1").install "groovelint.de.1" => "groovelint.1"
   end
 
   def caveats

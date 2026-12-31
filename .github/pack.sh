@@ -13,6 +13,7 @@ for target in ${TARGETS//,/ }; do
     rm -rf "$dist"
     mkdir -p "$dist"
     cp "target/$target/release/groovelint" README.md README.de.md CHANGELOG.md CHANGELOG.de.md LICENSE "$dist"
+    for page in groovelint.1 groovelint.de.1; do packaging/man/fill.sh "$page" "$version" >"$dist/$page"; done
     # smoke test, where this computer can run it
     if [[ ${target%%-*} == "${host%%-*}" ]]; then "$dist/groovelint" --version; fi
     # Apple Silicon refuses programs without a valid signature, the linker makes one
