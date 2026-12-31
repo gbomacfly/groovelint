@@ -338,7 +338,8 @@ The test set runs in the CI with recorded answers. Every reported wrong match be
 - Offline index from the MusicBrainz dumps, a prototype first
 
 ### v1.5: Getting found
-- Templates for Unraid and TrueNAS
+- Unraid and TrueNAS: templates are ready, still to be submitted to their catalogues
+- **Done after v0.21.1:** script of our own for Proxmox VE
 - **Done in v0.20.0:** Homebrew tap, `.deb` with a systemd service, crates.io with `cargo binstall`, Docker Hub
 - AUR (Arch Linux)
 - Directories of MCP servers
@@ -390,7 +391,8 @@ services:
 | Docker Compose | v0.2 |
 | Homebrew tap, `.deb` with a systemd service, crates.io / `cargo binstall` | v0.20 |
 | Package source for apt (`gbomacfly/apt`), shared with WatchYourLAN and rbtop | after v0.21.1 |
-| AUR, script for Proxmox LXC | planned for v1.5 |
+| Script for Proxmox VE, template for Unraid, custom app for TrueNAS | after v0.21.1 |
+| AUR, Proxmox script at community-scripts | planned for v1.5 |
 
 ## What the users of bliss wanted
 

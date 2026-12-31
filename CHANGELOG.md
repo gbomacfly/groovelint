@@ -10,6 +10,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Added
 - A [package source for apt](https://github.com/gbomacfly/apt), the same as for [WatchYourLAN](https://github.com/gbomacfly/WatchYourLAN) and [rbtop](https://github.com/gbomacfly/rbtop): on Debian,
   Ubuntu and Proxmox VE, `apt upgrade` now updates groovelint, too.
+- For Proxmox VE, a [script](packaging/proxmox/create.sh) creates a container with groovelint and connects the folder with your music.
+  The [guide](docs/GUIDE.md#proxmox-unraid-and-truenas) also covers Unraid, TrueNAS and Portainer. Not yet tried on real servers.
 
 ## [0.21.1] - 2026-12-28
 
