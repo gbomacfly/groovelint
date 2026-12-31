@@ -93,13 +93,8 @@ oben im [Skript](https://github.com/gbomacfly/groovelint/blob/main/packaging/pro
 
 ### Unraid
 
-1. Öffne auf dem Server ein Terminal und hol die Vorlage:
-
-   ```sh
-   wget -O /boot/config/plugins/dockerMan/templates-user/my-groovelint.xml \
-     https://raw.githubusercontent.com/gbomacfly/unraid-templates/main/templates/groovelint.xml
-   ```
-
+1. Die Vorlage ist noch nicht in den Community Applications, weil sie noch getestet wird. Der Befehl, der sie holt, steht in
+   [diesem Pull Request](https://github.com/gbomacfly/unraid-templates/pull/1). Führ ihn in einem Terminal auf dem Server aus.
 2. Öffne *Docker → Add Container* und wähle unter *Template* den Eintrag *groovelint*.
 3. Prüfe den Ordner mit deiner Musik und klicke auf *Apply*.
 
