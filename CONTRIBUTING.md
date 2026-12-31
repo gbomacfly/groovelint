@@ -10,7 +10,7 @@ Thank you for helping. You need not be a programmer for that.
   and the lines from the log help most. Please never attach music that you may not share.
 - **Security problems** go [here in private](SECURITY.md), not into an issue.
 - **Questions and ideas:** [Discussions](https://github.com/gbomacfly/groovelint/discussions). The
-  [roadmap (German)](docs/ROADMAP.de.md) and the [milestones](https://github.com/gbomacfly/groovelint/milestones) say what is planned.
+  [roadmap](docs/ROADMAP.md) and the [milestones](https://github.com/gbomacfly/groovelint/milestones) say what is planned.
 - **Your language is missing:** a text file is all it takes, see [Translating](docs/TRANSLATING.md).
 
 ## With programming

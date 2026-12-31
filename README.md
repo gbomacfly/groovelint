@@ -53,7 +53,7 @@ hence the name.
 
 > [!NOTE]
 > The idea comes from [bliss](https://www.blisshq.com/); groovelint is an independent project and shares no code with it.
-> What comes next: [Roadmap (German)](docs/ROADMAP.de.md) and [milestones](https://github.com/gbomacfly/groovelint/milestones).
+> What comes next: [Roadmap](docs/ROADMAP.md) and [milestones](https://github.com/gbomacfly/groovelint/milestones).
 
 <details>
 <summary>More pictures</summary>
