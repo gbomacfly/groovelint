@@ -100,6 +100,26 @@ const RATING: Rule = form(
     r"0(\.\d+)?|1(\.0+)?",
     n!("This should be a number from 0 to 1, such as 0.8."),
 );
+/// As the Windows Media Player, MusicBee and MediaMonkey count.
+const STARS: Rule = Rule::Choice(&[
+    ("1", "★"),
+    ("13", "½"),
+    ("54", "★½"),
+    ("64", "★★"),
+    ("118", "★★½"),
+    ("128", "★★★"),
+    ("186", "★★★½"),
+    ("196", "★★★★"),
+    ("242", "★★★★½"),
+    ("255", "★★★★★"),
+]);
+const STARS_TRAKTOR: Rule = Rule::Choice(&[
+    ("51", "★"),
+    ("102", "★★"),
+    ("153", "★★★"),
+    ("204", "★★★★"),
+    ("255", "★★★★★"),
+]);
 const METER: Rule = form(
     r"\d{1,2}/\d{1,2}",
     n!("This should be a time signature such as 4/4."),
@@ -193,6 +213,8 @@ const MEDIATYPE: Rule = Rule::Choice(&[
     ("10", n!("TV show")),
     ("11", n!("Booklet")),
     ("14", n!("Ringtone")),
+    ("21", "Podcast"),
+    ("23", "iTunes U"),
 ]);
 const STATUS: Rule = Rule::Choice(&[
     ("official", n!("Official")),
@@ -207,7 +229,7 @@ const STATUS: Rule = Rule::Choice(&[
     ("cancelled", n!("Cancelled")),
 ]);
 const SCRIPT: Rule = Rule::Choice(&[
-    ("Latn", n!("Latin")),
+    ("Latn", n!("Latin letters")),
     ("Arab", n!("Arabic")),
     ("Cyrl", n!("Cyrillic")),
     ("Deva", n!("Devanagari")),
@@ -293,7 +315,7 @@ const KNOWN: &[(&str, &[Entry])] = &[
         ("artist", "", n!("Artist"), n!("Who plays the track. Several names are separated with a semicolon."), PICARD, Rule::Any),
         ("album", "", n!("Album"), n!("The name of the album or the single."), PICARD, Rule::Any),
         ("album artist", "", n!("Album artist"), n!("Whose album it is, the same in all of its tracks. “Various Artists” for a compilation."), PICARD, Rule::Any),
-        ("track number", "", n!("Track number"), n!("The place on the disc."), FRAMES, NUMBER),
+        ("track number", "", n!("Track number"), n!("Which track of the disc it is, counted from the first one."), FRAMES, NUMBER),
         ("track total", "", n!("Track total"), n!("How many tracks the disc has."), FRAMES, NUMBER),
         ("disc number", "", n!("Disc number"), n!("Which disc of a set it is."), FRAMES, NUMBER),
         ("disc total", "", n!("Disc total"), n!("How many discs the set has."), FRAMES, NUMBER),
@@ -315,6 +337,21 @@ const KNOWN: &[(&str, &[Entry])] = &[
         ("COMPOSERSORT", "", n!("Composer for sorting"), n!("How the name is sorted, such as “Beatles, The”."), PICARD, Rule::Any),
         ("TITLESORT", "", n!("Title for sorting"), n!("How the title is sorted, such as “Wall, The”."), PICARD, Rule::Any),
         ("ENGINEER", "", n!("Engineer"), n!("Who has recorded the music."), PICARD, Rule::Any),
+        ("ARRANGER", "", n!("Arranger"), n!("Who has arranged the music."), PICARD, Rule::Any),
+        ("MIXER", "", n!("Mixing engineer"), n!("Who has mixed the recording."), PICARD, Rule::Any),
+        ("DJMIXER", "", n!("DJ of the mix"), n!("Who has mixed the tracks into one another."), PICARD, Rule::Any),
+        ("ORIGINALLYRICIST", "", n!("Original lyricist"), n!("Who wrote the lyrics first, in a cover version."), PICARD, Rule::Any),
+        ("WORK", "", n!("Work"), n!("The whole piece of classical music, such as a symphony."), PICARD, Rule::Any),
+        ("MOVEMENTNAME", "", n!("Movement"), n!("The name of the part of a classical piece."), PICARD, Rule::Any),
+        ("MOVEMENT", "", n!("Number of the movement"), n!("Which part of a classical piece it is, such as 2 or 2/4."), PICARD, Rule::Any),
+        ("GRP1", "iTunes, Apple Music", n!("Grouping in iTunes"), n!("The grouping as newer versions of iTunes store it."), FRAMES, Rule::Any),
+        ("SHOW", "", n!("Podcast or TV series"), n!("The name of the podcast or of the TV series."), PICARD, Rule::Any),
+        ("SHOWSORT", "", n!("Podcast or TV series for sorting"), n!("How the name is sorted, such as “Beatles, The”."), PICARD, Rule::Any),
+        ("PodcastCategory", "", n!("Podcast: category"), n!("What the podcast is about."), FRAMES, Rule::Any),
+        ("PodcastDescription", "", n!("Podcast: description"), n!("What the episode is about."), FRAMES, Rule::Any),
+        ("PodcastID", "", n!("Podcast: ID"), n!("The number of the episode."), FRAMES, Rule::Any),
+        ("PodcastKeywords", "", n!("Podcast: keywords"), n!("Words for finding the podcast."), FRAMES, Rule::Any),
+        ("PodcastUrl", "", n!("Podcast: address"), n!("Where new episodes come from."), FRAMES, WEB),
         ("PRODUCER", "", n!("Producer"), n!("Who has produced the music."), PICARD, Rule::Any),
         ("DESCRIPTION", "", n!("Description"), n!("A text about the file."), PICARD, Rule::Any),
         ("CONDUCTOR", "", n!("Conductor"), n!("Who conducts the orchestra."), PICARD, Rule::Any),
@@ -344,27 +381,36 @@ const KNOWN: &[(&str, &[Entry])] = &[
         ("Tagging time", "", n!("Time of tagging"), n!("When the tags were written."), FRAMES, Rule::Any),
         ("EncodingTime", "", n!("Time of encoding"), n!("When the file was made."), FRAMES, Rule::Any),
         ("Length", "", n!("Length"), n!("How long the track is, in thousandths of a second."), FRAMES, Rule::Any),
-        ("FileType", "", n!("File type"), n!("Which kind of sound is in the file."), FRAMES, Rule::Any),
+        ("FileType", "", n!("File type"), n!("In which format the sound is stored."), FRAMES, Rule::Any),
         ("OriginalFileName", "", n!("Original file name"), n!("What the file was called once."), FRAMES, Rule::Any),
         ("OriginalMediaType", "", n!("Medium"), n!("What the music was sold on."), FRAMES, Rule::Any),
         ("OriginalAlbumTitle", "", n!("Original album"), n!("The album on which the track came out first."), FRAMES, Rule::Any),
-        ("AudioFileUrl", "", n!("Website of the file"), n!("A page on the internet about this file."), FRAMES, Rule::Any),
-        ("AudioSourceUrl", "", n!("Website of the source"), n!("Where the sound comes from."), FRAMES, Rule::Any),
-        ("TrackArtistUrl", "", n!("Website of the artist"), n!("The page of the artist on the internet."), FRAMES, Rule::Any),
-        ("PublisherUrl", "", n!("Website of the label"), n!("The page of the record company on the internet."), FRAMES, Rule::Any),
+        ("AudioFileUrl", "", n!("Website of the file"), n!("A page on the internet about this file."), FRAMES, WEB),
+        ("AudioSourceUrl", "", n!("Website of the source"), n!("Where the sound comes from."), FRAMES, WEB),
+        ("PublisherUrl", "", n!("Website of the label"), n!("The page of the record company on the internet."), FRAMES, WEB),
         ("publisher url", "", n!("Website of the label"), n!("The page of the record company on the internet."), FRAMES, WEB),
-        ("CopyrightUrl", "", n!("Website about the rights"), n!("Where the terms of use are."), FRAMES, Rule::Any),
-        ("WXXX*", "", n!("Website"), n!("An address on the internet, with a name of its own."), FRAMES, Rule::Any),
+        ("CopyrightUrl", "", n!("Website about the rights"), n!("Where the terms of use are."), FRAMES, WEB),
+        ("WXXX*", "", n!("Website"), n!("An address on the internet, perhaps with a name of its own. Websites often advertise themselves in here."), FRAMES, WEB),
         ("URL", "", n!("Website"), n!("An address on the internet, with a name of its own."), PICARD, WEB),
         ("file webpage url", "", n!("Website of the file"), n!("A page on the internet about this file."), FRAMES, WEB),
-        ("WEBSITE", "", n!("Website"), n!("The page of the artist on the internet."), PICARD, WEB),
+        ("WEBSITE", "", n!("Website of the artist"), n!("The page of the artist on the internet."), PICARD, WEB),
         ("USER", "", n!("Terms of use"), n!("What you may do with the file. Websites often put their name in here."), FRAMES, Rule::Any),
         ("USER - Terms of use", "", n!("Terms of use"), n!("What you may do with the file. Websites often put their name in here."), FRAMES, Rule::Any),
-        ("PCNT", "", n!("Play counter"), n!("How often the track was played."), FRAMES, Rule::Any),
+        ("PCNT", "", n!("Play counter"), n!("How often the track was played."), FRAMES, NUMBER),
         ("MCDI", "", n!("Table of contents of the CD"), n!("With it, programs recognize the CD from which the track comes."), FRAMES, Rule::Any),
         ("RVA2*", "", n!("Loudness"), n!("By how much players turn this track up or down, so that all are equally loud."), FRAMES, Rule::Any),
         ("UFID*", "", n!("ID"), n!("The number of the track in a database."), FRAMES, Rule::Any),
-        ("Popularimeter", "", n!("Rating"), n!("The rating in stars and how often the track was played. In front stands who has written it, for example Traktor."), FRAMES, Rule::Any),
+        ("Popularimeter (traktor*", "Traktor", n!("Rating in Traktor"), n!("The stars in Traktor."), TRAKTOR, STARS_TRAKTOR),
+        ("Popularimeter*", "", n!("Rating"), n!("The rating in stars. Every program has its own, and its name stands behind this one."), FRAMES, STARS),
+        ("Comment (*", "", n!("Comment with a description"), n!("A program or a website has put it in here, in addition to your own comment."), FRAMES, Rule::Any),
+        ("Lyrics (*", "", n!("Lyrics with a description"), n!("A program or a website has put them in here, in addition to the lyrics."), FRAMES, Rule::Any),
+        ("CommercialInformationUrl", "", n!("Website for buying"), n!("Where the track can be bought."), FRAMES, WEB),
+        ("PaymentUrl", "", n!("Website for paying"), n!("Where the track can be paid for."), FRAMES, WEB),
+        ("RadioStation", "", n!("Radio station"), n!("The internet radio from which the recording comes."), FRAMES, Rule::Any),
+        ("RadioStationOwner", "", n!("Owner of the radio station"), n!("Who runs the internet radio."), FRAMES, Rule::Any),
+        ("RadioStationUrl", "", n!("Website of the radio station"), n!("The page of the internet radio."), FRAMES, WEB),
+        ("FILEOWNER", "", n!("Owner of the file"), n!("To whom the file belongs. Websites often put their name in here."), FRAMES, Rule::Any),
+        ("PRODUCEDNOTICE", "", n!("Notice about the production"), n!("Who owns the rights to the recording. It begins with the year."), FRAMES, Rule::Any),
         ("UNSYNCEDLYRICS", "", n!("Lyrics"), n!("The lyrics. Some websites and programs put remarks of their own in here."), FRAMES, Rule::Any),
         ("UnsyncLyrics", "", n!("Lyrics"), n!("The lyrics. Some websites and programs put remarks of their own in here."), FRAMES, Rule::Any),
     ]),
@@ -375,7 +421,7 @@ const KNOWN: &[(&str, &[Entry])] = &[
         ("BARCODE", "", n!("Barcode"), n!("The number below the barcode on the cover."), PICARD, BARCODE),
         ("ASIN", "Amazon", n!("ASIN"), n!("The number of the album at Amazon."), PICARD, ASIN),
         ("SCRIPT", "", n!("Script"), n!("The letters in which the titles are written."), SCRIPTS, SCRIPT),
-        ("ARTISTS", "", n!("Artists"), n!("Every artist on its own, while “Artist” has them as they stand on the cover."), PICARD, Rule::Any),
+        ("ARTISTS", "", n!("Artists, one by one"), n!("Every artist on its own, while “Artist” has them as they stand on the cover."), PICARD, Rule::Any),
         ("Artist Credit", "", n!("Artist as on the cover"), n!("The name as it is written on this release."), PICARD, Rule::Any),
         ("Album Artist Credit", "", n!("Album artist as on the cover"), n!("The name as it is written on this release."), PICARD, Rule::Any),
         ("RELEASETYPE", "", n!("Kind of release"), n!("Whether it is an album, a single or an EP, and whether it is a compilation or live."), KIND, RELEASE),
@@ -399,8 +445,8 @@ const KNOWN: &[(&str, &[Entry])] = &[
         ("MusicBrainz Album Artist Id", "MusicBrainz", n!("MusicBrainz: album artist"), n!("Which entry at musicbrainz.org this is. With it, nobody has to search again."), IDS, ID),
         ("MUSICBRAINZ_ALBUMARTISTID", "MusicBrainz", n!("MusicBrainz: album artist"), n!("Which entry at musicbrainz.org this is. With it, nobody has to search again."), IDS, ID),
         ("MusicBrainz*", "MusicBrainz", "", n!("Which entry at musicbrainz.org this is. With it, nobody has to search again."), IDS, Rule::Any),
-        ("Acoustid Id", "AcoustID", n!("AcoustID"), n!("The number of the sound at acoustid.org. Recognizes the track."), ACOUSTID, ID),
-        ("ACOUSTID_ID", "AcoustID", n!("AcoustID"), n!("The number of the sound at acoustid.org. Recognizes the track."), ACOUSTID, ID),
+        ("Acoustid Id", "AcoustID", n!("AcoustID"), n!("The number under which acoustid.org knows the sound of the track."), ACOUSTID, ID),
+        ("ACOUSTID_ID", "AcoustID", n!("AcoustID"), n!("The number under which acoustid.org knows the sound of the track."), ACOUSTID, ID),
         ("Acoustid*", "AcoustID", "", n!("The fingerprint of the sound, or its number at acoustid.org. Recognizes the track."), ACOUSTID, Rule::Any),
         ("MusicIP PUID", "MusicIP", n!("MusicIP PUID"), n!("The number of the sound at MusicIP, which no longer exists. AcoustID has taken its place."), PICARD, ID),
         ("Discogs*", "Discogs", "", n!("Which entry at discogs.com this is."), DISCOGS, Rule::Any),
@@ -534,6 +580,17 @@ pub fn all() -> impl Iterator<Item = (&'static str, Vec<(&'static str, About)>)>
         .map(move |(title, entries)| (*title, entries.iter().map(one).collect()))
 }
 
+/// What programs have calculated for themselves, which nobody should type.
+pub fn only_shown(name: &str) -> bool {
+    const ALL: [&str; 4] = ["mcdi", "rva2", "traktor4", "traktor@native-instruments.de"];
+    let name = name.trim_end_matches('*').to_lowercase();
+    let itunes = name.starts_with("itun") && !name.starts_with("itunes");
+    ALL.contains(&name.as_str())
+        || itunes
+        || name.starts_with("serato")
+        || name.starts_with("itunes_cddb")
+}
+
 fn described(&(_, who, label, what, link, rule): &Entry) -> About {
     About {
         label,
@@ -556,8 +613,24 @@ pub fn about(name: &str) -> Option<About> {
         let mut all = KNOWN.iter().flat_map(|(_, entries)| entries.iter());
         all.find(|e| fits(e.0, name.trim()))
     };
+    // whose ID it is says more than that it is one
+    if let Some(whose) = name
+        .strip_prefix("UFID (")
+        .and_then(|n| n.strip_suffix(')'))
+    {
+        if let Some(known) = find(whose) {
+            return Some(described(known));
+        }
+    }
     let inner = || name.split_once(" (").and_then(|(_, n)| n.strip_suffix(')'));
-    find(name).or_else(|| find(inner()?)).map(described)
+    let known = find(name);
+    // a description that is known says more than that there is one
+    if known.is_none_or(|e| e.0.ends_with("(*") && e.0 != "Popularimeter (traktor*") {
+        if let Some(better) = inner().and_then(find) {
+            return Some(described(better));
+        }
+    }
+    known.map(described)
 }
 
 pub fn rule(name: &str) -> Rule {
@@ -618,7 +691,11 @@ impl Rule {
 /// In words, where the value itself says little: "iTunes Store" number, length, stars.
 pub fn meaning(name: &str, value: &str) -> Option<String> {
     let known = about(name)?;
-    if let Rule::Choice(options) = known.rule {
+    let choice = match known.rule {
+        Rule::Choice(options) if !value.contains('|') => Some(options),
+        _ => None,
+    };
+    if let Some(options) = choice {
         let found = options.iter().find(|(v, _)| *v == value)?;
         return (!found.1.is_empty()).then(|| tr(found.1).to_owned());
     }
@@ -671,6 +748,11 @@ mod tests {
         assert_eq!(who("WM/MediaClassPrimaryID"), Some("Windows Media Player"));
         assert_eq!(who("Serato Markers2"), Some("Serato"));
         assert_eq!(who("beaTunes_COLOR"), Some("beaTunes"));
+        assert_eq!(who("UFID (http://www.beatport.com)"), Some("Beatport"));
+        assert_eq!(
+            about("Comment (x)").unwrap().label,
+            "Comment with a description"
+        );
         assert_eq!(who("my own field"), None);
         assert_eq!(about("BPM (beats per minute)").unwrap().label, "BPM");
         assert!(about("beaTunes_COLOR") != about("beaTunes_x"));
@@ -755,6 +837,11 @@ mod tests {
             m("Popularimeter", "x@y.org|4|0").as_deref(),
             Some("★★★★☆, x@y.org")
         );
+        assert_eq!(
+            m("Popularimeter (traktor@native-instruments.de)", "153").as_deref(),
+            Some("★★★")
+        );
+        assert_eq!(m("Popularimeter (x@y.org)", "196").as_deref(), Some("★★★★"));
         assert_eq!(m("EnergyLevel", "7"), None);
         assert_eq!(m("my own field", "7"), None);
     }

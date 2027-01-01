@@ -113,6 +113,7 @@ fn layout(id: [u8; 4]) -> Option<&'static [Part]> {
         b"GEOB" => &[Plain, Text, Text, Rest],
         b"OWNE" => &[Plain, Bytes(8), Texts],
         b"IPLS" => &[Texts],
+        b"GRP1" | b"MVIN" | b"MVNM" => &[Texts],
         [b'T', ..] => &[Texts],
         _ => return None,
     })

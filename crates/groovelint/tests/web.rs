@@ -8038,6 +8038,57 @@ fn colours_and_explanations() {
     assert_eq!(now[&color], ["ff0000"]);
 }
 
+/// Advertising of websites, and the stars of Traktor.
+#[test]
+fn entries_with_a_name() {
+    let s = small_library(&FILES);
+    let path = s.music().join("A/drei.mp3");
+    let field = |n: &str| Field::typed(n).unwrap();
+    let (link, ad) = (field("WXXX"), field("Comment (ad)"));
+    let stars = field("Popularimeter (traktor@native-instruments.de)");
+    let old = [
+        (link, "https://example.org/a;b"),
+        (ad, "one; two"),
+        (stars, "153"),
+    ];
+    let tags: Fields = old.map(|(f, v)| (f, vec![v.to_owned()])).into();
+    edit::write(&path, 1, &tags).unwrap();
+    let original = fs::read(&path).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let page = s.get("/files?lib=1&folder=A&file=1%3AA%2Fdrei.mp3").body;
+    for part in [
+        "Website</label>",
+        "Comment with a description (ad)</label>",
+        "<option value=\"153\" selected>★★★ (153)</option>",
+    ] {
+        assert!(page.contains(part), "{part}: {page}");
+    }
+    let save = |new: [&str; 3]| {
+        let mut form = vec![
+            ("file".to_owned(), "1:A/drei.mp3"),
+            ("action".to_owned(), "save"),
+        ];
+        for ((f, old), new) in old.iter().zip(new) {
+            form.push((format!("o.{}", f.id()), old));
+            form.push((format!("f.{}", f.id()), new));
+        }
+        let form: Vec<_> = form.iter().map(|(n, v)| (n.as_str(), *v)).collect();
+        let run = change(&s, &form);
+        s.wait_until_idle();
+        run
+    };
+    let run = save(["https://example.org/c;d", "", "255"]);
+    let now = edit::others(&path).unwrap();
+    assert_eq!(now[&link], ["https://example.org/c;d"], "{run}");
+    assert_eq!(now[&stars], ["255"]);
+    assert!(!now.contains_key(&ad));
+    s.post(&format!("/changes/{}", run["run"]), "action=undo");
+    s.wait_until_idle();
+    assert_eq!(edit::others(&path).unwrap(), tags);
+    assert_eq!(fs::read(&path).unwrap().len(), original.len());
+}
+
 #[test]
 fn folders_get_another_name() {
     let s = small_library(&FILES);

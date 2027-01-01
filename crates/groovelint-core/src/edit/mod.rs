@@ -36,7 +36,7 @@ use id3v2::Id3v2;
 use lofty::config::{ParseOptions, WriteOptions};
 use lofty::file::{AudioFile, FileType, TaggedFileExt};
 use lofty::flac::FlacFile;
-use lofty::mp4::{Atom, AtomData, AtomIdent, Ilst, Mp4File};
+use lofty::mp4::{Atom, AtomData, AtomIdent, DataType, Ilst, Mp4File};
 use lofty::ogg::tag::VorbisComments;
 use lofty::ogg::{OggPictureStorage, OpusFile, VorbisFile};
 use lofty::probe::Probe;
@@ -155,9 +155,19 @@ pub fn others(path: &Path) -> Result<Fields> {
                     if frame == b"USLT" {
                         continue; // not only a text
                     }
+                    if frame[0] == b'W' {
+                        add(name, head.addresses(*frame));
+                        continue;
+                    }
                     if let Some(text) = head.text(*frame) {
                         add(name, text.split('\0').map(str::to_owned).collect());
                     }
+                }
+                for (name, role) in field::PEOPLE {
+                    add(name, head.people(role));
+                }
+                for (name, value) in head.entries() {
+                    add(&name, vec![value]);
                 }
                 let recording = head.recording();
                 let has_recording = !recording.is_empty();
@@ -172,7 +182,12 @@ pub fn others(path: &Path) -> Result<Fields> {
                         there && n.eq_ignore_ascii_case(&name)
                     };
                     let recording = has_recording && name.eq_ignore_ascii_case(RECORDING);
-                    if !recording && !field::common().any(own) {
+                    let role = field::PEOPLE
+                        .iter()
+                        .find(|p| p.0.eq_ignore_ascii_case(&name));
+                    let other =
+                        role.is_some_and(|p| !head.people(p.1).is_empty()) || head.has_entry(&name);
+                    if !recording && !other && !field::common().any(own) {
                         add(&name, values);
                     }
                 }
@@ -272,7 +287,9 @@ pub fn details(path: &Path) -> Result<Details> {
             n => t!("{} channels", n),
         }));
         let known: Vec<ItemKey> = Field::ALL.iter().flat_map(|f| f.keys()).copied().collect();
-        let own: Vec<String> = self::others(path)?.into_values().flatten().collect();
+        let own = self::others(path)?;
+        let offered = |name: &str| Field::other(name).is_some_and(|f| own.contains_key(&f));
+        let own: Vec<&String> = own.values().flatten().collect();
         let mut others = Vec::new();
         let tag = main_tag(&file);
         for item in tag.into_iter().flat_map(|t| t.items()) {
@@ -283,15 +300,21 @@ pub fn details(path: &Path) -> Result<Details> {
             let value = item.value();
             if let Some(text) = value.text().or_else(|| value.locator()) {
                 if item.key() == ItemKey::AppleXid {
-                    continue; // see `store`
+                    continue; // on offer as "xid"
                 }
-                if own.iter().any(|v| v == text) {
+                // the stars are, but not how often it was played
+                let played = item.key() == ItemKey::Popularimeter && !text.ends_with("|0");
+                if !played && own.iter().any(|v| *v == text) {
                     continue; // on offer as a field
                 }
                 let name = match about {
                     "" => format!("{:?}", item.key()),
                     about => format!("{:?} ({about})", item.key()),
                 };
+                let rated = item.key() == ItemKey::Popularimeter && !played;
+                if offered(&name) || rated {
+                    continue;
+                }
                 others.push((name, text.to_owned()));
             }
         }
@@ -299,10 +322,8 @@ pub fn details(path: &Path) -> Result<Details> {
         if let Some(kind) = format(path).filter(|f| f.has_id3()) {
             let mut file = context(t!("reading the file"), File::open(path))?;
             let head = head_in(&mut file, kind)?;
-            others.extend(head.iter().flat_map(|h| h.programs()));
-        }
-        if format(path) == Some(Format::Mp4) {
-            others.extend(store(path).unwrap_or_default());
+            let all = head.iter().flat_map(|h| h.programs());
+            others.extend(all.filter(|(name, _)| !offered(name)));
         }
         Ok(Details {
             sound: sound.join(", "),
@@ -324,26 +345,6 @@ fn number_in(data: &AtomData) -> Option<i64> {
         AtomData::Unknown { data, .. } => i64::from_be_bytes(data.as_slice().try_into().ok()?),
         _ => return None,
     })
-}
-
-/// What the iTunes Store has written. The common tag view leaves it out.
-fn store(path: &Path) -> Option<Vec<(String, String)>> {
-    const NAMES: [&[u8; 4]; 12] = [
-        b"sfID", b"akID", b"apID", b"ownr", b"purd", b"cnID", b"atID", b"plID", b"geID", b"cmID",
-        b"xid ", b"flvr",
-    ];
-    let mut file = File::open(path).ok()?;
-    let file = Mp4File::read_from(&mut file, as_stored()).ok()?;
-    let ilst = file.ilst()?;
-    let found = NAMES.iter().filter_map(|id| {
-        let value = match ilst.get(&AtomIdent::Fourcc(**id))?.data().next()? {
-            AtomData::UTF8(t) | AtomData::UTF16(t) => t.clone(),
-            other => number_in(other)?.to_string(),
-        };
-        let name = String::from_utf8_lossy(*id).trim().to_owned();
-        (!value.is_empty()).then_some((name, value))
-    });
-    Some(found.collect())
 }
 
 /// The common tag view leaves out numbers.
@@ -1080,7 +1081,7 @@ fn collected(path: &Path) -> Result<Id3v2> {
         .chain(others(path)?)
     {
         if !values.is_empty() {
-            set_id3(&mut head, field, &values);
+            set_id3(&mut head, field, &values)?;
         }
     }
     let mut file = context(t!("reading the file"), File::open(path))?;
@@ -1106,7 +1107,7 @@ fn new_head(
         (None, _) => first()?,
     };
     for (field, values) in wanted.fields {
-        set_id3(&mut head, *field, values);
+        set_id3(&mut head, *field, values)?;
     }
     if let Some(p) = wanted.pictures {
         let frames = p.raw.iter().map(|r| picture::to_id3(r));
@@ -1127,13 +1128,20 @@ fn same_head(old: Option<&Id3v2>, new: Option<&Id3v2>, wanted: Wanted<'_>) -> bo
     if wanted.pictures.is_some() {
         ids.push(PICTURE);
     }
+    let roles: Vec<&str> = fields.keys().filter_map(|f| f.role()).collect();
     let frames = |h: Option<&Id3v2>| -> Vec<id3v2::Frame> {
         let h = h.into_iter().flat_map(|h| h.without(&ids));
         let own = |f: &&id3v2::Frame| {
-            let is = |k: &Field| f.is_named(k.name()) || (k.is_recording() && f.is_recording());
+            let is = |k: &Field| {
+                f.is_named(k.name())
+                    || (k.is_recording() && f.is_recording())
+                    || (k.entry().is_some() && f.is_entry(k.name()))
+            };
             fields.keys().any(is)
         };
-        h.filter(|f| !own(f)).cloned().collect()
+        h.filter(|f| !own(f))
+            .filter_map(|f| f.without_roles(&roles))
+            .collect()
     };
     match wanted.head {
         Some(h) => new.is_some_and(|c| c.frames == h.frames),
@@ -1306,7 +1314,7 @@ fn mp3(
     // a new tag hides the old ones, so it has to take over what they contain
     let head = new_head(old_head.as_ref(), wanted, || match old_tail.has_ape() {
         true => collected(path),
-        false => Ok(from_id3v1(track, &old_tail)),
+        false => from_id3v1(track, &old_tail),
     })?;
     let mut tail = old_tail.clone();
     for (field, values) in fields {
@@ -1334,7 +1342,7 @@ fn mp3(
     }
 }
 
-fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
+fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) -> Result<()> {
     let id = field.id3v2();
     match field {
         f if f.is_recording() => {
@@ -1354,11 +1362,28 @@ fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
             head.set_plain(id, values);
         }
         Field::Other(_) => {
-            // v2.3 lacks some of the frames
-            if id != id3v2::NAMED && (head.has(id) || head.version() >= field.since()) {
-                head.set_text(id, values);
-            } else {
-                head.set_named(field.name(), values);
+            let name = field.name();
+            let (entry, role) = (field.entry(), field.role());
+            let there = match (entry, role) {
+                (Some(_), _) => head.has_entry(name),
+                (_, Some(role)) => !head.people(role).is_empty(),
+                _ => head.has(id),
+            };
+            let own = entry.is_some() || role.is_some() || id != id3v2::NAMED;
+            // some programs write it as a text with a name, which then stays one, and not
+            // every version has all frames
+            if !own || (!there && (head.has_named(name) || !field.is_in(head.version()))) {
+                head.set_named(name, values);
+                return Ok(());
+            }
+            if values.is_empty() {
+                head.set_named(name, &[]);
+            }
+            match (entry, role) {
+                (Some(e), _) => head.set_entry(name, e, values)?,
+                (_, Some(role)) => head.set_people(role, values),
+                _ if id[0] == b'W' => head.set_addresses(id, values)?,
+                _ => head.set_text(id, values),
             }
         }
         Field::Date => head.set_date(values.first().map(String::as_str)),
@@ -1390,22 +1415,23 @@ fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
             }
         },
     }
+    Ok(())
 }
 
-fn from_id3v1(track: &Track, tail: &Tail) -> Id3v2 {
+fn from_id3v1(track: &Track, tail: &Tail) -> Result<Id3v2> {
     let mut head = Id3v2::new();
     if !tail.has_id3v1() {
-        return head;
+        return Ok(head);
     }
     for field in Field::ALL {
         if let Some(v) = field.of(track) {
-            set_id3(&mut head, field, &[v.to_owned()]);
+            set_id3(&mut head, field, &[v.to_owned()])?;
         }
     }
     if let Some(comment) = tail.comment() {
         head.set_plain(*b"COMM", &[comment]);
     }
-    head
+    Ok(head)
 }
 
 /// Frame of an embedded picture.
@@ -1621,7 +1647,25 @@ fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
             AtomIdent::Fourcc(id) => field::number_mp4(id),
             AtomIdent::Freeform { .. } => false,
         };
-        if let (true, Some(v)) = (number, value) {
+        if let (Some(size), Some(v)) = (field.store_number(), value) {
+            let wrong = || t!("{} in M4A files has to be a whole number", field.name());
+            let n = v.parse::<i64>().ok().filter(|n| n.to_string() == *v);
+            let n = n.ok_or_else(wrong)?;
+            let all = n.to_be_bytes();
+            let data = all[8 - size..].to_vec();
+            let short = AtomData::Unknown {
+                code: DataType::BeSignedInteger,
+                data: data.clone(),
+            };
+            if number_in(&short) != Some(n) {
+                return Err(wrong());
+            }
+            let data = match <[u8; 4]>::try_from(data) {
+                Ok(b) => AtomData::SignedInteger(i32::from_be_bytes(b)),
+                Err(_) => short,
+            };
+            ilst.insert(Atom::new(idents[0].clone(), data));
+        } else if let (true, Some(v)) = (number, value) {
             let wrong = || t!("{} in M4A files has to be a whole number", field.name());
             let n = v.parse::<u8>().ok().filter(|_| values.len() == 1);
             let n = n.ok_or_else(wrong)?;
@@ -1728,7 +1772,15 @@ fn snapshot(file: &mut File, format: Format, wanted: Wanted<'_>) -> Result<Vec<V
             let changed: Vec<_> = fields.keys().flat_map(|f| mp4_idents(*f)).collect();
             let wanted = |a: &&Atom<'_>| {
                 let ident = a.ident();
-                !changed.iter().any(|c| c == ident) && (keep_pictures || *ident != COVR)
+                let same = |c: &AtomIdent<'_>| match (c, ident) {
+                    // names ignore case
+                    (
+                        AtomIdent::Freeform { mean: a, name: n },
+                        AtomIdent::Freeform { mean: b, name: m },
+                    ) => a == b && n.eq_ignore_ascii_case(m),
+                    (c, i) => c == i,
+                };
+                !changed.iter().any(same) && (keep_pictures || *ident != COVR)
             };
             let atoms = f.ilst().into_iter().flatten();
             let mut out: Vec<_> = atoms
@@ -1780,7 +1832,7 @@ mod tests {
     fn a_zero_at_the_end_of_the_track_number() {
         let mut head = Id3v2::new();
         head.set_text(*b"TRCK", &["4\0".to_owned()]);
-        set_id3(&mut head, Field::TrackTotal, &["9".to_owned()]);
+        set_id3(&mut head, Field::TrackTotal, &["9".to_owned()]).unwrap();
         assert_eq!(head.text(*b"TRCK").unwrap(), "4/9");
     }
 
@@ -1934,7 +1986,7 @@ mod tests {
             set(&[]).unwrap();
             assert_eq!(atom(id), None, "{name}");
         }
-        // what the store has written is only shown
+        // what the store has written
         let mut file = File::options().read(true).write(true).open(&path).unwrap();
         let mut f = Mp4File::read_from(&mut file, as_stored()).unwrap();
         let mut ilst = f.ilst().cloned().unwrap_or_default();
@@ -1944,9 +1996,26 @@ mod tests {
         ));
         f.set_ilst(ilst);
         f.save_to(&mut file, WriteOptions::new()).unwrap();
-        let shown = details(&path).unwrap().others;
-        let known = ("sfID".to_owned(), "143443".to_owned());
-        assert!(shown.contains(&known), "{shown:?}");
+        for (name, old, new, wrong) in [
+            ("sfID", Some("143443"), "143441", "x"),
+            ("akID", None, "1", "300"),
+            ("plID", None, "1440857781123", "1.5"),
+            ("xid", None, "Label:isrc:1", ""),
+            ("DESCRIPTION", None, "About it", ""),
+        ] {
+            let field = Field::typed(name).unwrap();
+            let set = |v: &[&str]| {
+                let values = v.iter().map(|v| (*v).to_owned()).collect();
+                write(&path, 1, &[(field, values)].into())
+            };
+            let is = || others(&path).unwrap().get(&field).map(|v| v.join("|"));
+            assert_eq!(is().as_deref(), old, "{name}");
+            set(&[new]).unwrap();
+            assert_eq!(is().as_deref(), Some(new), "{name}");
+            assert!(wrong.is_empty() || set(&[wrong]).is_err(), "{name}");
+            set(&[]).unwrap();
+            assert_eq!(is(), None, "{name}");
+        }
     }
 
     #[test]
@@ -1967,24 +2036,69 @@ mod tests {
             frame(b"WXXX", b"\0\0https://example.org/b"),
             frame(b"WOAR", b"https://example.org/c"),
             frame(b"USER", b"\0engall rights reserved"),
+            frame(b"POPM", b"a@b.org\0\xc4\0\0\0\x05"),
+            frame(b"COMM", b"\0engad\0x.org"),
+            frame(b"COMM", b"\0engiTunNORM\0 0001"),
+            frame(b"USLT", b"\0engad\0x.org"),
+            frame(b"IPLS", b"\0producer\0Ann\0engineer\0Bo"),
         ];
         fs::write(&path, mp3(all)).unwrap();
         let field = Field::typed("compilation").unwrap();
         assert_eq!(others(&path).unwrap()[&field], ["1"]);
         let shown = details(&path).unwrap().others;
-        for (name, value) in [
-            ("PCNT", "258"),
-            ("RVA2 (SeratoGain)", "-2.00 dB"),
-            ("http://www.beatport.com", "track-1"),
-            ("WXXX (a)", "https://example.org"),
-            ("WXXX", "https://example.org/b"),
-            ("TrackArtistUrl", "https://example.org/c"),
-            ("USER", "all rights reserved"),
+        let gain = ("RVA2 (SeratoGain)".to_owned(), "-2.00 dB".to_owned());
+        // the stars are a field, how often it was played is not
+        let played = ("Popularimeter".to_owned(), "a@b.org|4|5".to_owned());
+        let volume = ("Comment (iTunNORM)".to_owned(), " 0001".to_owned());
+        assert_eq!(shown, [played, volume, gain]);
+        let start = read_mp3(&mut File::open(&path).unwrap()).unwrap().head;
+        let start = start.unwrap().frames;
+        for (name, value, new, wrong) in [
+            ("PCNT", "258", "7", "-1"),
+            ("UFID (http://www.beatport.com)", "track-1", "2", "a b"),
+            (
+                "WXXX (a)",
+                "https://example.org",
+                "https://a.org/b;c",
+                "\u{416}",
+            ),
+            ("WXXX", "https://example.org/b", "http://b.org", "a\nb"),
+            (
+                "WEBSITE",
+                "https://example.org/c",
+                "http://c.org",
+                "\u{416}",
+            ),
+            ("USER", "all rights reserved", "\u{416}", ""),
+            ("Popularimeter (a@b.org)", "196", "255", "256"),
+            ("Comment (ad)", "x.org", "Gr\u{fc}n; \u{416}", ""),
+            ("Lyrics (ad)", "x.org", "one\ntwo", ""),
+            ("PRODUCER", "Ann", "Zo\u{eb}", ""),
         ] {
-            let found = shown.iter().any(|(n, v)| n == name && v == value);
-            assert!(found, "{name}: {shown:?}");
+            let f = Field::typed(name).unwrap();
+            assert_eq!(others(&path).unwrap()[&f], [value], "{name}");
             assert!(crate::about::about(name).is_some(), "{name}");
+            let set = |v: &[&str]| {
+                let values = v.iter().map(|v| (*v).to_owned()).collect();
+                write(&path, 1, &[(f, values)].into())
+            };
+            assert!(wrong.is_empty() || set(&[wrong]).is_err(), "{name}");
+            set(&[new]).unwrap();
+            assert_eq!(others(&path).unwrap()[&f], [new], "{name}");
+            set(&[value]).unwrap();
+            let head = read_mp3(&mut File::open(&path).unwrap()).unwrap().head;
+            assert_eq!(head.unwrap().frames.len(), start.len(), "{name}");
+            set(&[]).unwrap();
+            assert!(!others(&path).unwrap().contains_key(&f), "{name}");
+            set(&[value]).unwrap();
+            assert_eq!(others(&path).unwrap()[&f], [value], "{name}");
         }
+        let head = read_mp3(&mut File::open(&path).unwrap()).unwrap().head;
+        let head = head.unwrap();
+        // still played 5 times, and the engineer is still there
+        let rated = head.frames.iter().find(|f| f.id == *b"POPM").unwrap();
+        assert_eq!(rated.data, b"a@b.org\0\xc4\0\0\0\x05");
+        assert_eq!(head.people("engineer"), ["Bo"]);
         // the frame, and no text with this name
         write(&path, 1, &[(field, vec!["0".to_owned()])].into()).unwrap();
         let head = read_mp3(&mut File::open(&path).unwrap()).unwrap().head;
@@ -2013,8 +2127,8 @@ mod tests {
         };
         fs::write(&path, mp3(vec![other.clone(), wide.clone()])).unwrap();
         assert_eq!(others(&path).unwrap()[&field], ["A; B\nC"]);
-        let shown = details(&path).unwrap().others;
-        assert_eq!(shown.len(), 1, "{shown:?}");
+        let named = Field::typed("Lyrics (Playlist)").unwrap();
+        assert_eq!(others(&path).unwrap()[&named], ["mine"]);
         set(&[]);
         assert_eq!(frames(), std::slice::from_ref(&other));
         set(&["Ä\nB"]);

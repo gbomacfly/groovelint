@@ -524,7 +524,7 @@ pub fn control(f: Field, text: &str, hint: Option<&str>, id: &str, name: &str) -
     let list = offers.map(|_| format!("{id}-list"));
     let about = pattern.map(|_| &note);
     html! {
-        @if f == Field::Comment || f.is_lyrics() || text.contains('\n') {
+        @if f.is_comment() || f.is_lyrics() || text.contains('\n') {
             // a line break at the beginning would get lost
             textarea id=(id) name=(name) rows=(if f.is_lyrics() { "6" } else { "2" }) placeholder=[hint] { "\n" (text) }
         } @else {
@@ -570,7 +570,7 @@ fn label(f: Field, id: &str) -> Html {
     let label = about::about(f.name()).map_or("", |a| a.label);
     let own = matches!(f, Field::Other(_)) && !label.is_empty();
     html! {
-        label for=(id) { @if own { (tr(label)) } @else { (tr(f.name())) } }
+        label for=(id) { @if own { (tr(label)) @if let Some((_, inside)) = f.name().split_once(" (") { " (" (visible(inside)) } } @else { (tr(f.name())) } }
         (tip(f.name()))
     }
 }

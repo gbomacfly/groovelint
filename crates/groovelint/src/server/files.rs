@@ -371,6 +371,8 @@ pub(super) async fn show(State(app): State<Arc<App>>, body: Bytes) -> Reply {
 /// Values as typed, separated by semicolons where there can be several.
 pub(super) fn typed(field: Field, text: &str) -> Vec<String> {
     let parts: Vec<&str> = match field.several() && !text.contains('\n') {
+        // an address can contain a semicolon, but no space
+        true if field.is_address() => text.split(BETWEEN).collect(),
         true => text.split(';').collect(),
         false => vec![text],
     };

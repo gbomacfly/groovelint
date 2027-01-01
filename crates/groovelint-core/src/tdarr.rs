@@ -160,7 +160,8 @@ impl Before {
 fn all_tags(path: &Path) -> Result<Fields, String> {
     let mut all = edit::read(path, Field::ALL.into_iter())?;
     all.extend(edit::others(path).unwrap_or_default());
-    all.retain(|_, v| !v.is_empty());
+    // stars, addresses and numbers of stores have no place in a FLAC file
+    all.retain(|f, v| f.portable() && !v.is_empty());
     Ok(all)
 }
 

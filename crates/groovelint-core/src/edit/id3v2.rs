@@ -5,6 +5,7 @@
 //! (`PRIV` TRAKTOR4, `GEOB` Serato), so nothing but the wanted frame may change.
 //! Whatever this parser does not fully understand is refused, never guessed.
 
+use super::field::Entry;
 use crate::t;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Frame {
@@ -160,6 +161,115 @@ impl Id3v2 {
         self.frames.splice(place..place, new);
     }
 
+    pub fn has_named(&self, name: &str) -> bool {
+        self.frames.iter().any(|f| f.is_named(name))
+    }
+
+    /// Addresses in the frames `id`, such as WOAR. They have no encoding.
+    pub fn addresses(&self, id: [u8; 4]) -> Vec<String> {
+        let all = self.frames.iter().filter(|f| f.id == id);
+        let all = all.map(|f| f.data.iter().map(|b| char::from(*b)).collect::<String>());
+        all.map(|t| t.trim_end_matches('\0').to_owned())
+            .filter(|t| !t.is_empty())
+            .collect()
+    }
+
+    pub fn set_addresses(&mut self, id: [u8; 4], values: &[String]) -> Result<(), String> {
+        let new = values.iter().map(|v| Ok(([0, 0], address(v)?)));
+        let new: Vec<_> = new.collect::<Result<_, String>>()?;
+        self.set_frames(id, new);
+        Ok(())
+    }
+
+    /// Names and values of the entries that are more than a text.
+    pub fn entries(&self) -> impl Iterator<Item = (String, String)> + '_ {
+        let all = self.frames.iter().filter_map(Frame::field);
+        all.filter(|(_, v)| !v.is_empty())
+    }
+
+    pub fn has_entry(&self, field: &str) -> bool {
+        self.frames.iter().any(|f| f.is_entry(field))
+    }
+
+    /// Replaces the entries of this field, at the place of the first. What else is in them
+    /// stays: language, name and play counter.
+    pub(super) fn set_entry(
+        &mut self,
+        field: &str,
+        (kind, name): (Entry, &str),
+        values: &[String],
+    ) -> Result<(), String> {
+        let version = self.version();
+        let old = self.frames.iter().filter(|f| f.is_entry(field));
+        let old: Vec<Frame> = old.cloned().collect();
+        let mut new = Vec::new();
+        for (i, v) in values.iter().enumerate() {
+            let data = changed(kind, name, v, old.get(i), version)?;
+            new.push(Frame {
+                id: *kind.frame(),
+                flags: [0, 0],
+                data,
+            });
+        }
+        // without stars, the play counter still counts
+        if let (Entry::Rating, true, Some(f)) = (kind, values.is_empty(), old.first()) {
+            let at = f.data.iter().position(|b| *b == 0).unwrap_or(0) + 1;
+            if f.data
+                .get(at + 1..)
+                .is_some_and(|c| c.iter().any(|b| *b != 0))
+            {
+                let mut f = f.clone();
+                f.data[at] = 0;
+                new.push(f);
+            }
+        }
+        let place = self.frames.iter().position(|f| f.is_entry(field));
+        let place = place.unwrap_or(self.frames.len());
+        self.frames.retain(|f| !f.is_entry(field));
+        self.frames.splice(place..place, new);
+        Ok(())
+    }
+
+    /// Who has this role in the list of people.
+    pub fn people(&self, role: &str) -> Vec<String> {
+        let all = self.frames.iter().filter_map(Frame::people).flatten();
+        let all = all.filter(|(r, who)| r.eq_ignore_ascii_case(role) && !who.is_empty());
+        all.map(|p| p.1).collect()
+    }
+
+    /// Replaces them, at the place of the first. Everybody else stays.
+    pub fn set_people(&mut self, role: &str, values: &[String]) {
+        let is = |p: &(String, String)| p.0.eq_ignore_ascii_case(role);
+        let mut left = Some(values);
+        for f in &mut self.frames {
+            let Some(mut all) = f.people() else { continue };
+            let place = all.iter().position(is);
+            if place.is_none() && left.is_none_or(<[String]>::is_empty) {
+                continue;
+            }
+            let called = place.map_or(role.to_owned(), |i| all[i].0.clone());
+            let place = place.unwrap_or(all.len());
+            all.retain(|p| !is(p));
+            let new = left.take().unwrap_or_default().iter();
+            let new = new.map(|v| (called.clone(), v.clone()));
+            all.splice(place..place, new);
+            let text: Vec<String> = all.iter().map(|(a, b)| format!("{a}\0{b}")).collect();
+            let encoding = f.data.first().copied();
+            f.data = match text.is_empty() {
+                true => Vec::new(),
+                false => encode(&text.join("\0"), self.header[0], encoding),
+            };
+            f.flags = [0, 0];
+        }
+        self.frames
+            .retain(|f| !PEOPLE.contains(&f.id) || !f.data.is_empty());
+        if let Some(values) = left.filter(|v| !v.is_empty()) {
+            let text: Vec<String> = values.iter().map(|v| format!("{role}\0{v}")).collect();
+            let id = PEOPLE[usize::from(self.version() < 4)];
+            self.set_text(id, &text);
+        }
+    }
+
     /// Replaces the texts with this name, at the place of the first.
     pub fn set_named(&mut self, name: &str, values: &[String]) {
         let place = self.frames.iter().position(|f| f.is_named(name));
@@ -232,22 +342,125 @@ impl Frame {
         Some((name.to_owned(), values.map(str::to_owned).collect()))
     }
 
-    /// An address (WXXX) with its description. The address has no encoding of its own.
-    fn address(&self) -> Option<(String, String)> {
+    /// Where the address (WXXX) begins, behind its description, and the description. The
+    /// address has no encoding of its own.
+    fn address(&self) -> Option<(usize, String)> {
         let about = self.text()?;
-        let about = about.split('\0').next()?;
+        let (about, _) = about.split_once('\0')?;
         let behind = match self.data[0] {
             0 => about.chars().count() + 1,
             3 => about.len() + 1,
             n => (about.encode_utf16().count() + 1 + usize::from(n == 1)) * 2,
         };
-        let url = String::from_utf8_lossy(self.data.get(1 + behind..)?);
-        let name = match about {
-            "" => "WXXX".to_owned(),
-            about => format!("WXXX ({about})"),
+        Some((1 + behind, about.to_owned()))
+    }
+
+    /// Without the language behind the encoding.
+    fn without_language(&self) -> Option<Self> {
+        let data = [self.data.get(..1)?, self.data.get(4..)?].concat();
+        Some(Self {
+            data,
+            ..self.clone()
+        })
+    }
+
+    /// Kind, name and value of an entry that is more than a text. An empty value: there is
+    /// something, but nothing to show.
+    fn entry(&self) -> Option<(Entry, String, String)> {
+        if self.flags[1] != 0 {
+            return None; // compressed, or with something in front
+        }
+        let plain = |b: &[u8]| -> String {
+            let text: String = b.iter().map(|b| char::from(*b)).collect();
+            text.trim_end_matches('\0').to_owned()
         };
-        let url = url.trim_end_matches('\0');
-        (!url.is_empty()).then(|| (name, url.to_owned()))
+        let mut parts = self.data.splitn(2, |b| *b == 0);
+        Some(match &self.id {
+            b"COMM" | b"USLT" if !is_plain(self) => {
+                let (name, values) = self.without_language()?.named()?;
+                let kind = match &self.id {
+                    b"COMM" => Entry::Comment,
+                    _ => Entry::Lyrics,
+                };
+                (kind, name, values.join("\n"))
+            }
+            b"WXXX" => {
+                let (at, name) = self.address()?;
+                (Entry::Link, name, plain(self.data.get(at..)?))
+            }
+            b"UFID" if !self.is_recording() => {
+                let (whose, id) = (plain(parts.next()?), parts.next()?);
+                if id.is_empty() || !id.iter().all(u8::is_ascii_graphic) {
+                    return None;
+                }
+                (Entry::Id, whose, plain(id))
+            }
+            b"POPM" => {
+                let (whose, rest) = (plain(parts.next()?), parts.next()?);
+                let rating = match rest.first()? {
+                    0 => String::new(),
+                    n => n.to_string(),
+                };
+                (Entry::Rating, whose, rating)
+            }
+            b"PCNT" if self.data.len() <= 8 => {
+                let count = self.data.iter().fold(0u64, |n, b| n << 8 | u64::from(*b));
+                (Entry::Counter, String::new(), count.to_string())
+            }
+            b"USER" => {
+                let text = self.without_language()?.text()?;
+                let text = text.trim_end_matches('\0').to_owned();
+                (Entry::Terms, String::new(), text)
+            }
+            _ => return None,
+        })
+    }
+
+    /// Name of the field for it, and its value.
+    fn field(&self) -> Option<(String, String)> {
+        let (kind, name, value) = self.entry()?;
+        // without a name, these are no fields
+        let nameless = matches!(kind, Entry::Comment | Entry::Lyrics | Entry::Id);
+        (!name.is_empty() || !nameless).then(|| (kind.field(&name), value))
+    }
+
+    /// Whether the entry belongs to the field with this name.
+    pub fn is_entry(&self, field: &str) -> bool {
+        self.field()
+            .is_some_and(|f| f.0.trim().eq_ignore_ascii_case(field))
+    }
+
+    /// Who has done what, in the list of people.
+    fn people(&self) -> Option<Vec<(String, String)>> {
+        if !PEOPLE.contains(&self.id) || self.flags[1] != 0 {
+            return None;
+        }
+        let text = self.text()?;
+        let text = text.trim_end_matches('\0');
+        // in UTF-16 each text has a mark of its own
+        let parts: Vec<&str> = text
+            .split('\0')
+            .map(|t| t.trim_start_matches('\u{feff}'))
+            .collect();
+        let (pairs, rest) = parts.as_chunks::<2>();
+        let pairs = pairs
+            .iter()
+            .map(|[a, b]| ((*a).to_owned(), (*b).to_owned()));
+        rest.is_empty().then(|| pairs.collect())
+    }
+
+    /// The same list without these roles, for comparing. `None`: nobody is left.
+    pub fn without_roles(&self, roles: &[&str]) -> Option<Self> {
+        let Some(mut people) = self.people().filter(|_| !roles.is_empty()) else {
+            return Some(self.clone());
+        };
+        people.retain(|p| !roles.iter().any(|r| r.eq_ignore_ascii_case(&p.0)));
+        let text: Vec<String> = people.iter().map(|(a, b)| format!("{a}\0{b}")).collect();
+        (!text.is_empty()).then(|| Self {
+            id: self.id,
+            flags: [0, 0],
+            data: text.join("\0").into_bytes(),
+        })
     }
 
     /// The part behind a name of so many units.
@@ -455,26 +668,8 @@ impl Id3v2 {
                 // encoding, MIME type, file name, description
                 b"GEOB" => (text(parts.nth(3)?), size()),
                 b"MCDI" => (id(), size()),
-                b"TFLT" => (id(), f.text()?),
-                b"WXXX" => f.address()?,
-                // behind the encoding: the language
-                b"USER" => {
-                    let data = [f.data.get(..1)?, f.data.get(4..)?].concat();
-                    let frame = Frame { data, ..f.clone() };
-                    (id(), frame.text()?)
-                }
-                b"UFID" if !f.data.starts_with(MUSICBRAINZ) => {
-                    let whose = parts.next()?;
-                    let number = f.data.get(whose.len() + 1..)?;
-                    let plain = !number.is_empty() && number.iter().all(u8::is_ascii_graphic);
-                    (text(whose), if plain { text(number) } else { size() })
-                }
-                b"PCNT" => {
-                    let count = f.data.iter().take(8);
-                    (
-                        id(),
-                        count.fold(0u64, |n, b| n << 8 | u64::from(*b)).to_string(),
-                    )
+                b"UFID" if !f.is_recording() && f.entry().is_none() => {
+                    (text(parts.next()?), size())
                 }
                 // whose, channel, and 512ths of a decibel
                 b"RVA2" => {
@@ -486,7 +681,9 @@ impl Id3v2 {
                         format!("{:+.2} dB", f32::from(by) / 512.0),
                     )
                 }
-                _ => return None,
+                // the common tag view has these as well
+                b"COMM" | b"USLT" | b"POPM" => return None,
+                _ => f.field()?,
             })
         });
         named.collect()
@@ -502,6 +699,104 @@ impl Id3v2 {
 
 /// Text with a name.
 pub const NAMED: [u8; 4] = *b"TXXX";
+
+/// Lists of people, in v2.4 and before.
+const PEOPLE: [[u8; 4]; 2] = [*b"TIPL", *b"IPLS"];
+
+/// An address on the internet has no encoding in ID3v2.
+fn address(text: &str) -> Result<Vec<u8>, String> {
+    let bytes = text
+        .chars()
+        .map(|c| u8::try_from(c).ok().filter(|b| *b >= b' '));
+    bytes
+        .collect::<Option<_>>()
+        .ok_or_else(|| t!("“{}” is no address that an MP3 file can hold", text))
+}
+
+/// The data of an entry with a new value.
+fn changed(
+    kind: Entry,
+    name: &str,
+    value: &str,
+    old: Option<&Frame>,
+    version: u8,
+) -> Result<Vec<u8>, String> {
+    let old = old.map(|f| f.data.as_slice());
+    // several texts in the same encoding
+    let texts = |parts: &[&str], wanted: Option<u8>| -> (u8, Vec<u8>) {
+        let encoding = encode(&parts.concat(), version, wanted)[0];
+        let mut out = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            if i > 0 {
+                out.extend(if encoding == 1 { &[0, 0][..] } else { &[0] });
+            }
+            out.extend(&encode(part, version, Some(encoding))[1..]);
+        }
+        (encoding, out)
+    };
+    let encoding = old.and_then(|d| d.first().copied());
+    let language = old.and_then(|d| d.get(1..4)).unwrap_or(b"eng");
+    let number = |most: u64| {
+        let n = value.parse::<u64>().ok().filter(|n| *n <= most);
+        let n = n.filter(|n| n.to_string() == value);
+        n.ok_or_else(|| t!("“{}” should be a whole number up to {}", value, most))
+    };
+    Ok(match kind {
+        Entry::Comment | Entry::Lyrics => {
+            let (encoding, text) = texts(&[name, value], encoding);
+            [&[encoding], language, &text].concat()
+        }
+        Entry::Terms => {
+            let (encoding, text) = texts(&[value], encoding);
+            [&[encoding], language, &text].concat()
+        }
+        Entry::Link => {
+            let old = old.and_then(|d| {
+                let data = d.to_vec();
+                let id = *kind.frame();
+                let flags = [0, 0];
+                let at = Frame { id, flags, data }.address()?.0;
+                d.get(..at)
+            });
+            let head = old.map_or_else(
+                || {
+                    let (encoding, text) = texts(&[name, ""], None);
+                    [&[encoding][..], &text].concat()
+                },
+                <[u8]>::to_vec,
+            );
+            [head, address(value)?].concat()
+        }
+        Entry::Id => {
+            if !value.bytes().all(|b| b.is_ascii_graphic()) || value.len() > 64 {
+                return Err(t!("“{}” is no ID that an MP3 file can hold", value));
+            }
+            [&address(name)?, &[0][..], value.as_bytes()].concat()
+        }
+        Entry::Rating => {
+            let n = u8::try_from(number(255)?).unwrap_or(u8::MAX);
+            if n == 0 {
+                return Err(t!("without stars, the rating has to be empty").to_owned());
+            }
+            let at = |d: &[u8]| d.iter().position(|b| *b == 0);
+            match old.and_then(|d| Some((d, at(d)?))) {
+                Some((d, at)) => {
+                    let mut d = d.to_vec();
+                    d[at + 1] = n;
+                    d
+                }
+                // never played
+                None => [&address(name)?, &[0, n, 0, 0, 0, 0][..]].concat(),
+            }
+        }
+        Entry::Counter => {
+            let n = number(u64::MAX)?.to_be_bytes();
+            let used = 8 - n.iter().take_while(|b| **b == 0).count();
+            let size = used.max(old.map_or(4, <[u8]>::len)).clamp(4, 8);
+            n[8 - size..].to_vec()
+        }
+    })
+}
 
 /// Whose ID it is, in a UFID frame.
 const MUSICBRAINZ: &[u8] = b"http://musicbrainz.org\0";

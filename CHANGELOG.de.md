@@ -7,6 +7,18 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Neu
+- Fast alles, was *Andere Daten* bisher nur anzeigte, lässt sich jetzt im *Dateibrowser* ändern und leeren, auch für viele Dateien auf einmal:
+  Webseiten, Kommentare und Liedtexte mit Beschreibung, Sterne, Abspielzähler, Nutzungsbedingungen, IDs von Datenbanken und was der
+  iTunes Store geschrieben hat. Nur was Programme für sich selbst berechnet haben, bleibt, wie es ist, etwa Beatgrids.
+- Produzent, Toningenieur, Arrangeur und andere stehen in MP3-Dateien dort, wo andere Programme sie suchen. Mehr Felder haben einen eigenen
+  Platz, darunter die Erstveröffentlichung, Podcasts und klassische Werke.
+- Die Seite [Alle Tags](docs/TAGS.de.md) sagt, welche Einträge groovelint nur anzeigt.
+
+### Behoben
+- Die Seite [Alle Tags](docs/TAGS.de.md) nannte die wichtigsten Felder so, wie groovelint sie nennt, und nicht so, wie sie in der Datei heißen.
+  Mehrere Erklärungen dort und im *Dateibrowser* sind klarer, etwa die der Tracknummer.
+
 ## [0.24.0] - 2027-01-01
 
 ### Neu

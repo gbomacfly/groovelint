@@ -405,13 +405,16 @@ Fehlt es, kennt groovelint das Feld nicht. Die Seite [Alle Tags](TAGS.de.md) lis
 - **Hinweise:** Sieht ein Datum, ein ISRC oder eine Webadresse nicht so aus, wie sie soll, steht unter dem Feld, wie
   es richtig wäre. Meist kannst du trotzdem speichern. Was das Dateiformat nicht
   aufnehmen kann, lehnt groovelint ab, etwa ein falsches Datum in einer MP3-Datei.
-- **Liedtexte** können mehrere Zeilen haben. Was ein Programm unter einem eigenen Namen als Liedtext abgelegt hat, bleibt,
-  wie es ist, und steht unter *Andere Daten*.
+- **Liedtexte** können mehrere Zeilen haben.
+- **Einträge mit eigenem Namen** in MP3-Dateien: Webseiten, Kommentare, Liedtexte, Bewertungen und IDs von Datenbanken kann
+  es mehrfach geben, jeweils mit einem Namen. Er steht in Klammern hinter dem Feld, und jeder Eintrag lässt sich einzeln
+  ändern oder leeren. Webseiten, die Musik verkaufen oder verteilen, lassen dort gern ihre Werbung zurück.
+- **Sterne** wählst du aus einer Liste. Jedes Programm zählt sie anders, deshalb hat jedes sein eigenes Feld. Der
+  Abspielzähler bleibt.
 - **Farben:** Felder wie `beaTunes_COLOR` haben einen Farbwähler. Etwas anderes als eine Farbe wird nicht angenommen.
 
-*Andere Daten* zeigt, was sonst noch in der Datei steckt, z. B. von Traktor, Serato oder aus dem iTunes Store, und in
-Worten, was Zahlen bedeuten, etwa das Land des Stores. groovelint ändert das nicht, bis auf den Load-Marker für
-Traktor.
+*Andere Daten* zeigt, was Programme für sich selbst berechnet haben, etwa die Beatgrids von Traktor und Serato oder die
+Lautstärke von iTunes. groovelint ändert das nicht, bis auf den Load-Marker für Traktor.
 
 ### Umbenennen
 
@@ -1971,8 +1974,9 @@ ist.
 
 **Ein Album erscheint als lose Tracks.** Die Tracks im Ordner haben kein gemeinsames Album.
 
-**Mein Kommentar ist leer, obwohl ein anderes Programm einen zeigt.** Kommentare mit einem Namen, z. B.
-`iTunNORM` von iTunes, gehören anderen Programmen und stehen unter *Andere Daten*.
+**Mein Kommentar ist leer, obwohl ein anderes Programm einen zeigt.** Kommentare mit
+eigenem Namen sind nicht der Kommentar, den Player anzeigen. Jeder hat ein eigenes Feld, *Kommentar mit Beschreibung*. Was
+iTunes berechnet hat, z. B. `iTunNORM`, steht unter *Andere Daten*.
 
 **Eine neue Datei taucht nicht auf.** groovelint bemerkt sie nach Sekunden, aber nicht auf Netzlaufwerken: Dort
 findet sie der Scan, oder du drückst *Jetzt scannen*. In einem [Eingang](#eingang) wird auch dort alle fünf Minuten

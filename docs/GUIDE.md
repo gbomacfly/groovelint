@@ -395,13 +395,15 @@ groovelint does not know the field. The page [All tags](TAGS.md) lists them all,
 - **Notes:** if a date, an ISRC or a web address does not look as it should, a note below the field says how
   it has to look. Usually you can save it all the same. What the file format
   cannot hold, such as a wrong date in an MP3 file, is refused.
-- **Lyrics** can have several lines. Lyrics that a program has stored under a name of their own stay as they are, and
-  are listed under *Other data*.
+- **Lyrics** can have several lines.
+- **Entries with a name of their own** in MP3 files: websites, comments, lyrics, ratings and IDs of databases can be there
+  several times, each with a name. It stands in brackets behind the field, and every one can be changed or emptied alone.
+  Websites that sell or share music often leave their advertising there.
+- **Stars** are a list. Every program counts them in its own way, so each has a field of its own. The play counter stays.
 - **Colours:** fields such as `beaTunes_COLOR` have a colour picker. Anything else than a colour is refused.
 
-*Other data* shows what else is in the file, for example from Traktor, Serato or the iTunes Store, and in words what
-numbers mean, such as the country of the store. groovelint does not change it, apart from the load marker for
-Traktor.
+*Other data* shows what programs have calculated for themselves, such as the beat grids of Traktor and Serato or the
+loudness of iTunes. groovelint does not change it, apart from the load marker for Traktor.
 
 ### Renaming
 
@@ -1919,8 +1921,9 @@ torrent; an MP3 with ID3v2.2, which has to be converted first; a damaged tag or 
 
 **An album shows up as loose tracks.** The tracks in the folder have no album in common.
 
-**My comment is empty, although another program shows one.** Comments with a name, such as `iTunNORM`
-from iTunes, belong to other programs and are listed under *Other data*.
+**My comment is empty, although another program shows one.** Comments with a name of their own
+are not the comment that players show. They have a field each, *Comment with a description*. What iTunes has calculated,
+such as `iTunNORM`, is listed under *Other data*.
 
 **A new file does not show up.** groovelint notices it within seconds, but not on network drives: there it is
 found by the scan, or press *Scan now*. An [inbox](#inbox) is looked at every five minutes even there. *Inbox* says
