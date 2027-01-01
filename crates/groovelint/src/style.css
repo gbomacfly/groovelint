@@ -395,6 +395,11 @@ main.browser { max-width: none; display: grid; grid-template-columns: 15rem minm
   gap: .5rem .75rem; max-width: min(40rem, 92vw); padding: .6rem 1rem; border-radius: 8px; background: var(--text); color: var(--bg);
   box-shadow: 0 6px 24px rgb(0 0 0 / .3); overflow-wrap: anywhere; }
 .toast[hidden] { display: none; }
+.working { width: min(26rem, 82vw); font-variant-numeric: tabular-nums; }
+.working strong, .working span { display: block; }
+.working progress { display: block; width: 100%; height: .5rem; margin: .35rem 0; accent-color: var(--accent); }
+.working .file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.working .file, .working .left { font-size: .85rem; opacity: .8; }
 .toast button { background: transparent; border-color: currentColor; color: inherit; }
 @media (max-width: 60rem) {
   main.browser { display: block; height: auto; }

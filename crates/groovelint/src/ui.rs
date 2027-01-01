@@ -145,6 +145,7 @@ pub fn scan_text(s: &ScanState) -> String {
             t!("{} {} of {} files", tr(s.activity), s.done, s.total)
         }
         (true, _) if s.activity == "Tidying up" => t!("Tidying up the database").to_owned(),
+        (true, _) if s.activity == "Finishing" => t!("Updating the overview").to_owned(),
         (true, _) if s.activity == "Reading" => t!("Looking for changes").to_owned(),
         (true, _) => t!("{} files …", tr(s.activity)),
         (false, Some(t)) => {

@@ -46,6 +46,42 @@ function toast(text, buttons = [], stay = false) {
   if (!stay) hide = setTimeout(() => (t.hidden = true), 8000);
 }
 
+// What is happening while files are written: how far, which file, and how long it still takes.
+// `since`: when the first one of them was done
+function working(title, now, since) {
+  const t = $("#toast");
+  clearTimeout(hide);
+  if (!$(".working", t)) {
+    const make = (tag, cls = "") => Object.assign(document.createElement(tag), { className: cls });
+    const all = make("div", "working");
+    const [name, more] = [make("strong"), make("div")];
+    name.textContent = title;
+    // spoken once, not with every file
+    more.setAttribute("aria-live", "off");
+    const bar = make("progress");
+    bar.setAttribute("aria-label", title);
+    more.append(make("span", "step"), bar, make("span", "file"), make("span", "left"));
+    all.append(name, more);
+    t.replaceChildren(all);
+  }
+  $(".step", t).textContent = now.waiting ? _("Waits until this is done: {}", now.text) : now.text;
+  const bar = $("progress", t);
+  if (now.of && !now.waiting) [bar.max, bar.value] = [now.of, now.at];
+  else bar.removeAttribute("value");
+  const file = $(".file", t);
+  file.textContent = (!now.waiting && now.file?.split("/").pop()) || "\u00a0";
+  file.title = now.file ?? "";
+  const seconds = (Date.now() - since.time) / 1000;
+  const done = now.at - since.at;
+  let left = "\u00a0";
+  if (!now.waiting && now.file && seconds > 3 && done > 4) {
+    const rest = ((now.of - now.at) * seconds) / done;
+    left = rest < 90 ? _("about {} seconds left", Math.max(5, Math.ceil(rest / 5) * 5)) : _("about {} minutes left", Math.round(rest / 60));
+  }
+  $(".left", t).textContent = left;
+  t.hidden = false;
+}
+
 // typed text is never thrown away silently
 function guarded(action) {
   if (!dirty) return action();
@@ -455,11 +491,15 @@ const post = async (url, form) => {
   const r = await fetch(url, { method: "POST", body: new URLSearchParams(form), headers: { accept: "application/json" } });
   return r.json();
 };
-async function finished(run) {
+async function finished(run, title) {
+  let since;
   for (let i = 0; ; i++) {
     const o = await (await fetch(base + "/files/outcome?run=" + run)).json();
     if (!o.busy) return o;
-    if (i === 8) toast(_("Saving. This can take a moment for large files or during a scan."), [], true);
+    // the time it takes counts from the first file that is written
+    if (!o.file || o.waiting || !since?.file) since = { time: Date.now(), at: o.at, file: o.file };
+    // what is quick needs no message
+    if (i > 3) working(title, o, since);
     await new Promise((r) => setTimeout(r, i < 10 ? 60 : 400));
   }
 }
@@ -491,11 +531,11 @@ async function save(then) {
     const answer = await post(base + "/files/change", data);
     if (answer.error) return toast(answer.error);
     dirty = false;
-    const o = await finished(answer.run);
+    const o = await finished(answer.run, _("Saving"));
     await refresh();
     const undo = [_("Undo"), async () => {
       await post(base + "/changes/" + answer.run, { action: "undo" }).catch(() => {});
-      const back = await finished(answer.run);
+      const back = await finished(answer.run, _("Restoring"));
       await refresh();
       toast(back.done ? _("Not everything could be restored: {}", back.messages.join(" ")) : _("Restored."));
     }];
@@ -515,7 +555,7 @@ async function rename(data) {
   try {
     const answer = await post(base + "/files/rename", data);
     if (answer.error) return toast(answer.error);
-    const o = await finished(answer.run);
+    const o = await finished(answer.run, _("Renaming"));
     if (o.failed) {
       await refresh();
       return toast(o.messages.join(" "), [], true);
@@ -523,7 +563,7 @@ async function rename(data) {
     await follow(answer.file);
     toast(_("Renamed."), [[_("Undo"), async () => {
       await post(base + "/changes/" + answer.run, { action: "undo" }).catch(() => {});
-      const back = await finished(answer.run);
+      const back = await finished(answer.run, _("Restoring"));
       await follow(back.done ? answer.file : data.get("file"));
       toast(back.done ? _("Not everything could be restored: {}", back.messages.join(" ")) : _("Restored."));
     }]]);
@@ -593,12 +633,12 @@ async function preview(data) {
   if (answer.error) return toast(answer.error);
   if (answer.applied) {
     // added to a playlist: nothing here changes
-    const o = await finished(answer.run);
+    const o = await finished(answer.run, _("Saving"));
     if (o.failed) return toast(o.messages.join(" "), [], true);
     await load(ids());
     const undo = async () => {
       await post(base + "/changes/" + answer.run, { action: "undo" }).catch(() => {});
-      await finished(answer.run);
+      await finished(answer.run, _("Restoring"));
       toast(_("Undone."));
     };
     return toast(_("Added to the playlist."), [[_("Undo"), undo], [_("Show playlists"), () => (location.href = base + "/playlists")]]);

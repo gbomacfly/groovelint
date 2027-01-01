@@ -26,6 +26,24 @@ pub struct Outcome {
 /// Playlists and cue sheets by music folder, as the last scan has found them.
 pub type Lists = HashMap<PathBuf, Vec<PathBuf>>;
 
+/// How far a run is: how many of how many.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step<'a> {
+    /// Files are looked at before the first one is written.
+    Checking(usize, usize),
+    /// With the file that is done last or next.
+    Changing(usize, usize, Option<&'a Path>),
+}
+
+/// Only what is being written counts.
+fn writing(progress: impl Fn(usize, usize)) -> impl Fn(Step<'_>) {
+    move |step| {
+        if let Step::Changing(done, total, _) = step {
+            progress(done, total);
+        }
+    }
+}
+
 /// Applies everything that is planned or has failed before. If files move, the whole
 /// library is searched for playlists that name them.
 pub fn apply(
@@ -35,6 +53,7 @@ pub fn apply(
     writable: impl Fn(&Path) -> bool,
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
+    let progress = writing(progress);
     apply_with(db, run, sync, &Lists::new(), |_| false, writable, progress)
 }
 
@@ -47,7 +66,7 @@ pub fn apply_with(
     lists: &Lists,
     adopts: impl Fn(&Path) -> bool,
     writable: impl Fn(&Path) -> bool,
-    progress: impl Fn(usize, usize),
+    progress: impl Fn(Step<'_>),
 ) -> Result<Outcome> {
     let mut changes = db.changes_with(run, &[Status::Planned, Status::Failed])?;
     let moves = Moves::new(db)?;
@@ -58,7 +77,9 @@ pub fn apply_with(
             let _ = edit::adopt(&c.plan.library.join(path));
         }
     }
-    for c in &mut changes {
+    let total = changes.len();
+    for (i, c) in changes.iter_mut().enumerate() {
+        progress(Step::Checking(i, total));
         extend(db, c, sync, &moves)?;
     }
     db.start_run(run)?;
@@ -81,6 +102,7 @@ pub fn undo(
     writable: impl Fn(&Path) -> bool,
     progress: impl Fn(usize, usize),
 ) -> Result<Outcome> {
+    let progress = writing(progress);
     undo_with(db, run, only, &Lists::new(), writable, progress)
 }
 
@@ -91,7 +113,7 @@ pub fn undo_with(
     only: Option<i64>,
     lists: &Lists,
     writable: impl Fn(&Path) -> bool,
-    progress: impl Fn(usize, usize),
+    progress: impl Fn(Step<'_>),
 ) -> Result<Outcome> {
     let mut changes = db.changes_with(run, &[Status::Done])?;
     if let Some(id) = only {
@@ -127,7 +149,7 @@ fn process(
     direction: Direction,
     lists: &Lists,
     writable: impl Fn(&Path) -> bool,
-    progress: impl Fn(usize, usize),
+    progress: impl Fn(Step<'_>),
 ) -> Result<Outcome> {
     let libraries = db.libraries()?;
     let mut moves = Moves::new(db)?;
@@ -141,15 +163,16 @@ fn process(
             together -= 1;
             return Ok(());
         }
-        progress(i, changes.len());
+        let place = moves.present(c);
+        progress(Step::Changing(i, changes.len(), Some(&place)));
         let group = together::group(&changes[i..], &moves, |c| {
             known(c).filter(|l| writable(&l.path))
         });
         if !group.is_empty() {
             let mut at = i;
-            let done = together::change(db, &group, direction, || {
+            let done = together::change(db, &group, direction, |place| {
                 at += 1;
-                progress(at, changes.len());
+                progress(Step::Changing(at, changes.len(), Some(place)));
             })?;
             outcome.done += done;
             outcome.failed += group.len() - done;

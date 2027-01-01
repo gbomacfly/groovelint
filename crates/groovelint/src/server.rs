@@ -115,6 +115,8 @@ pub struct ScanState {
     pub activity: &'static str,
     pub done: usize,
     pub total: usize,
+    /// The file that was written last or is the next one.
+    pub file: Option<String>,
     /// The run that is being applied or undone.
     pub run: Option<i64>,
     pub finished: Option<Instant>,
@@ -645,6 +647,10 @@ fn work(
             Task::Tidy => tidy::perform(app, &mut db),
         };
         if let Task::Apply(run) | Task::Undo(run, _) = task {
+            {
+                let mut s = lock(&app.scan);
+                (s.activity, s.done, s.total, s.file) = ("Finishing", 0, 0, None);
+            }
             let followed = playlists::follow(app, &db, run);
             errors.extend(followed.err().map(|e| format!("{e:#}")));
         }
@@ -786,7 +792,21 @@ fn change_files(app: &App, db: &mut Db, run: i64, undo: Option<Option<i64>>) -> 
     let adopts = |path: &Path| {
         config.has(Feature::Inbox) && groovelint_core::inbox::is_handed_over(&config.inbox, path)
     };
-    let progress = |done, total| app.progress(done, total);
+    let doing = if undo.is_none() {
+        "Changing"
+    } else {
+        "Undoing"
+    };
+    let progress = |step: apply::Step<'_>| {
+        let mut s = lock(&app.scan);
+        (s.activity, s.done, s.total, s.file) = match step {
+            apply::Step::Checking(done, total) => ("Checking", done, total, None),
+            apply::Step::Changing(done, total, file) => {
+                let file = file.map(|f| f.to_string_lossy().into_owned());
+                (doing, done, total, file)
+            }
+        };
+    };
     let lists = playlists::and_cues(app);
     let (name, result) = match undo {
         None => (

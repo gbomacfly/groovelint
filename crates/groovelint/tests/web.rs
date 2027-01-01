@@ -1017,6 +1017,10 @@ fn browsing_and_editing_by_hand() {
         outcome.contains("\"done\":1") && outcome.contains("\"busy\":false"),
         "{outcome}"
     );
+    // what the browser shows while it waits
+    let outcome: serde_json::Value = serde_json::from_str(&outcome).unwrap();
+    assert_eq!(outcome["waiting"], false, "{outcome}");
+    assert!(outcome["text"].is_string() && outcome["at"].is_u64() && outcome["of"].is_u64());
     s.post(&format!("/changes/{}", run["run"]), "action=undo");
     s.wait_until_idle();
 

@@ -12,7 +12,7 @@ use crate::track::Track;
 use crate::walk::{Entry, Stamp};
 use crate::{i18n, read_track, trash};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 
@@ -59,10 +59,10 @@ pub(super) fn group<'a>(
     out
 }
 
-/// Runs `work` on all items side by side; `step` hears of each that is done.
+/// Runs `work` on all items side by side; `step` hears which one is done.
 fn each<T: Sync, R: Send>(
     items: &[T],
-    mut step: impl FnMut(),
+    mut step: impl FnMut(&T),
     work: impl Fn(&T) -> R + Sync,
 ) -> Vec<R> {
     let next = AtomicUsize::new(0);
@@ -87,7 +87,7 @@ fn each<T: Sync, R: Send>(
         drop(sender);
         for (i, r) in results {
             out[i] = Some(r);
-            step();
+            step(&items[i]);
         }
     });
     // a thread that has panicked ends the scope with its panic, so nothing is missing here
@@ -99,7 +99,7 @@ pub(super) fn change(
     db: &mut Db,
     items: &[Item<'_>],
     direction: Direction,
-    step: impl FnMut(),
+    mut step: impl FnMut(&Path),
 ) -> Result<usize> {
     let sides = |c: &'_ Change| match direction {
         Direction::Apply => (c.plan.before.clone(), c.plan.after.clone()),
@@ -112,7 +112,7 @@ pub(super) fn change(
     // what is in the files now, or why one is left alone
     let present = each(
         items,
-        || {},
+        |_| {},
         |i| {
             let (from, to) = sides(i.change);
             let (current, _) = to.read(&i.path())?;
@@ -132,20 +132,24 @@ pub(super) fn change(
         write.then_some((i.change.id, before))
     });
     db.begin(&begun.collect::<Vec<_>>(), during)?;
-    let written = each(&ready, step, |(i, current)| {
-        let (_, to) = sides(i.change);
-        let path = i.path();
-        if !current.as_ref().map_err(Clone::clone)?.same(&to) {
-            to.write_tags(&path, i.change.id)
-                .unwrap_or_else(|| Err("not a change of tags".to_owned()))?;
-        }
-        // spares the next scan from reading the file again
-        let entry = Stamp::of(&path).ok().map(|stamp| Entry {
-            path: i.place.clone(),
-            stamp,
-        });
-        Ok(entry.map(|e| (e, read_track(&path))))
-    });
+    let written = each(
+        &ready,
+        |(i, _)| step(&i.place),
+        |(i, current)| {
+            let (_, to) = sides(i.change);
+            let path = i.path();
+            if !current.as_ref().map_err(Clone::clone)?.same(&to) {
+                to.write_tags(&path, i.change.id)
+                    .unwrap_or_else(|| Err("not a change of tags".to_owned()))?;
+            }
+            // spares the next scan from reading the file again
+            let entry = Stamp::of(&path).ok().map(|stamp| Entry {
+                path: i.place.clone(),
+                stamp,
+            });
+            Ok(entry.map(|e| (e, read_track(&path))))
+        },
+    );
     let mut ended: Vec<(i64, Status, Option<String>)> = Vec::new();
     let mut read: Vec<(i64, Entry, std::result::Result<Track, String>)> = Vec::new();
     for (item, result) in items.iter().zip(written) {

@@ -605,6 +605,13 @@ pub struct RunQuery {
 pub(super) async fn outcome(State(app): State<Arc<App>>, Query(q): Query<RunQuery>) -> Reply {
     let answer = blocking(move || {
         let busy = app.pending(q.run);
+        let now = app.scan_state();
+        // something else is first, such as a scan
+        let waiting = busy
+            && match now.run {
+                Some(r) => r != q.run,
+                None => now.activity != "Changing",
+            };
         let db = lock(&app.db);
         let Some(run) = db.run(q.run)? else {
             return Ok(serde_json::json!({ "error": "gone" }));
@@ -620,6 +627,11 @@ pub(super) async fn outcome(State(app): State<Arc<App>>, Query(q): Query<RunQuer
             .collect();
         Ok(serde_json::json!({
             "busy": busy,
+            "waiting": waiting,
+            "text": crate::ui::scan_text(&now),
+            "at": now.done,
+            "of": now.total,
+            "file": now.file,
             "done": run.count(Status::Done),
             "undone": run.count(Status::Undone),
             "failed": run.count(Status::Failed),

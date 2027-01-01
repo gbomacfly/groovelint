@@ -7,6 +7,10 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- While the *File browser* saves or undoes, it shows what is going on: the progress with a bar, the file it is working on, about how
+  long it still takes, and what it is waiting for, such as a scan.
+
 ## [0.22.0] - 2027-01-01
 
 ### Added

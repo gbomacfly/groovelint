@@ -7,6 +7,10 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Geändert
+- Während der *Dateibrowser* speichert oder etwas rückgängig macht, zeigt er, was gerade passiert: den Fortschritt mit Balken, die Datei,
+  die gerade dran ist, wie lange es ungefähr noch dauert und worauf er wartet, etwa auf einen Scan.
+
 ## [0.22.0] - 2027-01-01
 
 ### Neu

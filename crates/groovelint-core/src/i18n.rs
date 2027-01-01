@@ -316,6 +316,7 @@ const ELSEWHERE: &[&str] = &[
     n!("Reading"),
     n!("Changing"),
     n!("Undoing"),
+    n!("Checking"),
     // links
     n!("Homepage"),
 ];
