@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.0] - 2027-01-01
+
 ### Added
 - Nearly everything that *Other data* only showed can now be changed and emptied in the *file browser*, also for many files at once:
   websites, comments and lyrics with a description, stars, play counters, terms of use, IDs of databases, and what the iTunes Store has

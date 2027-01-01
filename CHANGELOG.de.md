@@ -7,6 +7,8 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.25.0] - 2027-01-01
+
 ### Neu
 - Fast alles, was *Andere Daten* bisher nur anzeigte, lässt sich jetzt im *Dateibrowser* ändern und leeren, auch für viele Dateien auf einmal:
   Webseiten, Kommentare und Liedtexte mit Beschreibung, Sterne, Abspielzähler, Nutzungsbedingungen, IDs von Datenbanken und was der
