@@ -396,7 +396,6 @@ services:
 | Homebrew tap, `.deb` with a systemd service, crates.io / `cargo binstall` | v0.20 |
 | Package source for apt (`gbomacfly/apt`), shared with WatchYourLAN and rbtop | v0.22.0 |
 | Script for Proxmox VE, template for Unraid, custom app for TrueNAS | v0.22.0 |
-| Websites, named comments, stars, IDs of databases and data of the iTunes Store can be changed and emptied | v0.25.0 |
 | App for Home Assistant with an image of its own, and the integration `ha-groovelint` | v0.24.0 |
 | AUR, Proxmox script at community-scripts | planned for v1.5 |
 
