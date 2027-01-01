@@ -7,6 +7,8 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2027-01-01
+
 ### Neu
 - Der *Dateibrowser* kennt rund 200 Felder: Er gibt ihnen einen lesbaren Namen und sagt, wofür sie gut sind, wer sie schreibt und wie
   sie in der Datei heißen. Die neue Seite [Alle Tags](docs/TAGS.de.md) listet alle auf.

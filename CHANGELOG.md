@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2027-01-01
+
 ### Added
 - The *File browser* knows about 200 fields: it gives them a readable name and says what they are for, who writes them and how they are
   called in the file. The new page [All tags](docs/TAGS.md) lists them all.
