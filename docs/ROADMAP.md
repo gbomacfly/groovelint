@@ -4,7 +4,7 @@
 
 One place for music collections: check them by your own rules, repair, tag, sort and complete them, and prepare them for players and DJ software. It began as a linter, hence the name. Always running, in the background, with a web UI. The idea comes from [bliss](https://www.blisshq.com/), built anew in Rust, open source, without a limit on fixes.
 
-As of 2026-12-28, v0.21.1. Done: find new artists, search and download what is missing with Prowlarr, statistics page, MCP interface for assistants, load markers for Traktor, renaming by hand and by tags, explanations of fields of other programs, color picker, sorting on the folder page, consume folder on a drive of its own, search across everything, login with OpenID Connect, running under a subpath, color themes, API with keys and an OpenAPI description, fixed format of the configuration, quality check, finding duplicates with a trash, detecting BPM and key, help on every page, keeping the database small, checking and converting with Tdarr, connections to Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion and MPD, notifications through Apprise and webhooks, inbox folders with rules of their own and new files noticed at once, German interface with language files, menu in groups, light/dark switch, activity with a queue, documentation website, complete check, names in your own script and language, recognizing by sound, matching with MusicBrainz, also for incomplete albums, covers from the internet, stored information from the internet with refresh, albums as a single file with a cue sheet, sorting new files automatically, DJ drive with fixed paths, smart playlists, listening, playlists, export, converting between ID3v2.3 and v2.4, free fields, several artists, all file formats writable, pages for artists, albums and genres with information from MusicBrainz and Wikipedia, genres with an editable mapping, tags from file names, covers, file browser with tag editor, backup, login, search and replace, action groups, ID3 sync, wizard, features that can be switched off, and sorting by path templates. With that, everything up to v1.0 is built; what is missing is the practical phase with a large real collection. After that, v1.1. The milestones on GitHub come from `.github/milestones.json`. Open from M0: the comparison with bliss.
+As of 2027-01-01, v0.22.0. Done: find new artists, search and download what is missing with Prowlarr, statistics page, MCP interface for assistants, load markers for Traktor, renaming by hand and by tags, explanations of fields of other programs, color picker, sorting on the folder page, consume folder on a drive of its own, search across everything, login with OpenID Connect, running under a subpath, color themes, API with keys and an OpenAPI description, fixed format of the configuration, quality check, finding duplicates with a trash, detecting BPM and key, help on every page, keeping the database small, checking and converting with Tdarr, connections to Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion and MPD, notifications through Apprise and webhooks, inbox folders with rules of their own and new files noticed at once, German interface with language files, menu in groups, light/dark switch, activity with a queue, documentation website, complete check, names in your own script and language, recognizing by sound, matching with MusicBrainz, also for incomplete albums, covers from the internet, stored information from the internet with refresh, albums as a single file with a cue sheet, sorting new files automatically, DJ drive with fixed paths, smart playlists, listening, playlists, export, converting between ID3v2.3 and v2.4, free fields, several artists, all file formats writable, pages for artists, albums and genres with information from MusicBrainz and Wikipedia, genres with an editable mapping, tags from file names, covers, file browser with tag editor, backup, login, search and replace, action groups, ID3 sync, wizard, features that can be switched off, and sorting by path templates. With that, everything up to v1.0 is built; what is missing is the practical phase with a large real collection. After that, v1.1. The milestones on GitHub come from `.github/milestones.json`. Open from M0: the comparison with bliss.
 
 ## What we have to do better
 
@@ -310,6 +310,7 @@ The test set runs in the CI with recorded answers. Every reported wrong match be
 - **Done in v0.12.0:** MCP interface: assistants such as Claude look things up and prepare changes as a preview
 - **Done in v0.13.0:** Undo everything since a point in time, choose folders instead of typing them, explanation for similar genres
 - **Done in v0.14.0:** NFO files for Jellyfin, Emby and Kodi, links to the API keys, simpler mapping of folders
+- **Done in v0.22.0:** ID of the recording at MusicBrainz in MP3 and M4A files, too
 - **Done in v0.21.1:** Buttons for selecting in the file browser, sort selected files from there
 - **Done in v0.21.0:** Search for artists that are not in the library yet, with an overview like that of existing ones; write tags of many files at the same time
 - **Done in v0.20.3:** Artists and albums in the file browser lead to their page; change tags of all tracks on the album page
@@ -339,7 +340,7 @@ The test set runs in the CI with recorded answers. Every reported wrong match be
 
 ### v1.5: Getting found
 - Unraid and TrueNAS: templates are ready, still to be submitted to their catalogues
-- **Done after v0.21.1:** script of our own for Proxmox VE
+- **Done in v0.22.0:** script of our own for Proxmox VE
 - **Done in v0.20.0:** Homebrew tap, `.deb` with a systemd service, crates.io with `cargo binstall`, Docker Hub
 - AUR (Arch Linux)
 - Directories of MCP servers
@@ -390,8 +391,8 @@ services:
 | Release binaries (Linux static, macOS) | v0.1 |
 | Docker Compose | v0.2 |
 | Homebrew tap, `.deb` with a systemd service, crates.io / `cargo binstall` | v0.20 |
-| Package source for apt (`gbomacfly/apt`), shared with WatchYourLAN and rbtop | after v0.21.1 |
-| Script for Proxmox VE, template for Unraid, custom app for TrueNAS | after v0.21.1 |
+| Package source for apt (`gbomacfly/apt`), shared with WatchYourLAN and rbtop | v0.22.0 |
+| Script for Proxmox VE, template for Unraid, custom app for TrueNAS | v0.22.0 |
 | AUR, Proxmox script at community-scripts | planned for v1.5 |
 
 ## What the users of bliss wanted

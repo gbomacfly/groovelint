@@ -576,6 +576,11 @@
         "title": "Sort chosen files from the file browser",
         "body": "Choose files in the file browser and send them to sorting from there, with the usual preview. Until now, that works for a whole folder or right after a change of tags.",
         "done": true
+      },
+      {
+        "title": "Recording ID of MusicBrainz in MP3 and M4A files",
+        "body": "The ID of the recording was only written to FLAC, Ogg and Opus files. Read and write it in MP3 and M4A files, too, the way Picard does.",
+        "done": true
       }
     ]
   },

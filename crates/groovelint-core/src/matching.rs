@@ -994,8 +994,8 @@ const IDS: [(&str, &str); 6] = [
     ("MusicBrainz Album Artist Id", "MUSICBRAINZ_ALBUMARTISTID"),
     ("MusicBrainz Artist Id", "MUSICBRAINZ_ARTISTID"),
     ("MusicBrainz Release Track Id", "MUSICBRAINZ_RELEASETRACKID"),
-    // MP3 files have a frame of its own for it, which Picard fills
-    ("", "MUSICBRAINZ_TRACKID"),
+    // the recording, in spite of the name
+    (edit::RECORDING, "MUSICBRAINZ_TRACKID"),
 ];
 
 fn wanted(
@@ -1193,11 +1193,9 @@ pub fn plan_single(
     let long = long_names(path);
     // a medley can name an artist twice
     let artists = edit::distinct(new.artists.iter().map(|(_, id)| id.clone()));
-    let name = if long { IDS[3].0 } else { IDS[3].1 };
-    wanted.extend(Field::other(name).map(|f| (f, artists)));
-    if !long {
-        let id = vec![new.recording.clone()];
-        wanted.extend(Field::other(IDS[5].1).map(|f| (f, id)));
+    for ((name, short), values) in [(IDS[3], artists), (IDS[5], vec![new.recording.clone()])] {
+        let name = if long { name } else { short };
+        wanted.extend(Field::other(name).map(|f| (f, values)));
     }
     wanted.retain(|(_, v)| v.iter().all(|v| !v.is_empty()) && !v.is_empty());
     let present = edit::read(&library.join(path), wanted.iter().map(|w| w.0))?;

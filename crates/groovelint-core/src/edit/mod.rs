@@ -20,6 +20,7 @@ mod tail;
 mod version;
 
 pub use comments::Items;
+pub(crate) use field::RECORDING;
 pub use field::{Field, Fields};
 pub use head::Head;
 pub use picture::{image, with_front, Raw};
@@ -154,12 +155,16 @@ pub fn others(path: &Path) -> Result<Fields> {
                         add(name, text.split('\0').map(str::to_owned).collect());
                     }
                 }
+                let recording = head.recording();
+                let has_recording = !recording.is_empty();
+                add(RECORDING, recording);
                 for (name, values) in head.named() {
                     // the frame of its own counts
                     let own = |(n, f): (&str, &[u8; 4])| {
                         n.eq_ignore_ascii_case(&name) && head.text(*f).is_some()
                     };
-                    if !field::common().any(own) {
+                    let recording = has_recording && name.eq_ignore_ascii_case(RECORDING);
+                    if !recording && !field::common().any(own) {
                         add(&name, values);
                     }
                 }
@@ -1079,7 +1084,10 @@ fn same_head(old: Option<&Id3v2>, new: Option<&Id3v2>, wanted: Wanted<'_>) -> bo
     }
     let frames = |h: Option<&Id3v2>| -> Vec<id3v2::Frame> {
         let h = h.into_iter().flat_map(|h| h.without(&ids));
-        let own = |f: &&id3v2::Frame| fields.keys().any(|k| f.is_named(k.name()));
+        let own = |f: &&id3v2::Frame| {
+            let is = |k: &Field| f.is_named(k.name()) || (k.is_recording() && f.is_recording());
+            fields.keys().any(is)
+        };
         h.filter(|f| !own(f)).cloned().collect()
     };
     match wanted.head {
@@ -1284,6 +1292,17 @@ fn mp3(
 fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
     let id = field.id3v2();
     match field {
+        f if f.is_recording() => {
+            // some programs write it as a text, which then stays one
+            let as_text = head.recording().is_empty()
+                && head.named().any(|n| n.0.eq_ignore_ascii_case(RECORDING));
+            if as_text || values.is_empty() {
+                head.set_named(RECORDING, values);
+            }
+            if !as_text {
+                head.set_recording(values);
+            }
+        }
         Field::Other(_) => {
             // v2.3 lacks some of the frames
             if id != id3v2::NAMED && (head.has(id) || head.version() >= field.since()) {
@@ -1689,6 +1708,73 @@ mod tests {
         head.set_text(*b"TRCK", &["4\0".to_owned()]);
         set_id3(&mut head, Field::TrackTotal, &["9".to_owned()]);
         assert_eq!(head.text(*b"TRCK").unwrap(), "4/9");
+    }
+
+    #[test]
+    fn recording_of_musicbrainz() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        let field = Field::other("musicbrainz track id").unwrap();
+        let frame = |id: &[u8; 4], data: &[u8]| id3v2::Frame {
+            id: *id,
+            flags: [0, 0],
+            data: data.to_vec(),
+        };
+        let other = frame(b"UFID", b"http://www.example.org\0x");
+        let ours = frame(b"UFID", b"http://musicbrainz.org\0old");
+        let text = frame(b"TXXX", b"\0MusicBrainz Track Id\0old");
+        let file = |frames: &[&id3v2::Frame]| {
+            let mut head = Id3v2::new();
+            head.frames = frames.iter().map(|f| (*f).clone()).collect();
+            let mut data = head.to_bytes().unwrap();
+            let mut audio = vec![0xff, 0xfb, 0x90, 0x64];
+            audio.resize(417, 0);
+            data.extend(audio.repeat(20));
+            fs::write(&path, data).unwrap();
+        };
+        let now = || read(&path, [field].into_iter()).unwrap()[&field].clone();
+        let set = |values: &[&str]| {
+            let values = values.iter().map(|v| (*v).to_owned()).collect();
+            write(&path, 1, &[(field, values)].into()).unwrap();
+            assert_eq!(
+                read_mp3(&mut File::open(&path).unwrap())
+                    .unwrap()
+                    .head
+                    .unwrap()
+                    .frames[0],
+                other
+            );
+        };
+        let frames = || {
+            let head = read_mp3(&mut File::open(&path).unwrap()).unwrap().head;
+            head.unwrap().frames
+        };
+        for start in [
+            &[&other][..],
+            &[&other, &ours],
+            &[&other, &text],
+            &[&other, &ours, &text],
+        ] {
+            file(start);
+            let before = now();
+            assert_eq!(before.len(), usize::from(start.len() > 1));
+            set(&["new"]);
+            assert_eq!(now(), ["new"]);
+            assert_eq!(frames().len(), start.len().max(2));
+            set(&before.iter().map(String::as_str).collect::<Vec<_>>());
+            assert_eq!(now(), before);
+            // as it was
+            assert!(frames().iter().eq(start.iter().copied()));
+            set(&[]);
+            assert!(frames().iter().eq([&other]));
+        }
+        file(&[&other]);
+        set(&["new"]);
+        // the way other programs look for it
+        assert_eq!(frames()[1], frame(b"UFID", b"http://musicbrainz.org\0new"));
+        let tags = crate::lenient::read(&path).unwrap();
+        let tag = main_tag(&tags).unwrap();
+        assert_eq!(tag.get_string(ItemKey::MusicBrainzRecordingId), Some("new"));
     }
 
     /// AcoustID names an artist twice for a medley of two songs.

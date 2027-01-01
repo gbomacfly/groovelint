@@ -127,6 +127,24 @@ impl Id3v2 {
         all.filter_map(|f| f.named())
     }
 
+    /// IDs of the recording at MusicBrainz.
+    pub fn recording(&self) -> Vec<String> {
+        self.frames.iter().filter_map(Frame::recording).collect()
+    }
+
+    /// Replaces them, at the place of the first. IDs of others stay.
+    pub fn set_recording(&mut self, values: &[String]) {
+        let place = self.frames.iter().position(Frame::is_recording);
+        self.frames.retain(|f| !f.is_recording());
+        let place = place.unwrap_or(self.frames.len());
+        let new = values.iter().map(|v| Frame {
+            id: *b"UFID",
+            flags: [0, 0],
+            data: [MUSICBRAINZ, v.as_bytes()].concat(),
+        });
+        self.frames.splice(place..place, new);
+    }
+
     /// Replaces the texts with this name, at the place of the first.
     pub fn set_named(&mut self, name: &str, values: &[String]) {
         let place = self.frames.iter().position(|f| f.is_named(name));
@@ -173,6 +191,17 @@ impl Frame {
             2 => utf16(text, u16::from_be_bytes),
             _ => String::from_utf8_lossy(text).into_owned(),
         })
+    }
+
+    pub fn is_recording(&self) -> bool {
+        self.id == *b"UFID" && self.data.starts_with(MUSICBRAINZ)
+    }
+
+    fn recording(&self) -> Option<String> {
+        let id = self.data.strip_prefix(MUSICBRAINZ)?;
+        let id = String::from_utf8_lossy(id);
+        let id = id.trim_end_matches('\0');
+        (self.id == *b"UFID" && !id.is_empty()).then(|| id.to_owned())
     }
 
     /// Name and values of a TXXX frame.
@@ -406,6 +435,9 @@ impl Id3v2 {
 
 /// Text with a name.
 pub const NAMED: [u8; 4] = *b"TXXX";
+
+/// Whose ID it is, in a UFID frame.
+const MUSICBRAINZ: &[u8] = b"http://musicbrainz.org\0";
 
 /// Frames for a point in time.
 pub const DATES: [[u8; 4]; 4] = [*b"TYER", *b"TDAT", *b"TIME", *b"TDRC"];

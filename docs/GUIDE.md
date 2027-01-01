@@ -446,7 +446,8 @@ Good to know:
 - It needs the switch for information from the internet. Artists and titles are sent, never files.
 - Genres stay as they are. Genres of MusicBrainz are often too rough or missing.
 - Folders with loose tracks and albums in a single file with a cue sheet cannot be compared yet.
-- The IDs have the names that Picard uses. In MP3 files, the ID of the recording is left out.
+- The IDs are stored the way Picard does it. The ID of the recording is called `MUSICBRAINZ_TRACKID` in FLAC and Ogg files,
+  `MusicBrainz Track Id` in M4A files, and is a `UFID` frame in MP3 files.
 
 ## Recognize by sound
 
@@ -460,7 +461,8 @@ sound*. From 2027, AcoustID answers only with both. The service is free for non-
 **Single tracks:** *Recognize by sound* in the file browser (next to the picture) or on the page of a folder.
 *Listen* takes about half a second per file. Then choose what each file is; the percentage says how similar it
 sounds, the number of people how many have confirmed it. For files without title or artist, a clear hit is
-already chosen. *Preview* fills in title and artist, by default only where there is nothing.
+already chosen. *Preview* fills in title and artist, by default only where there is nothing, and the IDs of
+recording and artist at MusicBrainz.
 
 **Albums:** If several files are on the same album, the page names it, and *Compare as an album* leads to the
 [matching](#matching), which then knows by the sound which file is which track. This also works without any

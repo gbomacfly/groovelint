@@ -456,7 +456,8 @@ Gut zu wissen:
 - Dafür muss der Schalter für Infos aus dem Netz an sein. Gesendet werden Künstler und Titel, nie Dateien.
 - Genres bleiben, wie sie sind. Die von MusicBrainz sind oft zu grob oder fehlen.
 - Ordner mit losen Tracks und Alben als eine Datei mit Cue-Sheet lassen sich noch nicht vergleichen.
-- Die IDs heißen wie bei Picard. In MP3-Dateien fehlt die ID der Aufnahme.
+- Die IDs stehen dort, wo auch Picard sie ablegt. Die ID der Aufnahme heißt in FLAC- und Ogg-Dateien `MUSICBRAINZ_TRACKID`,
+  in M4A-Dateien `MusicBrainz Track Id`, und in MP3-Dateien ist sie ein `UFID`-Eintrag.
 
 ## Am Klang erkennen
 
@@ -472,7 +473,7 @@ beiden. Der Dienst ist für nicht-kommerzielle Nutzung kostenlos.
 *Anhören* braucht etwa eine halbe Sekunde pro Datei. Danach wählst du, was jede Datei ist: Die Prozentzahl sagt,
 wie ähnlich es klingt, die Zahl der Leute, wie viele es bestätigt haben. Bei Dateien ohne Titel oder Künstler
 ist ein klarer Treffer schon ausgewählt. *Vorschau* trägt Titel und Künstler ein, normalerweise nur dort, wo
-noch nichts steht.
+noch nichts steht, dazu die IDs von Aufnahme und Künstler bei MusicBrainz.
 
 **Alben:** Liegen mehrere Dateien auf demselben Album, nennt die Seite es, und *Als Album vergleichen* führt zum
 [Matching](#matching). Das weiß dann am Klang, welche Datei welcher Track ist, auch ganz ohne Tags. *Matching → Dateien anhören, wo die Tags nicht reichen* macht das für alle Alben.

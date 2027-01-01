@@ -33,6 +33,10 @@ pub enum Field {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Name(&'static [&'static str; 1]);
 
+/// ID of the recording at MusicBrainz in files with ID3v2, and M4A. FLAC and Ogg files
+/// call it `MUSICBRAINZ_TRACKID`.
+pub(crate) const RECORDING: &str = "MusicBrainz Track Id";
+
 const PREFIX: &str = "other:";
 const LONGEST_NAME: usize = 60;
 
@@ -184,6 +188,11 @@ impl Field {
             true => None,
             false => Name::new(name).map(Self::Other),
         }
+    }
+
+    /// In ID3v2, this one has a frame for IDs (UFID) and not one for texts.
+    pub(super) fn is_recording(self) -> bool {
+        matches!(self, Self::Other(n) if n.0[0].eq_ignore_ascii_case(RECORDING))
     }
 
     /// What somebody typed: a field of the list by any of its names, or another one.

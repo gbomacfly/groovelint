@@ -7,6 +7,8 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2027-01-01
+
 ### Neu
 - Eine [Paketquelle für apt](https://github.com/gbomacfly/apt), dieselbe wie für [WatchYourLAN](https://github.com/gbomacfly/WatchYourLAN) und [rbtop](https://github.com/gbomacfly/rbtop): Unter Debian,
   Ubuntu und Proxmox VE aktualisiert `apt upgrade` jetzt auch groovelint.
@@ -14,6 +16,8 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
   Die [Anleitung](docs/GUIDE.de.md#proxmox-unraid-und-truenas) beschreibt auch Unraid, TrueNAS und Portainer. Noch nicht auf echten Servern ausprobiert.
 - `man groovelint` erklärt alle Befehle und Optionen, auf Deutsch und Englisch. Die Seite kommt mit dem Paket für Debian und Ubuntu und
   mit Homebrew und liegt in den Archiven der Releases.
+- Die ID der Aufnahme bei MusicBrainz liest und schreibt groovelint jetzt auch in MP3-, AAC-, WAV-, AIFF- und DSF-Dateien (`UFID`) und in
+  M4A-Dateien (`MusicBrainz Track Id`), so wie Picard. Bisher bekamen sie nur FLAC-, Ogg- und Opus-Dateien, und eine alte ID blieb neben einem neuen Titel stehen. (#160)
 
 ### Behoben
 - Ein Fortschritt wie *Hört an: 38 von 95 Dateien* bleibt nicht mehr stehen, nachdem du in der Liste etwas ausgewählt hast. Er läuft
