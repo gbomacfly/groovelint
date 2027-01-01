@@ -7,6 +7,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2027-01-01
+
 ### Added
 - groovelint runs as an app in Home Assistant: in its sidebar, without a second login, and with an image of its own,
   `ghcr.io/gbomacfly/ha-groovelint`. The [guide](docs/GUIDE.md#home-assistant) shows how to install it.

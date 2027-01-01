@@ -114,6 +114,17 @@ jobs:
     secrets:
       APT_KEY: ${{ secrets.APT_KEY }}
 
+  # Home Assistant offers a new version as soon as it is in gbomacfly/ha-apps, so the image
+  # comes first. Without the secret HA_APPS_KEY, nothing happens.
+  home-assistant:
+    if: github.ref_type == 'tag' && github.repository == 'gbomacfly/groovelint'
+    needs: image
+    permissions:
+      contents: read
+    uses: gbomacfly/ha-apps/.github/workflows/announce.yml@main
+    secrets:
+      HA_APPS_KEY: ${{ secrets.HA_APPS_KEY }}
+
   # Last, because a version on crates.io can never be taken back.
   # Trusted Publishing: no stored token. crates.io trusts this workflow (ci.yml) and
   # gives it a token for this run, which the action revokes when the job ends.
