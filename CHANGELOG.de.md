@@ -12,6 +12,8 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
   Ubuntu und Proxmox VE aktualisiert `apt upgrade` jetzt auch groovelint.
 - Für Proxmox VE legt ein [Skript](packaging/proxmox/create.sh) einen Container mit groovelint an und bindet deinen Musikordner ein.
   Die [Anleitung](docs/GUIDE.de.md#proxmox-unraid-und-truenas) beschreibt auch Unraid, TrueNAS und Portainer. Noch nicht auf echten Servern ausprobiert.
+- `man groovelint` erklärt alle Befehle und Optionen, auf Deutsch und Englisch. Die Seite kommt mit dem Paket für Debian und Ubuntu und
+  mit Homebrew und liegt in den Archiven der Releases.
 
 ## [0.21.1] - 2026-12-28
 

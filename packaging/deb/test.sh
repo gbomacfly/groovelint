@@ -16,6 +16,12 @@ answers() {
     return 1
 }
 sudo apt-get install -y -q "$file"
+# not with "man groovelint": images for the CI and containers often leave out the man pages
+version=$(dpkg-deb -f "$file" Version)
+for page in man1 de/man1; do
+    text=$(dpkg-deb --fsys-tarfile "$file" | tar -xO "./usr/share/man/$page/groovelint.1.gz" | gunzip)
+    grep -qF "\"groovelint $version\"" <<<"$text"
+done
 systemd-analyze verify /usr/lib/systemd/system/groovelint.service
 if systemctl is-active -q groovelint; then echo "it must not start by itself" >&2; exit 1; fi
 sudo sed -i "s|^GROOVELINT_MUSIC=.*|GROOVELINT_MUSIC=\"'$music'\"|" /etc/default/groovelint

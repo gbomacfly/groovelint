@@ -1,0 +1,212 @@
+.\" @VERSION@ and @DATE@ are filled in by packaging/man/fill.sh
+.TH GROOVELINT 1 "@DATE@" "groovelint @VERSION@" "User Commands"
+.SH NAME
+groovelint \- checks, tags, sorts and looks after your music library
+.SH SYNOPSIS
+.B groovelint
+.RB [ \-\-db
+.IR FILE ]
+.RB [ \-\-config
+.IR FILE ]
+.I COMMAND
+.RI [ ARGUMENTS ]
+.SH DESCRIPTION
+.B groovelint
+finds problems in a music collection and repairs them: tags, covers, genres,
+file names, folders and duplicates. It matches albums with MusicBrainz and
+detects BPM and key.
+.PP
+Most of it happens in the web UI, which
+.B groovelint serve
+offers on http://127.0.0.1:3230. Files are changed only there, and only if you
+have allowed it under
+.IR "Settings, Changing files" .
+There is a preview first, and changes can be undone.
+.PP
+The first time, the commands need your music folders. They are remembered.
+.SH COMMANDS
+.TP
+.BR serve " [\fIOPTIONS\fR] [\fIDIR\fR...]"
+Start the web UI. It scans at the start and then regularly. Without a
+\fIDIR\fR, it uses all known music folders.
+.RS
+.TP
+.BI \-\-listen " ADDRESS"
+Address and port (default: 127.0.0.1:3230). With 0.0.0.0:3230, everybody in
+your network can open it. Then set a password under
+.IR "Settings, Login" .
+.TP
+.BI \-\-scan\-hours " HOURS"
+Hours between two scans (default: 6). 0: only on request.
+.TP
+.BI \-\-settle\-seconds " SECONDS"
+How long a new file must be unchanged before it is sorted (default: 60).
+.TP
+.BI \-\-inbox\-seconds " SECONDS"
+Look at the inboxes this often, for network drives that do not report changes
+(default: 300). 0: never.
+.TP
+.BI \-\-host " NAME"
+Name such as music.example.org under which it may be opened without a
+password. Several with commas. Addresses, names without a dot and names such
+as nas.local always work.
+.TP
+.BI \-\-base\-path " PATH"
+Path under which a reverse proxy offers it, such as /groovelint.
+.RE
+.TP
+.BR scan " [\fIOPTIONS\fR] [\fIDIR\fR...]"
+Read new and changed files into the database.
+.RS
+.TP
+.B \-\-json
+Print the result as JSON.
+.TP
+.B \-\-allow\-empty
+Accept that a folder that used to hold music is empty now.
+.RE
+.TP
+.BR check " [\fIOPTIONS\fR] [\fIDIR\fR...]"
+Scan, then list all problems. Knows the options of \fBscan\fR, and:
+.RS
+.TP
+.B \-\-no\-scan
+Use the result of the last scan.
+.RE
+.TP
+.BR export " [\fIOPTIONS\fR] [\fINAME\fR]"
+Copy music to another drive, as set up in the web UI under \fIExport\fR.
+Without a \fINAME\fR, list the exports.
+.RS
+.TP
+.BI \-\-to " DIR"
+Another target folder than the saved one.
+.TP
+.BR \-\-preset " " dj | usb | car
+Everything for DJ software, a stick or a car radio, without a saved export.
+Needs \fB\-\-to\fR.
+.TP
+.B \-\-dry\-run
+Only show what there is to do.
+.RE
+.TP
+.BR backup " [\fIFOLDER\fR]"
+Back up the database and the settings now, for example from a cron job. With a
+\fIFOLDER\fR only there, otherwise to all configured targets. Your music is not
+part of it.
+.TP
+.BI restore " FILE"
+Put a backup in place of the database. The server must not run. The present
+files are kept under another name. \fIFILE\fR can also be
+\fItarget:folder/file\fR for
+.BR rclone (1).
+.TP
+.BR mcp " [\fIOPTIONS\fR]"
+Connect an assistant on this computer, such as Claude Desktop, with a
+groovelint elsewhere.
+.RS
+.TP
+.BI \-\-url " URL"
+Address of the web UI (default: http://127.0.0.1:3230).
+.TP
+.BI \-\-key\-file " FILE"
+File with a key from \fISettings, MCP\fR, instead of
+.BR GROOVELINT_KEY .
+.RE
+.TP
+.B config
+Check the configuration file for mistakes.
+.TP
+.B libraries
+List the known music folders.
+.TP
+.BI forget " DIR"
+Forget a music folder. Removes it from the database, not from the disk.
+.TP
+.BR help " [\fICOMMAND\fR]"
+Show the help of a command.
+.SH OPTIONS
+These work with every command.
+.TP
+.BI \-\-db " FILE"
+Database file. Everything else lies next to it.
+.TP
+.BI \-\-config " FILE"
+Configuration file (default: groovelint.toml next to the database).
+.TP
+.BR \-h ", " \-\-help
+Show the help.
+.TP
+.BR \-V ", " \-\-version
+Print the version. Works only without a command.
+.SH EXIT STATUS
+.TP
+.B 0
+Everything is fine.
+.TP
+.B 1
+.B check
+has found problems.
+.TP
+.B 2
+An error.
+.SH ENVIRONMENT
+Options on the command line go first.
+.TP
+.BR GROOVELINT_DB ", " GROOVELINT_CONFIG
+Same as \fB\-\-db\fR and \fB\-\-config\fR.
+.TP
+.BR GROOVELINT_LISTEN ", " GROOVELINT_SCAN_HOURS ", " GROOVELINT_SETTLE_SECONDS ", " GROOVELINT_INBOX_SECONDS ", " GROOVELINT_HOSTS ", " GROOVELINT_BASE_PATH
+Same as the options of \fBserve\fR.
+.TP
+.BR GROOVELINT_PASSWORD ", " GROOVELINT_PASSWORD_FILE
+Password for the login, or a file with it. Then it cannot be changed in the web
+UI.
+.TP
+.B GROOVELINT_OIDC_CA_FILE
+Certificates of your own authority, for the login with OpenID Connect.
+.TP
+.B GROOVELINT_BACKUP
+Folder for the backups every night.
+.TP
+.BR GROOVELINT_URL ", " GROOVELINT_KEY
+Address and key for \fBmcp\fR.
+.TP
+.B TZ
+Time zone for the backups.
+.SH FILES
+.TP
+.I ~/.local/share/groovelint/groovelint.db
+Database, with everything that can be undone. If \fBXDG_DATA_HOME\fR is set, it
+is there.
+.TP
+.I ~/.local/share/groovelint/groovelint.toml
+Settings. The web UI writes them, too.
+.TP
+.I ~/.local/share/groovelint/login.json
+Login. If you have forgotten the password, delete this file and restart.
+.TP
+.I /etc/default/groovelint
+Settings of the service of the Debian package: music folders, address, scans
+and backup. Its database is in \fI/var/lib/groovelint\fR.
+.SH EXAMPLES
+.TP
+.B groovelint serve ~/Music
+Start the web UI for this folder.
+.TP
+.B groovelint check \-\-json ~/Music
+List all problems for another program.
+.TP
+.B groovelint export \-\-preset usb \-\-to /media/stick \-\-dry\-run
+Show what would be copied to a stick.
+.TP
+.B sudo systemctl enable \-\-now groovelint
+Start the service of the Debian package, now and at every start of the
+computer. First set your music folder in \fI/etc/default/groovelint\fR.
+.SH BUGS
+https://github.com/gbomacfly/groovelint/issues
+.SH SEE ALSO
+.BR rclone (1),
+.BR systemctl (1)
+.PP
+Guide: https://gbomacfly.github.io/groovelint/
