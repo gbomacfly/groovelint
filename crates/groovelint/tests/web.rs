@@ -54,12 +54,16 @@ impl Server {
 
     /// `base`: the path in front of all addresses.
     fn start_under(dir: tempfile::TempDir, wiki: &str, base: &str) -> Self {
+        Self::start_env(dir, wiki, &[("GROOVELINT_BASE_PATH", base)])
+    }
+
+    fn start_env(dir: tempfile::TempDir, wiki: &str, more: &[(&str, &str)]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_groovelint"))
             .args(["serve", "--listen", "127.0.0.1:0", "--scan-hours", "0"])
             .arg(dir.path().join("music"))
             .env("GROOVELINT_DB", dir.path().join("g.db"))
             .env("GROOVELINT_TEST_WIKI", wiki)
-            .env("GROOVELINT_BASE_PATH", base)
+            .envs(more.iter().copied())
             .env("GROOVELINT_SETTLE_SECONDS", "1")
             .env("GROOVELINT_TEST_TDARR", "200")
             .stderr(Stdio::piped())
@@ -8665,4 +8669,76 @@ fn versions_of_mcp() {
         .as_str()
         .unwrap()
         .contains("cannot be reached"));
+}
+
+/// Home Assistant shows the pages in a frame under a path of its own, and its login is enough.
+#[test]
+fn as_an_app_of_home_assistant() {
+    let dir = tempfile::tempdir().unwrap();
+    let music = dir.path().join("music");
+    fs::create_dir_all(music.join("A")).unwrap();
+    fs::write(music.join("A/one.mp3"), SILENCE).unwrap();
+    let options = dir.path().join("options.json");
+    fs::write(
+        &options,
+        serde_json::json!({ "folders": [music] }).to_string(),
+    )
+    .unwrap();
+    let options = options.to_str().unwrap().to_owned();
+    let more = [
+        ("GROOVELINT_HOME_ASSISTANT", options.as_str()),
+        ("GROOVELINT_TEST_INGRESS", "127.0.0.1"),
+        ("HOSTNAME", "1234-groovelint"),
+    ];
+    let s = Server::start_env(dir, "", &more);
+    let base = "/api/hassio_ingress/aB3_x-9";
+    let inside = format!("X-Ingress-Path: {base}\r\n");
+    let kind = "Content-Type: application/x-www-form-urlencoded\r\n";
+
+    let password = encode(&[("new", "secret word"), ("again", "secret word")]);
+    assert_eq!(s.request("POST", "/access", kind, &password).status, 303);
+    assert_eq!(s.request("GET", "/files?lib=1", "", "").status, 303);
+    assert_eq!(s.request("GET", "/api/v1/summary", "", "").status, 401);
+
+    let page = s.request("GET", "/files?lib=1", &inside, "");
+    assert_eq!(page.status, 200, "{}", page.body);
+    assert!(page
+        .body
+        .contains(&format!("href=\"{base}/static/style.css")));
+    assert!(page.head.contains("frame-ancestors 'self'"));
+    let texts = s.request("GET", "/static/texts.js", &inside, "").body;
+    assert!(texts.contains(&format!("const base = \"{base}\";")));
+    let texts = s.request("GET", "/static/texts.js", "", "").body;
+    assert!(texts.contains("const base = \"\";"));
+    let page = s.request("GET", "/login", "", "");
+    assert!(page.head.contains("frame-ancestors 'none'"));
+    // the address for other programs is not the one in the browser
+    let page = s.request("GET", "/api", &inside, "").body;
+    assert!(
+        page.contains("http://1234-groovelint:3230/api/v1"),
+        "{page}"
+    );
+
+    // behind a proxy, the name differs
+    let from = |origin: &str| {
+        let headers =
+            format!("{inside}{kind}X-Forwarded-Host: home.example.org\r\nOrigin: {origin}\r\n");
+        s.request("POST", "/look", &headers, "theme=dark").status
+    };
+    assert_eq!(from("https://home.example.org"), 303);
+    assert_eq!(from("https://else.example.org"), 403);
+    // not a path
+    let wrong = "X-Ingress-Path: /a\"b\r\n";
+    assert_eq!(s.request("GET", "/files?lib=1", wrong, "").status, 303);
+}
+
+/// Nobody else can pretend to be Home Assistant.
+#[test]
+fn only_home_assistant_needs_no_login() {
+    let s = Server::start(0);
+    let kind = "Content-Type: application/x-www-form-urlencoded\r\n";
+    let password = encode(&[("new", "secret word"), ("again", "secret word")]);
+    assert_eq!(s.request("POST", "/access", kind, &password).status, 303);
+    let inside = "X-Ingress-Path: /api/hassio_ingress/abc\r\n";
+    assert_eq!(s.request("GET", "/files?lib=1", inside, "").status, 303);
 }

@@ -581,6 +581,11 @@ pub(super) fn address(config: &Config, headers: &HeaderMap, base: &str) -> Strin
     if !own.is_empty() {
         return own.to_owned();
     }
+    if headers.contains_key(home_assistant::PATH) {
+        if let Some(own) = home_assistant::address() {
+            return own;
+        }
+    }
     format!("{}{base}", origin(headers))
 }
 

@@ -393,6 +393,7 @@ services:
 | Homebrew-Tap, `.deb` mit systemd-Dienst, crates.io / `cargo binstall` | v0.20 |
 | Paketquelle für apt (`gbomacfly/apt`), gemeinsam mit WatchYourLAN und rbtop | v0.22.0 |
 | Skript für Proxmox VE, Vorlage für Unraid, eigene App für TrueNAS | v0.22.0 |
+| App für Home Assistant mit eigenem Image und die Integration `ha-groovelint` | v0.24.0 |
 | AUR, Proxmox-Skript bei community-scripts | geplant für v1.5 |
 
 ## Was die bliss-Nutzer wollten

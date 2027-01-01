@@ -15,6 +15,7 @@ pub mod files;
 mod folders;
 pub mod groups;
 pub mod help;
+pub mod home_assistant;
 pub mod inbox;
 pub mod library;
 mod listen;
@@ -57,7 +58,7 @@ use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use axum::Router;
+use axum::{Extension, Router};
 use groovelint_core::album::group;
 use groovelint_core::check::{check, Covers, REQUIRED, RULES};
 use groovelint_core::config::{Config, CoverSource, Feature, Ignore, Online};
@@ -97,6 +98,8 @@ pub struct Options {
     pub hosts: Vec<String>,
     /// The path in front of all addresses, such as `/groovelint`, or empty.
     pub base: String,
+    /// It runs as an app of Home Assistant.
+    pub home_assistant: bool,
 }
 
 /// Everything the pages show. Replaced as a whole, never changed.
@@ -188,6 +191,8 @@ pub struct App {
     welcomed: AtomicBool,
     hosts: Vec<String>,
     pub base: String,
+    /// From where the pages of Home Assistant come, if it runs as its app.
+    ingress: Option<std::net::IpAddr>,
 }
 
 /// Scans and changes run one after the other in a single thread, so a scan never
@@ -426,6 +431,7 @@ pub fn serve(o: Options) -> Result<()> {
         welcomed: AtomicBool::new(false),
         hosts: o.hosts,
         base: o.base,
+        ingress: home_assistant::gate(o.home_assistant),
     });
     // its own connection, so that pages stay available during a scan
     let scan_db = Db::open(&o.db_file)?;
@@ -481,8 +487,15 @@ pub fn serve(o: Options) -> Result<()> {
                 .await
                 .with_context(|| format!("listening on {}", o.listen))?;
             eprintln!("groovelint: ready on http://{}", listener.local_addr()?);
+            if o.home_assistant {
+                let port = listener.local_addr()?.port();
+                std::thread::spawn(move || home_assistant::announce(port));
+            }
             tokio::select! {
-                r = async { axum::serve(listener, outer(app)).await } => r?,
+                r = async { axum::serve(
+                    listener,
+                    outer(app).into_make_service_with_connect_info::<SocketAddr>(),
+                ).await } => r?,
                 () = stop_signal() => {}
             }
             Ok(())
@@ -863,13 +876,12 @@ fn remember_genres(app: &App, db: &Db, run: i64, applied: bool) -> Result<()> {
 
 /// Under a path, that has to be gone before the routes are looked up.
 fn outer(app: Arc<App>) -> Router {
-    let base = app.base.clone();
-    let inner = router(app);
-    if base.is_empty() {
+    let inner = router(app.clone());
+    if app.base.is_empty() && app.ingress.is_none() {
         return inner;
     }
     Router::new().fallback(move |request: Request| {
-        let (inner, request) = (inner.clone(), place::enter(request, &base));
+        let (inner, request) = (inner.clone(), place::enter(&app, request));
         async move { inner.oneshot(request).await }
     })
 }
@@ -1012,7 +1024,7 @@ fn router(app: Arc<App>) -> Router {
         // before everything else but packing
         .layer(middleware::from_fn_with_state(app.clone(), access::protect))
         .layer(middleware::from_fn(look::choose))
-        .layer(middleware::from_fn_with_state(app.clone(), place::leave))
+        .layer(middleware::from_fn(place::leave))
         .layer(middleware::from_fn(pack::pack))
         .with_state(app)
 }
@@ -1766,13 +1778,16 @@ const SCRIPTS: [(&str, &str); 5] = [
     ("player.js", include_str!("player.js")),
 ];
 
-async fn static_file(State(app): State<Arc<App>>, UrlPath(file): UrlPath<String>) -> Response {
+async fn static_file(
+    place: Option<Extension<place::Place>>,
+    UrlPath(file): UrlPath<String>,
+) -> Response {
     let script = SCRIPTS.iter().find(|(name, _)| *name == file);
     let texts;
     let (kind, text) = match file.as_str() {
         "style.css" => ("text/css", include_str!("style.css")),
         "texts.js" => {
-            texts = script_texts(&app.base);
+            texts = script_texts(place.as_ref().map_or("", |p| &p.base));
             ("text/javascript", texts.as_str())
         }
         _ if script.is_some() => ("text/javascript", script.map_or("", |s| s.1)),

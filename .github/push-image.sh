@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pushes both images for amd64 and arm64 to ghcr.io, and releases to Docker Hub as well.
+# Pushes all images for amd64 and arm64 to ghcr.io, and releases to Docker Hub as well.
 set -euo pipefail
 image=ghcr.io/${GITHUB_REPOSITORY,,}
 if [[ $GITHUB_REF_TYPE == tag ]]; then
@@ -22,12 +22,16 @@ build() {
         --label "org.opencontainers.image.licenses=Apache-2.0" \
         --label "org.opencontainers.image.description=Checks, tags, sorts and looks after your music library, with preview and undo" .
 }
+# the app of Home Assistant has an image of its own, as its tag has to be the plain version
+app=()
+for tag in "${tags[@]}"; do app+=("${tag/"$image:"/"${image%/*}/ha-${image##*/}:"}"); done
 build "${tags[@]}"
 # the same tags with "-rclone" at the end
 for i in "${!tags[@]}"; do
     if [[ ${tags[i]} != -t ]]; then tags[i]+=-rclone; fi
 done
 build --target with-rclone "${tags[@]}"
+build --target home-assistant --build-arg VERSION="$version" "${app[@]}"
 
 # copies on Docker Hub; only now, so that trouble there cannot hold up the ones above
 if [[ $GITHUB_REF_TYPE != tag ]]; then exit 0; fi

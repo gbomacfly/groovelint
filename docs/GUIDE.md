@@ -7,6 +7,7 @@ for the latest version. For another version, choose its tag on GitHub.
 
 - [First steps](#first-steps)
 - [Proxmox, Unraid and TrueNAS](#proxmox-unraid-and-truenas)
+- [Home Assistant](#home-assistant)
 - [Finding and fixing problems](#finding-and-fixing-problems)
 - [Search](#search)
 - [Library](#library)
@@ -136,6 +137,61 @@ To let groovelint change files, remove `:ro`, give `apps` write access to the mu
 
 Whatever takes a Compose file can use the [one of groovelint](https://github.com/gbomacfly/groovelint/blob/main/docker-compose.yaml).
 Replace `./config` and `./backup` with full paths, create both folders beforehand, and set `user` to the owner of them.
+
+## Home Assistant
+
+There are two parts, and each works without the other: the app runs groovelint in Home Assistant, and the integration
+shows its numbers there.
+
+### App
+
+For Home Assistant OS, with the music on the same device or on a network drive. Apps were called add-ons before.
+
+1. Open *Settings → Apps → Install app*, choose *Repositories* in the menu at the top right and add
+   `https://github.com/gbomacfly/ha-apps`.
+2. Install *groovelint*. Under *Configuration*, enter the folders with your music, for example `/media/music`.
+3. Start the app and turn on *Show in sidebar*.
+
+Your music has to be in the folder `media` or `share` of Home Assistant. Add a network drive under
+*Settings → System → Storage* with the usage *Media*. If it is called `music` there, its folder is `/media/music`.
+
+- **Login:** in Home Assistant, groovelint needs no password, because you are logged in there already. Only administrators
+  see the app.
+- **Port:** the port 3230 is closed. Open it under *Configuration → Network* if you want to reach groovelint without Home
+  Assistant, for example for [MCP](#mcp), and set a [password](#login) before.
+- **Changing files:** allow it in groovelint under *Settings → Rules and files*.
+- **Backup:** the backups of Home Assistant contain the database and settings of groovelint, but not your music.
+
+### Integration
+
+[ha-groovelint](https://github.com/gbomacfly/ha-groovelint) shows problems, waiting previews, the size of your collection
+and running tasks as entities, and has buttons for scans and backups. It works with the app and with groovelint on any other server.
+
+### Without the integration
+
+This shows the number of problems and adds an action that starts a scan. Put the key into `secrets.yaml` as
+`groovelint: "Bearer KEY"`:
+
+```yaml
+rest:
+  - resource: http://SERVER:3230/api/v1/summary
+    headers:
+      Authorization: !secret groovelint
+    scan_interval: 600
+    sensor:
+      - name: Problems in the music library
+        value_template: "{{ value_json.problems }}"
+        state_class: measurement
+
+rest_command:
+  groovelint_scan:
+    url: http://SERVER:3230/api/v1/scan
+    method: post
+    headers:
+      Authorization: !secret groovelint
+```
+
+The key needs the right *Start tasks* for the scan, *Read* is enough for the sensor.
 
 ## Finding and fixing problems
 
@@ -1615,32 +1671,6 @@ The API creates no previews. That is left to the web UI and to assistants throug
 
 **The description** for programs (OpenAPI 3.1) is at `/api/v1/openapi.json` on your server, and
 [in the repository](openapi.json).
-
-### Home Assistant
-
-This shows the number of problems and adds an action that starts a scan. Put the key into `secrets.yaml` as
-`groovelint: "Bearer KEY"`:
-
-```yaml
-rest:
-  - resource: http://SERVER:3230/api/v1/summary
-    headers:
-      Authorization: !secret groovelint
-    scan_interval: 600
-    sensor:
-      - name: Problems in the music library
-        value_template: "{{ value_json.problems }}"
-        state_class: measurement
-
-rest_command:
-  groovelint_scan:
-    url: http://SERVER:3230/api/v1/scan
-    method: post
-    headers:
-      Authorization: !secret groovelint
-```
-
-The key needs the right *Start tasks* for the scan, *Read* is enough for the sensor.
 
 ### What stays as it is
 

@@ -6,15 +6,28 @@ use axum::http::Uri;
 use base64::prelude::{Engine, BASE64_STANDARD};
 use groovelint_core::t;
 
+const POLICY: &str = "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; \
+    media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+
+fn framed() -> HeaderValue {
+    let text = POLICY.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
+    HeaderValue::from_str(&text).unwrap_or(HeaderValue::from_static(POLICY))
+}
+
 /// There need not be a login, so at least other websites must not be able to change
 /// anything through the browser of a visitor.
 pub(super) async fn protect(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     let (method, uri) = (request.method().clone(), request.uri().clone());
-    let refused = match method == Method::POST && !same_origin(request.headers()) {
+    let place = request.extensions().get::<place::Place>();
+    let in_frame = place.is_some_and(|p| p.home_assistant);
+    let headers = request.headers();
+    let same = same_origin(headers) || (in_frame && home_assistant::same_origin(headers));
+    let refused = match method == Method::POST && !same {
         true => {
             let text = t!("request from another website");
             Some((StatusCode::FORBIDDEN, text).into_response())
         }
+        false if in_frame => None,
         false => refused(&app, &method, &uri, request.headers().clone()).await,
     };
     let mut response = match refused {
@@ -26,11 +39,7 @@ pub(super) async fn protect(State(app): State<Arc<App>>, request: Request, next:
     }
     let headers = response.headers_mut();
     for (name, value) in [
-        (
-            header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; \
-             media-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
-        ),
+        (header::CONTENT_SECURITY_POLICY, POLICY),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "same-origin"),
         // no other website may embed pictures or music
@@ -40,6 +49,10 @@ pub(super) async fn protect(State(app): State<Arc<App>>, request: Request, next:
         ),
     ] {
         headers.insert(name, HeaderValue::from_static(value));
+    }
+    if in_frame {
+        // it shows the pages in a frame
+        headers.insert(header::CONTENT_SECURITY_POLICY, framed());
     }
     response
 }

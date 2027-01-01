@@ -41,11 +41,30 @@ fn inside(uri: &Uri, base: &str) -> Option<Uri> {
     Uri::from_parts(parts).ok()
 }
 
+/// From where a request comes; missing if that is the usual way.
+#[derive(Clone, Default)]
+pub(super) struct Place {
+    /// The path in front of all addresses.
+    pub base: String,
+    /// From a page of Home Assistant, which has asked for a login already.
+    pub home_assistant: bool,
+}
+
 /// Has to come before the routes.
-pub(super) fn enter(mut request: Request, base: &str) -> Request {
-    if let Some(uri) = inside(request.uri(), base) {
+pub(super) fn enter(app: &App, mut request: Request) -> Request {
+    let from_there = home_assistant::path(app, &request);
+    let place = Place {
+        home_assistant: from_there.is_some(),
+        base: from_there.unwrap_or_else(|| app.base.clone()),
+    };
+    if let Some(uri) = inside(request.uri(), &place.base) {
         *request.uri_mut() = uri;
     }
+    if !place.home_assistant {
+        // nobody else can say that
+        request.headers_mut().remove(home_assistant::PATH);
+    }
+    request.extensions_mut().insert(place);
     request
 }
 
@@ -66,9 +85,10 @@ fn html(text: &str, base: &str) -> String {
     out + rest
 }
 
-pub(super) async fn leave(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
+pub(super) async fn leave(request: Request, next: Next) -> Response {
+    let place = request.extensions().get::<Place>().cloned();
     let response = next.run(request).await;
-    let base = &app.base;
+    let base = &place.unwrap_or_default().base;
     if base.is_empty() {
         return response;
     }

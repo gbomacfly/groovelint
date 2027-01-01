@@ -226,7 +226,7 @@ fn header(app: &App, view: &View, back: &str) -> Html {
     html! {
         header .top {
             a .brand href="/" { img src="/static/icon.svg" alt="" width="24" height="24"; "groovelint" }
-            a .version href={ (RELEASES) "v" (VERSION) } rel="noreferrer" title=(t!("Release notes")) { "v" (VERSION) }
+            a .version href={ (RELEASES) "v" (VERSION) } target="_blank" rel="noreferrer" title=(t!("Release notes")) { "v" (VERSION) }
             form .seek method="get" action="/search" role="search" {
                 input #seek type="search" name="q" maxlength="200" placeholder=(t!("Search everything")) aria-label=(t!("Search everything")) aria-keyshortcuts="/ Control+K" title=(t!("Search everything (key: /)")) autocomplete="off";
             }

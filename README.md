@@ -110,6 +110,9 @@ The same images are on [Docker Hub](https://hub.docker.com/r/gbomacfly/groovelin
 **Proxmox VE, Unraid, TrueNAS, Portainer:** a script, a template and instructions are in the
 [guide](docs/GUIDE.md#proxmox-unraid-and-truenas).
 
+**Home Assistant:** there is an [app](docs/GUIDE.md#home-assistant) that runs groovelint in it, and an
+[integration](https://github.com/gbomacfly/ha-groovelint) that shows its numbers as entities.
+
 **Without Docker:**
 
 | | |

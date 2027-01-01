@@ -115,6 +115,14 @@ enum Command {
             value_name = "PATH"
         )]
         base_path: String,
+        /// Options of the app in Home Assistant; then its login is enough
+        #[arg(
+            long,
+            env = "GROOVELINT_HOME_ASSISTANT",
+            value_name = "FILE",
+            hide = true
+        )]
+        home_assistant: Option<PathBuf>,
     },
     /// Check whether the web UI answers (for the container health check)
     #[command(hide = true)]
@@ -277,10 +285,15 @@ fn run(cli: Cli) -> Result<ExitCode> {
             inbox_seconds,
             hosts,
             base_path,
+            home_assistant,
         } => {
             let base = server::place::base(&base_path).with_context(|| {
                 format!("GROOVELINT_BASE_PATH is {base_path:?}, but has to be like /groovelint")
             })?;
+            let dirs = match &home_assistant {
+                Some(options) => server::home_assistant::folders(options)?,
+                None => dirs,
+            };
             let libraries = select(&db, &dirs)?;
             drop(out);
             // for making the database smaller; the container has no /tmp
@@ -301,6 +314,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 inbox_poll: Duration::from_secs(inbox_seconds.into()),
                 hosts: hosts.iter().map(|h| h.trim().to_owned()).collect(),
                 base,
+                home_assistant: home_assistant.is_some(),
             })?;
             return Ok(ExitCode::SUCCESS);
         }

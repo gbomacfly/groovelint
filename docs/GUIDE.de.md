@@ -7,6 +7,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 
 - [Erste Schritte](#erste-schritte)
 - [Proxmox, Unraid und TrueNAS](#proxmox-unraid-und-truenas)
+- [Home Assistant](#home-assistant)
 - [Probleme finden und beheben](#probleme-finden-und-beheben)
 - [Suche](#suche)
 - [Bibliothek](#bibliothek)
@@ -139,6 +140,61 @@ unter *Einstellungen → Regeln und Dateien*.
 Alles, was eine Compose-Datei annimmt, kann die [von groovelint](https://github.com/gbomacfly/groovelint/blob/main/docker-compose.yaml) verwenden.
 Ersetze `./config` und `./backup` durch vollständige Pfade, leg beide Ordner vorher an und trag bei `user` ihren
 Besitzer ein.
+
+## Home Assistant
+
+Es gibt zwei Teile, und jeder geht auch ohne den anderen: Die App lässt groovelint in Home Assistant laufen, und die
+Integration zeigt dort seine Zahlen.
+
+### App
+
+Für Home Assistant OS, mit der Musik auf demselben Gerät oder auf einem Netzlaufwerk. Apps hießen früher Add-ons.
+
+1. Öffne *Einstellungen → Apps → App installieren*, wähle oben rechts im Menü *Repositories* und füge
+   `https://github.com/gbomacfly/ha-apps` hinzu.
+2. Installiere *groovelint*. Trag unter *Konfiguration* die Ordner mit deiner Musik ein, zum Beispiel `/media/musik`.
+3. Starte die App und schalte *In Seitenleiste anzeigen* ein.
+
+Deine Musik muss im Ordner `media` oder `share` von Home Assistant liegen. Ein Netzlaufwerk fügst du unter
+*Einstellungen → System → Speicher* mit der Verwendung *Medien* hinzu. Heißt es dort `musik`, ist sein Ordner `/media/musik`.
+
+- **Anmeldung:** In Home Assistant braucht groovelint kein Passwort, denn dort bist du schon angemeldet. Nur
+  Administratoren sehen die App.
+- **Port:** Der Port 3230 ist geschlossen. Öffne ihn unter *Konfiguration → Netzwerk*, wenn du groovelint ohne Home
+  Assistant erreichen willst, etwa für [MCP](#mcp), und setz vorher ein [Passwort](#anmeldung).
+- **Dateien ändern:** Erlaube es in groovelint unter *Einstellungen → Regeln und Dateien*.
+- **Backup:** Die Backups von Home Assistant enthalten Datenbank und Einstellungen von groovelint, aber nicht deine Musik.
+
+### Integration
+
+[ha-groovelint](https://github.com/gbomacfly/ha-groovelint) zeigt Probleme, wartende Vorschauen, die Größe deiner Sammlung
+und laufende Aufgaben als Entitäten und hat Knöpfe für Scans und Backups. Sie geht mit der App und mit groovelint auf jedem anderen Server.
+
+### Ohne die Integration
+
+Das zeigt die Anzahl der Probleme an und ergänzt eine Aktion, die einen Scan startet. Den Schlüssel trägst du in
+`secrets.yaml` als `groovelint: "Bearer SCHLÜSSEL"` ein:
+
+```yaml
+rest:
+  - resource: http://SERVER:3230/api/v1/summary
+    headers:
+      Authorization: !secret groovelint
+    scan_interval: 600
+    sensor:
+      - name: Probleme in der Musiksammlung
+        value_template: "{{ value_json.problems }}"
+        state_class: measurement
+
+rest_command:
+  groovelint_scan:
+    url: http://SERVER:3230/api/v1/scan
+    method: post
+    headers:
+      Authorization: !secret groovelint
+```
+
+Für den Scan braucht der Schlüssel das Recht *Aufgaben starten*, für den Sensor reicht *Lesen*.
 
 ## Probleme finden und beheben
 
@@ -1648,32 +1704,6 @@ Vorschauen legt die API nicht an. Das ist Sache der Weboberfläche und der Assis
 
 **Die Beschreibung** für Programme (OpenAPI 3.1) liegt auf deinem Server unter `/api/v1/openapi.json` und
 [im Repository](openapi.json).
-
-### Home Assistant
-
-Das zeigt die Anzahl der Probleme an und ergänzt eine Aktion, die einen Scan startet. Den Schlüssel trägst du in
-`secrets.yaml` als `groovelint: "Bearer SCHLÜSSEL"` ein:
-
-```yaml
-rest:
-  - resource: http://SERVER:3230/api/v1/summary
-    headers:
-      Authorization: !secret groovelint
-    scan_interval: 600
-    sensor:
-      - name: Probleme in der Musiksammlung
-        value_template: "{{ value_json.problems }}"
-        state_class: measurement
-
-rest_command:
-  groovelint_scan:
-    url: http://SERVER:3230/api/v1/scan
-    method: post
-    headers:
-      Authorization: !secret groovelint
-```
-
-Für den Scan braucht der Schlüssel das Recht *Aufgaben starten*, für den Sensor reicht *Lesen*.
 
 ### Was so bleibt, wie es ist
 

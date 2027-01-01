@@ -7,6 +7,12 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Neu
+- groovelint läuft als App in Home Assistant: in der Seitenleiste, ohne zweite Anmeldung und mit einem eigenen Image,
+  `ghcr.io/gbomacfly/ha-groovelint`. Die [Anleitung](docs/GUIDE.de.md#home-assistant) zeigt, wie du sie installierst.
+- Die Integration [ha-groovelint](https://github.com/gbomacfly/ha-groovelint) zeigt Probleme, wartende Vorschauen und laufende Aufgaben
+  als Entitäten in Home Assistant und startet Scans und Backups.
+
 ## [0.23.0] - 2027-01-01
 
 ### Neu
