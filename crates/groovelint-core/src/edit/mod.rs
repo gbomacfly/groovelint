@@ -199,7 +199,7 @@ pub fn others(path: &Path) -> Result<Fields> {
 const ITUNES: &str = "com.apple.iTunes";
 
 /// The same value under two names, or twice, counts once.
-fn distinct(values: impl IntoIterator<Item = String>) -> Vec<String> {
+pub(crate) fn distinct(values: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for v in values {
         if !out.contains(&v) {
@@ -504,7 +504,7 @@ pub fn write_id3(path: &Path, change: i64, fields: &Fields, id3v1: Option<&[u8]>
         return Err(t!("only MP3 files have ID3v1 tags").to_owned());
     }
     let wanted = Wanted {
-        fields,
+        fields: &tidy(fields),
         pictures: None,
         id3v1: Some(id3v1),
         items: None,
@@ -1689,5 +1689,23 @@ mod tests {
         head.set_text(*b"TRCK", &["4\0".to_owned()]);
         set_id3(&mut head, Field::TrackTotal, &["9".to_owned()]);
         assert_eq!(head.text(*b"TRCK").unwrap(), "4/9");
+    }
+
+    /// AcoustID names an artist twice for a medley of two songs.
+    #[test]
+    fn a_value_twice_beside_id3v1() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        // MPEG 1, layer III, 128 kbit/s, 44.1 kHz
+        let mut frame = vec![0xff, 0xfb, 0x90, 0x64];
+        frame.resize(417, 0);
+        fs::write(&path, frame.repeat(20)).unwrap();
+        let id = Field::other("MusicBrainz Artist Id").unwrap();
+        let ids = ["a", "b", "b"].map(str::to_owned).to_vec();
+        let fields: Fields = [(Field::Title, vec!["One / Two".to_owned()]), (id, ids)].into();
+        let old = id3v1::build(&fields).unwrap();
+        write_id3(&path, 1, &fields, Some(&old)).unwrap();
+        assert_eq!(read(&path, [id].into_iter()).unwrap()[&id], ["a", "b"]);
+        assert_eq!(read_id3v1(&path).unwrap(), Some(old));
     }
 }

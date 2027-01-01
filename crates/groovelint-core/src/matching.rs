@@ -1051,7 +1051,7 @@ fn wanted(
             }
         }
     }
-    let ids = |all: &[(String, String)]| all.iter().map(|(_, id)| id.clone()).collect();
+    let ids = |all: &[(String, String)]| edit::distinct(all.iter().map(|(_, id)| id.clone()));
     let values = [
         if edition {
             one(&release.id)
@@ -1191,7 +1191,8 @@ pub fn plan_single(
         (Field::Artist, vec![new.artist.clone()]),
     ];
     let long = long_names(path);
-    let artists = new.artists.iter().map(|(_, id)| id.clone()).collect();
+    // a medley can name an artist twice
+    let artists = edit::distinct(new.artists.iter().map(|(_, id)| id.clone()));
     let name = if long { IDS[3].0 } else { IDS[3].1 };
     wanted.extend(Field::other(name).map(|f| (f, artists)));
     if !long {

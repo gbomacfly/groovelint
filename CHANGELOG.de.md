@@ -15,6 +15,12 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 - `man groovelint` erklärt alle Befehle und Optionen, auf Deutsch und Englisch. Die Seite kommt mit dem Paket für Debian und Ubuntu und
   mit Homebrew und liegt in den Archiven der Releases.
 
+### Behoben
+- Ein Fortschritt wie *Hört an: 38 von 95 Dateien* bleibt nicht mehr stehen, nachdem du in der Liste etwas ausgewählt hast. Er läuft
+  weiter, und am Ende zeigt ein Knopf das Ergebnis. Eine aufgeklappte Liste, etwa die der ausgelassenen Dateien, bleibt offen.
+- *Am Klang erkennen* scheiterte bei manchen MP3-Dateien mit „die neuen Werte kommen nicht richtig zurück“: wenn ein Künstler doppelt
+  genannt ist, etwa bei einem Medley, und die Datei einen ID3v1-Tag hat. Die Datei blieb, wie sie war. Auch ein neuer Versuch klappt jetzt.
+
 ## [0.21.1] - 2026-12-28
 
 ### Neu

@@ -121,9 +121,37 @@ if (online && !online.querySelector("form")) {
 }
 
 // artists are being looked up in the background
-if (document.getElementById("lookup")) {
-  // never throw away something typed or chosen
-  setInterval(() => !edited && !document.querySelector(".play.on") && !document.activeElement?.matches("select, textarea") && location.reload(), 5000);
+const lookup = document.getElementById("lookup");
+if (lookup) {
+  // somebody has opened a list, which a new page would close again
+  let reading = false;
+  document.querySelector("main").addEventListener("click", (e) => e.target.closest("summary") && (reading = true));
+  const look = async () => {
+    // never throw away something typed or chosen
+    const keep = edited || reading || document.querySelector(".play.on") || document.activeElement?.matches("select, textarea");
+    if (!keep) return location.reload();
+    try {
+      const answer = await fetch(location.href);
+      if (!answer.ok) throw new Error(answer.status);
+      const now = new DOMParser().parseFromString(await answer.text(), "text/html").getElementById("lookup");
+      if (!now) {
+        const show = document.createElement("button");
+        show.type = "button";
+        show.textContent = _("Show the result");
+        show.addEventListener("click", () => location.reload());
+        const text = document.createElement("span");
+        text.textContent = _("Finished.");
+        lookup.replaceChildren(text, show);
+        return;
+      }
+      // a button must not vanish under the finger, and the keyboard keeps its place
+      if (!lookup.querySelector(":active, :focus")) lookup.replaceChildren(...now.childNodes);
+    } catch {
+      // the line at the top says that the server is gone
+    }
+    setTimeout(look, 5000);
+  };
+  setTimeout(look, 5000);
 }
 
 // what runs in the background, always as it is now
