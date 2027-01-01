@@ -108,6 +108,33 @@ fn rename(
     Ok(Ok((run, format!("{}:{}", lib.id, to.to_string_lossy()))))
 }
 
+/// A preview with another path for a folder.
+fn of_folder(
+    app: &App,
+    lib: &Library,
+    folder: &Path,
+    below: &[File],
+    form: &[(String, String)],
+) -> Answer {
+    let config = app.fresh_view()?.config.clone();
+    if let Some(e) = locked(&config, lib) {
+        return Ok(Err(e));
+    }
+    let typed = field(form, "d.name").unwrap_or_default();
+    let all = lock(&app.db).files(lib.id)?;
+    let (to, plans) = match sort::rename_folder(&lib.path, &all, folder, typed) {
+        Ok(p) => p,
+        Err(e) => return Ok(Err(e)),
+    };
+    let fixed = |p: &Path| config.is_fixed(&lib.path, p);
+    if below.iter().any(|f| fixed(&f.path)) || fixed(&to) {
+        let text = t!("This folder stays as it is, see the settings of other programs.");
+        return Ok(Err(text.to_owned()));
+    }
+    let title = t!("Rename folder: {}", to.display());
+    store_plans(app, title, &plans, &[])
+}
+
 /// The tools on the page of a folder; always with a preview.
 pub(super) async fn in_folder(State(app): State<Arc<App>>, body: Bytes) -> Reply {
     if let Some(r) = still_changing(&app) {
@@ -122,6 +149,9 @@ pub(super) async fn in_folder(State(app): State<Arc<App>>, body: Bytes) -> Reply
         // as it is: names can begin or end with a space
         let folder = Path::new(field(&form, "folder").unwrap_or_default());
         let below = lock(&app.db).files_below(lib.id, folder)?;
+        if field(&form, "action") == Some("folder") {
+            return of_folder(&app, lib, folder, &below, &form);
+        }
         // only what the page shows, and not the folders in it
         let files: Vec<(Library, File)> = group(&below)
             .into_iter()

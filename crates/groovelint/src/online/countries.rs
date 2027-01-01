@@ -1,7 +1,7 @@
 //! Countries as MusicBrainz has them: ISO 3166 and a few codes of its own.
 
 /// Sorted by code.
-const NAMES: &[(&str, &str)] = &[
+pub const NAMES: &[(&str, &str)] = &[
     ("AD", "Andorra"),
     ("AE", "United Arab Emirates"),
     ("AF", "Afghanistan"),

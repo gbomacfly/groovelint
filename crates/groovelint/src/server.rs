@@ -918,6 +918,7 @@ fn router(app: Arc<App>) -> Router {
         .route("/files/change", post(files::change))
         .route("/files/outcome", get(files::outcome))
         .route("/files/suggest", get(files::suggest))
+        .route("/files/field", get(files::new_field))
         .route("/files/name", post(files::from_name))
         .route("/files/rename", post(rename::one))
         .route("/picture/{run}/{hash}", get(covers::picture))

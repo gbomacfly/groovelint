@@ -177,6 +177,14 @@ pub fn rename() -> Html {
     }
 }
 
+/// Another name or place for a folder.
+pub fn folder(path: &str) -> Html {
+    html! {
+        input .wide type="text" name="d.name" value=(path) required maxlength="1000" aria-label=(t!("New path")) spellcheck="false" autocapitalize="off";
+        p .hint { (t!("The path within the music folder. Change the end to rename the folder, or what stands before it to move it. Everything in it comes along.")) }
+    }
+}
+
 /// Only for groups; in the file browser one simply types.
 pub fn set() -> (&'static str, &'static str, Html) {
     (

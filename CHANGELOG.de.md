@@ -7,9 +7,24 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Neu
+- Der *Dateibrowser* kennt rund 200 Felder: Er gibt ihnen einen lesbaren Namen und sagt, wofür sie gut sind, wer sie schreibt und wie
+  sie in der Datei heißen. Die neue Seite [Alle Tags](docs/TAGS.de.md) listet alle auf.
+- Wo nur bestimmte Werte Sinn ergeben, wählst du aus einer Liste: Tonart, *Zusammenstellung*, Energie, expliziter Text, Art des Mediums
+  sowie Status und Land einer Veröffentlichung bei MusicBrainz. Ein Hinweis erscheint, wenn ein Datum, ein ISRC, ein Barcode, eine ID oder
+  eine Webadresse nicht so aussieht, wie sie soll.
+- *Zusammenstellung*, *Ohne Pausen*, *Expliziter Text* und *Art des Mediums* lassen sich jetzt auch in M4A-Dateien ändern.
+- Liedtexte lassen sich im *Dateibrowser* lesen, ändern und entfernen.
+- *Ordner umbenennen* auf der Seite eines Ordners gibt ihm einen anderen Namen oder Platz, mit allem darin, Vorschau und Undo.
+- *Andere Daten* zeigt auch, was der iTunes Store geschrieben hat, Abspielzähler, Webseiten und IDs anderer Datenbanken, und in Worten, was
+  Zahlen bedeuten.
+
 ### Geändert
 - Während der *Dateibrowser* speichert oder etwas rückgängig macht, zeigt er, was gerade passiert: den Fortschritt mit Balken, die Datei,
   die gerade dran ist, wie lange es ungefähr noch dauert und worauf er wartet, etwa auf einen Scan.
+
+### Behoben
+- Stand in einer MP3-Datei ein Wort statt der Zahl der Discs oder Tracks, ließ sich dieses Feld nicht leeren.
 
 ## [0.22.0] - 2027-01-01
 

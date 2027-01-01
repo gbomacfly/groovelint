@@ -23,7 +23,7 @@ BOOKS = {
         overview="Overview",
         skip=["Security", "Development", "License"],
         parts=("Setting up", "User guide", "More"),
-        more=[("Roadmap", "docs/ROADMAP.md"), ("Contributing", "CONTRIBUTING.md"), ("Translating", "docs/TRANSLATING.md"), ("Accessibility", "ACCESSIBILITY.md"),
+        more=[("All tags", "docs/TAGS.md"), ("Roadmap", "docs/ROADMAP.md"), ("Contributing", "CONTRIBUTING.md"), ("Translating", "docs/TRANSLATING.md"), ("Accessibility", "ACCESSIBILITY.md"),
               ("Security", "SECURITY.md"), ("Changelog", "CHANGELOG.md")],
     ),
     "de": dict(
@@ -33,7 +33,7 @@ BOOKS = {
         overview="Überblick",
         skip=["Sicherheit", "Entwicklung", "Lizenz"],
         parts=("Einrichten", "Anleitung", "Mehr"),
-        more=[("Roadmap", "docs/ROADMAP.de.md"), ("Mitmachen", "CONTRIBUTING.de.md"), ("Übersetzen", "docs/TRANSLATING.de.md"),
+        more=[("Alle Tags", "docs/TAGS.de.md"), ("Roadmap", "docs/ROADMAP.de.md"), ("Mitmachen", "CONTRIBUTING.de.md"), ("Übersetzen", "docs/TRANSLATING.de.md"),
               ("Barrierefreiheit", "ACCESSIBILITY.de.md"), ("Sicherheit", "SECURITY.de.md"), ("Changelog", "CHANGELOG.de.md")],
     ),
 }

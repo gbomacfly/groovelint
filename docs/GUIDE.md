@@ -329,19 +329,31 @@ it to remove it, or add a field of your own with a name and a value. In the tool
 field …* and enter its name. Upper and lower case do not matter in names. With more than 40 files
 selected, only the main fields are shown.
 
-Fields that hold a colour, such as `beaTunes_COLOR`, have a colour picker. Anything else than a colour is
-refused.
+groovelint calls about 200 fields by a readable name and says behind the ⓘ what they are for, who writes them and
+how they are called in the file, with a link to read more. Point at the sign or tap it. If there is none,
+groovelint does not know the field. The page [All tags](TAGS.md) lists them all, with what belongs in them.
 
-*Other data* shows what else is in the file, for example from Traktor, Serato or iTunes. groovelint
-does not change it, apart from the load marker for Traktor.
+- **Lists:** where only certain values make sense, you choose from a list, for example the key, *Compilation*,
+  *Energy* or the country of a MusicBrainz release. What is in the file but not on the list stays until you choose
+  something else.
+- **Notes:** if a date, an ISRC or a web address does not look as it should, a note below the field says how
+  it has to look. Usually you can save it all the same. What the file format
+  cannot hold, such as a wrong date in an MP3 file, is refused.
+- **Lyrics** can have several lines. Lyrics that a program has stored under a name of their own stay as they are, and
+  are listed under *Other data*.
+- **Colours:** fields such as `beaTunes_COLOR` have a colour picker. Anything else than a colour is refused.
 
-Behind many of these names stands who writes them, with an ⓘ. Point at it or tap it, and it says what the
-entry is for, with a link to read more. If nothing stands there, groovelint does not know the entry.
+*Other data* shows what else is in the file, for example from Traktor, Serato or the iTunes Store, and in words what
+numbers mean, such as the country of the store. groovelint does not change it, apart from the load marker for
+Traktor.
 
 ### Renaming
 
 **One file:** click the pencil ✎ behind its name on the right, or press `F2`. The ending stays. It happens at
 once, with undo. Characters that cause trouble on other systems are replaced, `:` by `-` for example.
+
+**A folder:** on the page of the folder, *Rename folder*, with a preview. Change the end of the path to give it
+another name, or what stands before it to move it. Everything in it comes along, and playlists get the new paths.
 
 **Several files, from their tags:** *File name from the tags* below the tags in the file browser, or the button of
 the same kind on the page of a folder. Choose a pattern such as `[<disc>-]<track> - <title>` or write your own

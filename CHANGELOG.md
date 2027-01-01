@@ -7,9 +7,23 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+- The *File browser* knows about 200 fields: it gives them a readable name and says what they are for, who writes them and how they are
+  called in the file. The new page [All tags](docs/TAGS.md) lists them all.
+- Where only certain values make sense, you choose from a list: key, *Compilation*, energy, explicit lyrics, kind of media, and status and
+  country of a MusicBrainz release. A note says so if a date, an ISRC, a barcode, an ID or a web address does not look as it should.
+- *Compilation*, *Without gaps*, *Explicit lyrics* and *Kind of media* can now be changed in M4A files, too.
+- Lyrics can be read, changed and removed in the *File browser*.
+- *Rename folder* on the page of a folder gives it another name or place, with everything in it, a preview and undo.
+- *Other data* also shows what the iTunes Store has written, play counters, websites and IDs of other databases, and in words what numbers
+  mean.
+
 ### Changed
 - While the *File browser* saves or undoes, it shows what is going on: the progress with a bar, the file it is working on, about how
   long it still takes, and what it is waiting for, such as a scan.
+
+### Fixed
+- If an MP3 file had a word instead of the number of discs or tracks, this field could not be emptied.
 
 ## [0.22.0] - 2027-01-01
 

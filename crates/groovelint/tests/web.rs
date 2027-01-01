@@ -1412,7 +1412,7 @@ fn own_fields_and_several_values() {
         let panel = s.post("/files/show", &encode(&[("file", &id)])).body;
         assert!(panel.contains(r#"value="Ä; B; Ж""#), "{panel}");
         assert!(
-            panel.contains(r#"name="f.other:Energy" value="7; high""#),
+            panel.contains(r#"<option value="7; high" selected>"#),
             "{kind}"
         );
 
@@ -8032,6 +8032,122 @@ fn colours_and_explanations() {
     s.wait_until_idle();
     let now = edit::others(&path).unwrap();
     assert_eq!(now[&color], ["ff0000"]);
+}
+
+#[test]
+fn folders_get_another_name() {
+    let s = small_library(&FILES);
+    let music = s.music();
+    fs::write(music.join("A/booklet.pdf"), "x").unwrap();
+    let run = |folder: &str, name: &str| {
+        let form = [
+            ("lib", "1"),
+            ("folder", folder),
+            ("action", "folder"),
+            ("d.name", name),
+        ];
+        let a = s.post("/folder/change", &encode(&form));
+        let to = a.head.lines().find_map(|l| l.strip_prefix("location: "));
+        (a.status, to.unwrap_or_default().to_owned(), a.body)
+    };
+    assert!(s
+        .get("/folder?lib=1&folder=A")
+        .body
+        .contains("name=\"d.name\" value=\"A\""));
+    for wrong in ["", "A", "A/B", "B", "../x/ "] {
+        assert_eq!(run("A", wrong).0, 400, "{wrong}");
+    }
+    let before = folder_contents(&music);
+    let (status, to, body) = run("A", "New/Name: one");
+    assert_eq!(status, 303, "{body}");
+    assert_eq!(folder_contents(&music), before, "only a preview");
+    s.post(&to, "action=apply");
+    s.wait_until_idle();
+    let new = fs::read_dir(music.join("New"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    assert!(new.join("drei.mp3").exists() && new.join("booklet.pdf").exists());
+    assert!(!music.join("A").exists() && music.join("B/vier.mp3").exists());
+    s.post(&to, "action=undo");
+    s.wait_until_idle();
+    assert_eq!(folder_contents(&music), before);
+}
+
+#[test]
+fn lists_and_notes_for_fields() {
+    let s = small_library(&FILES);
+    let path = s.music().join("A/drei.mp3");
+    let field = |n: &str| Field::typed(n).unwrap();
+    let text = |v: &str| vec![v.to_owned()];
+    let tags: Fields = [
+        (Field::InitialKey, text("8a")),
+        (field("ISRC"), text("not an ISRC")),
+        (field("COMPILATION"), text("1")),
+        (field("LANGUAGE"), text("eng")),
+        (field("MusicBrainz Album Status"), text("strange")),
+    ]
+    .into();
+    edit::write(&path, 1, &tags).unwrap();
+    s.post("/scan", "");
+    s.wait_until_idle();
+    let page = s.get("/files?lib=1&folder=A&file=1%3AA%2Fdrei.mp3").body;
+    let part = |id: &str| {
+        let at = page.find(&format!("data-field=\"{id}\"")).unwrap();
+        let end = page[at + 1..].find("data-field=\"");
+        &page[at..end.map_or(page.len(), |e| at + 1 + e)]
+    };
+    // as it is written in the file, so that nothing has changed
+    let key = part("initial_key");
+    assert!(
+        key.contains("<option value=\"8a\" selected>8A</option>"),
+        "{key}"
+    );
+    assert!(key.contains("<optgroup label=\"Camelot\">") && key.contains("value=\"1m\""));
+    let yes = part("other:COMPILATION");
+    assert!(
+        yes.contains("<option value=\"1\" selected>Yes (1)</option>"),
+        "{yes}"
+    );
+    assert!(yes.contains(">Compilation</label>"), "{yes}");
+    // a note below what does not belong there, and none where all is well
+    let shown = |p: &str| p.contains("class=\"wrong\"") && !p.contains("role=\"status\" hidden");
+    assert!(shown(part("other:ISRC")), "{}", part("other:ISRC"));
+    assert!(!shown(part("bpm")) && !shown(part("other:LANGUAGE")));
+    let status = part("other:MusicBrainz Album Status");
+    assert!(
+        status.contains("<option value=\"strange\" selected>")
+            && status.contains("This value is not on the list."),
+        "{status}"
+    );
+    // it can be saved all the same
+    let saved = change(
+        &s,
+        &[
+            ("file", "1:A/drei.mp3"),
+            ("action", "save"),
+            ("o.other:ISRC", "not an ISRC"),
+            ("f.other:ISRC", "neither"),
+        ],
+    );
+    assert!(saved["run"].is_i64(), "{saved}");
+    // a new field gets a list, if it has one
+    let new = s.get("/files/field?name=ITUNESADVISORY").body;
+    assert!(
+        new.contains("<select") && new.contains("name=\"new.value\""),
+        "{new}"
+    );
+    assert!(s
+        .get("/files/field?name=ISRC")
+        .body
+        .contains("data-pattern="));
+    assert!(s
+        .get("/files/field?name=my+own")
+        .body
+        .contains("type=\"text\""));
+    s.wait_until_idle();
 }
 
 /// A sound file in which Traktor has left a beat grid: a second of silence, then a tone.

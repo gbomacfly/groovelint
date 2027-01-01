@@ -708,6 +708,7 @@ fn folder_tools(c: &Config, place: &FolderPlace<'_>) -> Html {
             }
             @if c.has(Feature::Files) {
                 a .button href=(files::folder_url(place.lib.id, place.folder)) { (t!("Edit in the file browser")) }
+                @if !place.folder.is_empty() { (tool("folder", t!("Rename folder"), tools::folder(place.folder))) }
                 (tool("rename", t!("File names from the tags"), tools::rename()))
                 @if place.traktor { (tool("load", t!("Load marker for Traktor"), tools::load())) }
             }

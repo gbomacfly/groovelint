@@ -127,6 +127,21 @@ impl Id3v2 {
         all.filter_map(|f| f.named())
     }
 
+    /// The lyrics without a description.
+    pub fn lyrics(&self) -> Vec<String> {
+        let all = self
+            .frames
+            .iter()
+            .filter(|f| f.id == *b"USLT" && is_plain(f));
+        let text = |f: &Frame| {
+            // behind the encoding: the language
+            let data = [&f.data[..1], &f.data[4..]].concat();
+            let text = Frame { data, ..f.clone() }.named()?.1.join("\n");
+            (!text.is_empty()).then_some(text)
+        };
+        all.filter_map(text).collect()
+    }
+
     /// IDs of the recording at MusicBrainz.
     pub fn recording(&self) -> Vec<String> {
         self.frames.iter().filter_map(Frame::recording).collect()
@@ -217,6 +232,24 @@ impl Frame {
         Some((name.to_owned(), values.map(str::to_owned).collect()))
     }
 
+    /// An address (WXXX) with its description. The address has no encoding of its own.
+    fn address(&self) -> Option<(String, String)> {
+        let about = self.text()?;
+        let about = about.split('\0').next()?;
+        let behind = match self.data[0] {
+            0 => about.chars().count() + 1,
+            3 => about.len() + 1,
+            n => (about.encode_utf16().count() + 1 + usize::from(n == 1)) * 2,
+        };
+        let url = String::from_utf8_lossy(self.data.get(1 + behind..)?);
+        let name = match about {
+            "" => "WXXX".to_owned(),
+            about => format!("WXXX ({about})"),
+        };
+        let url = url.trim_end_matches('\0');
+        (!url.is_empty()).then(|| (name, url.to_owned()))
+    }
+
     /// The part behind a name of so many units.
     fn second(&self, units: usize) -> Option<String> {
         let mut data = vec![1];
@@ -238,15 +271,16 @@ impl Frame {
 }
 
 impl Id3v2 {
-    /// Replaces the comments without a description. Those with one belong to other
-    /// programs, such as the volume data of iTunes.
-    pub fn set_comments(&mut self, values: &[String]) {
-        let place = self.frames.iter().position(is_plain_comment);
+    /// Replaces the comments (`COMM`) or lyrics (`USLT`) without a description. Those with
+    /// one belong to other programs, such as the volume data of iTunes.
+    pub fn set_plain(&mut self, id: [u8; 4], values: &[String]) {
+        let plain = |f: &Frame| f.id == id && is_plain(f);
+        let place = self.frames.iter().position(plain);
         let old: Vec<Vec<u8>> = {
-            let old = self.frames.iter().filter(|f| is_plain_comment(f));
+            let old = self.frames.iter().filter(|f| plain(f));
             old.map(|f| f.data[..4].to_vec()).collect()
         };
-        self.frames.retain(|f| !is_plain_comment(f));
+        self.frames.retain(|f| !plain(f));
         let place = place.unwrap_or(self.frames.len());
         let new = values.iter().enumerate().map(|(i, text)| {
             let head = old.get(i);
@@ -260,7 +294,7 @@ impl Id3v2 {
             });
             data.extend(&encoded[1..]);
             Frame {
-                id: *b"COMM",
+                id,
                 flags: [0, 0],
                 data,
             }
@@ -409,18 +443,51 @@ impl Id3v2 {
         Ok(out)
     }
 
-    /// Binary data of other programs: name and size.
+    /// What no text frame holds: name, and the value or the size of the data.
     pub fn programs(&self) -> Vec<(String, String)> {
-        let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+        let text = |b: &[u8]| String::from_utf8_lossy(b).trim_end_matches('\0').to_owned();
         let named = self.frames.iter().filter_map(|f| {
             let mut parts = f.data.split(|b| *b == 0);
-            let name = match &f.id {
-                b"PRIV" => parts.next()?,
+            let size = || t!("{} bytes", f.data.len());
+            let id = || text(&f.id);
+            Some(match &f.id {
+                b"PRIV" => (text(parts.next()?), size()),
                 // encoding, MIME type, file name, description
-                b"GEOB" => parts.nth(3)?,
+                b"GEOB" => (text(parts.nth(3)?), size()),
+                b"MCDI" => (id(), size()),
+                b"TFLT" => (id(), f.text()?),
+                b"WXXX" => f.address()?,
+                // behind the encoding: the language
+                b"USER" => {
+                    let data = [f.data.get(..1)?, f.data.get(4..)?].concat();
+                    let frame = Frame { data, ..f.clone() };
+                    (id(), frame.text()?)
+                }
+                b"UFID" if !f.data.starts_with(MUSICBRAINZ) => {
+                    let whose = parts.next()?;
+                    let number = f.data.get(whose.len() + 1..)?;
+                    let plain = !number.is_empty() && number.iter().all(u8::is_ascii_graphic);
+                    (text(whose), if plain { text(number) } else { size() })
+                }
+                b"PCNT" => {
+                    let count = f.data.iter().take(8);
+                    (
+                        id(),
+                        count.fold(0u64, |n, b| n << 8 | u64::from(*b)).to_string(),
+                    )
+                }
+                // whose, channel, and 512ths of a decibel
+                b"RVA2" => {
+                    let whose = parts.next()?;
+                    let data = f.data.get(whose.len() + 1..)?;
+                    let by = i16::from_be_bytes([*data.get(1)?, *data.get(2)?]);
+                    (
+                        format!("RVA2 ({})", text(whose)),
+                        format!("{:+.2} dB", f32::from(by) / 512.0),
+                    )
+                }
                 _ => return None,
-            };
-            Some((text(name), t!("{} bytes", f.data.len())))
+            })
         });
         named.collect()
     }
@@ -428,7 +495,7 @@ impl Id3v2 {
     pub fn without(&self, ids: &[[u8; 4]]) -> Vec<&Frame> {
         self.frames
             .iter()
-            .filter(|f| !ids.contains(&f.id) || (f.id == *b"COMM" && !is_plain_comment(f)))
+            .filter(|f| !ids.contains(&f.id) || (DESCRIBED.contains(&f.id) && !is_plain(f)))
             .collect()
     }
 }
@@ -442,8 +509,12 @@ const MUSICBRAINZ: &[u8] = b"http://musicbrainz.org\0";
 /// Frames for a point in time.
 pub const DATES: [[u8; 4]; 4] = [*b"TYER", *b"TDAT", *b"TIME", *b"TDRC"];
 
-fn is_plain_comment(f: &Frame) -> bool {
-    f.id == *b"COMM"
+/// Frames with a language and a description.
+const DESCRIBED: [[u8; 4]; 2] = [*b"COMM", *b"USLT"];
+
+/// Whether one of them has no description.
+fn is_plain(f: &Frame) -> bool {
+    DESCRIBED.contains(&f.id)
         && match f.data.first() {
             Some(1) => matches!(
                 f.data.get(4..8),

@@ -441,8 +441,39 @@ function take(input, value) {
   closeSuggestions();
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
+// what does not belong in a field gets a note, but can be saved
+function check(input) {
+  const note = input.dataset?.pattern && document.getElementById(input.getAttribute("aria-describedby"));
+  if (!note) return;
+  const text = input.value.trim();
+  const fits = (v) => new RegExp("^(?:" + input.dataset.pattern + ")$", "i").test(v);
+  note.hidden = !text || fits(text) || text.split(";").map((v) => v.trim()).filter(Boolean).every(fits);
+}
+// a new field can have a list to choose from
+let naming;
+async function named(input) {
+  const name = input.value.trim();
+  const place = $("#new-value");
+  clearTimeout(naming);
+  naming = setTimeout(async () => {
+    const html = name ? await (await fetch(base + "/files/field?" + new URLSearchParams({ name }))).text() : "";
+    if (!place.isConnected || input.value.trim() !== name || !html) return;
+    const old = $("[name='new.value']", place);
+    const focused = document.activeElement === old;
+    const typed = old.value;
+    place.innerHTML = html;
+    const now = $("[name='new.value']", place);
+    now.setAttribute("aria-label", old.getAttribute("aria-label"));
+    now.value = typed;
+    if (now.value !== typed) now.value = "";
+    check(now);
+    if (focused) now.focus();
+  }, 200);
+}
 browser.addEventListener("input", (e) => {
   if (!e.target.closest("#tags")) return;
+  check(e.target);
+  if (e.target.id === "new-name") named(e.target).catch(() => {});
   const color = e.target.closest(".color");
   if (color) {
     const [picker, text] = $$("input", color);
@@ -619,6 +650,7 @@ browser.addEventListener("submit", async (e) => {
       const input = document.getElementById("f-" + name);
       if (!input) continue;
       input.value = values.join("; ");
+      check(input);
       changed(input);
     }
     return toast(_("Filled in, not saved yet."));

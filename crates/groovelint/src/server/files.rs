@@ -669,6 +669,19 @@ pub(super) async fn suggest(State(app): State<Arc<App>>, Query(q): Query<Suggest
     json(&found.await?)
 }
 
+#[derive(Deserialize)]
+pub(super) struct Named {
+    name: String,
+}
+
+/// What a new field with this name takes: a list, or a text.
+pub(super) async fn new_field(Query(q): Query<Named>) -> Reply {
+    let hint = Some(t!("Value"));
+    let control =
+        Field::typed(&q.name).map(|f| ui::files::control(f, "", hint, "new-value-of", "new.value"));
+    Ok(html(control.unwrap_or_default()))
+}
+
 /// Beginnings first, then beginnings of words, then the rest; frequent ones first.
 fn best(all: BTreeMap<String, usize>, text: &str) -> Vec<String> {
     let text = text.trim().to_lowercase();

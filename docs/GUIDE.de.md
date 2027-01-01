@@ -339,19 +339,31 @@ bei dir so, schreib `A feat. B` oder `A & B` als einen Wert.
 du *anderes Feld …* und gibst den Namen ein. Groß- und Kleinschreibung ist bei Namen egal. Sind mehr
 als 40 Dateien gewählt, erscheinen nur die Hauptfelder.
 
-Felder mit einer Farbe, z. B. `beaTunes_COLOR`, haben einen Farbwähler. Etwas anderes als eine Farbe wird
-nicht angenommen.
+groovelint nennt rund 200 Felder mit einem lesbaren Namen und sagt hinter dem ⓘ, wofür sie gut sind, wer sie
+schreibt und wie sie in der Datei heißen, mit einem Link zum Weiterlesen. Zeig auf das Zeichen oder tipp es an.
+Fehlt es, kennt groovelint das Feld nicht. Die Seite [Alle Tags](TAGS.de.md) listet alle auf, mit dem, was hineingehört.
 
-*Andere Daten* zeigt, was sonst noch in der Datei steckt, z. B. von Traktor, Serato oder iTunes.
-groovelint ändert das nicht, bis auf den Load-Marker für Traktor.
+- **Listen:** Wo nur bestimmte Werte Sinn ergeben, wählst du aus einer Liste, zum Beispiel bei der Tonart, bei
+  *Zusammenstellung*, *Energie* oder dem Land einer Veröffentlichung bei MusicBrainz. Was in der Datei, aber nicht auf der
+  Liste steht, bleibt, bis du etwas anderes wählst.
+- **Hinweise:** Sieht ein Datum, ein ISRC oder eine Webadresse nicht so aus, wie sie soll, steht unter dem Feld, wie
+  es richtig wäre. Meist kannst du trotzdem speichern. Was das Dateiformat nicht
+  aufnehmen kann, lehnt groovelint ab, etwa ein falsches Datum in einer MP3-Datei.
+- **Liedtexte** können mehrere Zeilen haben. Was ein Programm unter einem eigenen Namen als Liedtext abgelegt hat, bleibt,
+  wie es ist, und steht unter *Andere Daten*.
+- **Farben:** Felder wie `beaTunes_COLOR` haben einen Farbwähler. Etwas anderes als eine Farbe wird nicht angenommen.
 
-Hinter vielen dieser Namen steht, wer sie schreibt, mit einem ⓘ. Zeig darauf oder tipp es an, dann steht da,
-wofür der Eintrag gut ist, mit einem Link zum Weiterlesen. Steht dort nichts, kennt groovelint den Eintrag nicht.
+*Andere Daten* zeigt, was sonst noch in der Datei steckt, z. B. von Traktor, Serato oder aus dem iTunes Store, und in
+Worten, was Zahlen bedeuten, etwa das Land des Stores. groovelint ändert das nicht, bis auf den Load-Marker für
+Traktor.
 
 ### Umbenennen
 
 **Eine Datei:** Klick rechts auf den Stift ✎ hinter ihrem Namen oder drück `F2`. Die Endung bleibt. Es passiert
 sofort, mit Undo. Zeichen, die auf anderen Systemen Ärger machen, werden ersetzt, `:` z. B. durch `-`.
+
+**Ein Ordner:** auf der Seite des Ordners *Ordner umbenennen*, mit Vorschau. Ändere das Ende des Pfads, um ihn
+umzubenennen, oder was davor steht, um ihn zu verschieben. Alles darin kommt mit, und Playlisten bekommen die neuen Pfade.
 
 **Mehrere Dateien, nach ihren Tags:** *Dateiname aus den Tags* unter den Tags im Dateibrowser oder der
 entsprechende Knopf auf der Seite eines Ordners. Wähl ein Muster wie `[<disc>-]<track> - <title>` oder schreib ein

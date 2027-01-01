@@ -150,7 +150,11 @@ pub fn others(path: &Path) -> Result<Fields> {
                     // only to look at it
                     head = version::convert(&head, 3, &[]).unwrap_or(head);
                 }
+                add("LYRICS", head.lyrics());
                 for (name, frame) in field::common() {
+                    if frame == b"USLT" {
+                        continue; // not only a text
+                    }
                     if let Some(text) = head.text(*frame) {
                         add(name, text.split('\0').map(str::to_owned).collect());
                     }
@@ -161,7 +165,11 @@ pub fn others(path: &Path) -> Result<Fields> {
                 for (name, values) in head.named() {
                     // the frame of its own counts
                     let own = |(n, f): (&str, &[u8; 4])| {
-                        n.eq_ignore_ascii_case(&name) && head.text(*f).is_some()
+                        let there = match f {
+                            b"USLT" => !head.lyrics().is_empty(),
+                            f => head.has(*f),
+                        };
+                        there && n.eq_ignore_ascii_case(&name)
                     };
                     let recording = has_recording && name.eq_ignore_ascii_case(RECORDING);
                     if !recording && !field::common().any(own) {
@@ -182,7 +190,7 @@ pub fn others(path: &Path) -> Result<Fields> {
                     };
                     let texts = atom.data().filter_map(|d| match d {
                         AtomData::UTF8(t) | AtomData::UTF16(t) => Some(t.clone()),
-                        _ => None,
+                        other => number_in(other).map(|n| n.to_string()),
                     });
                     add(name, texts.collect());
                 }
@@ -272,7 +280,11 @@ pub fn details(path: &Path) -> Result<Details> {
             if known.contains(&item.key()) && (item.key() != ItemKey::Comment || about.is_empty()) {
                 continue;
             }
-            if let Some(text) = item.value().text() {
+            let value = item.value();
+            if let Some(text) = value.text().or_else(|| value.locator()) {
+                if item.key() == ItemKey::AppleXid {
+                    continue; // see `store`
+                }
                 if own.iter().any(|v| v == text) {
                     continue; // on offer as a field
                 }
@@ -289,6 +301,9 @@ pub fn details(path: &Path) -> Result<Details> {
             let head = head_in(&mut file, kind)?;
             others.extend(head.iter().flat_map(|h| h.programs()));
         }
+        if format(path) == Some(Format::Mp4) {
+            others.extend(store(path).unwrap_or_default());
+        }
         Ok(Details {
             sound: sound.join(", "),
             others,
@@ -297,16 +312,46 @@ pub fn details(path: &Path) -> Result<Details> {
     std::panic::catch_unwind(read).unwrap_or_else(|_| Err(t!("the tag parser crashed").to_owned()))
 }
 
+/// The number in an entry of an M4A file. Some programs leave out that it is one.
+fn number_in(data: &AtomData) -> Option<i64> {
+    Some(match data {
+        AtomData::SignedInteger(n) => i64::from(*n),
+        AtomData::UnsignedInteger(n) => i64::from(*n),
+        AtomData::Bool(b) => i64::from(*b),
+        AtomData::Unknown { data, .. } if matches!(data.len(), 1..=7) => {
+            data.iter().fold(0, |n, b| n << 8 | i64::from(*b))
+        }
+        AtomData::Unknown { data, .. } => i64::from_be_bytes(data.as_slice().try_into().ok()?),
+        _ => return None,
+    })
+}
+
+/// What the iTunes Store has written. The common tag view leaves it out.
+fn store(path: &Path) -> Option<Vec<(String, String)>> {
+    const NAMES: [&[u8; 4]; 12] = [
+        b"sfID", b"akID", b"apID", b"ownr", b"purd", b"cnID", b"atID", b"plID", b"geID", b"cmID",
+        b"xid ", b"flvr",
+    ];
+    let mut file = File::open(path).ok()?;
+    let file = Mp4File::read_from(&mut file, as_stored()).ok()?;
+    let ilst = file.ilst()?;
+    let found = NAMES.iter().filter_map(|id| {
+        let value = match ilst.get(&AtomIdent::Fourcc(**id))?.data().next()? {
+            AtomData::UTF8(t) | AtomData::UTF16(t) => t.clone(),
+            other => number_in(other)?.to_string(),
+        };
+        let name = String::from_utf8_lossy(*id).trim().to_owned();
+        (!value.is_empty()).then_some((name, value))
+    });
+    Some(found.collect())
+}
+
 /// The common tag view leaves out numbers.
 pub(crate) fn mp4_bpm(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
     let file = Mp4File::read_from(&mut file, ParseOptions::new()).ok()?;
     let atom = file.ilst()?.get(&AtomIdent::Fourcc(*b"tmpo"))?;
-    let number = match atom.data().next()? {
-        AtomData::SignedInteger(n) => i64::from(*n),
-        AtomData::UnsignedInteger(n) => i64::from(*n),
-        _ => return None,
-    };
+    let number = number_in(atom.data().next()?)?;
     (number > 0).then(|| number.to_string())
 }
 
@@ -1303,6 +1348,11 @@ fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
                 head.set_recording(values);
             }
         }
+        f if f.is_lyrics() && id != id3v2::NAMED => {
+            // some programs write them as a text with a name
+            head.set_named(field.name(), &[]);
+            head.set_plain(id, values);
+        }
         Field::Other(_) => {
             // v2.3 lacks some of the frames
             if id != id3v2::NAMED && (head.has(id) || head.version() >= field.since()) {
@@ -1312,7 +1362,7 @@ fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
             }
         }
         Field::Date => head.set_date(values.first().map(String::as_str)),
-        Field::Comment => head.set_comments(values),
+        Field::Comment => head.set_plain(*b"COMM", values),
         _ => match field.half() {
             None => head.set_text(id, values),
             // "4/12": the other half stays
@@ -1320,12 +1370,20 @@ fn set_id3(head: &mut Id3v2, field: Field, values: &[String]) {
                 let text = head.text(id).unwrap_or_default();
                 // many programs end their texts with a zero
                 let text = text.trim_end_matches('\0');
-                let (n, total) = text.split_once('/').unwrap_or((text, ""));
+                let word = |t: &str| !t.is_empty() && t.parse::<u32>().is_err();
+                // what is no number counts as the total when it is read
+                let (n, total) = match text.split_once('/') {
+                    Some(both) => both,
+                    None if word(text) => ("", text),
+                    None => (text, ""),
+                };
                 let new = values.first().map_or("", String::as_str);
                 let (n, total) = if second { (n, new) } else { (new, total) };
                 let text = match (n, total) {
                     ("", "") => None,
                     (n, "") => Some(n.to_owned()),
+                    ("", total) if word(total) => Some(total.to_owned()),
+                    (n, total) if word(total) => Some(n.to_owned()),
                     (n, total) => Some(format!("{n}/{total}")),
                 };
                 head.set_text(id, text.as_slice());
@@ -1345,7 +1403,7 @@ fn from_id3v1(track: &Track, tail: &Tail) -> Id3v2 {
         }
     }
     if let Some(comment) = tail.comment() {
-        head.set_comments(&[comment]);
+        head.set_plain(*b"COMM", &[comment]);
     }
     head
 }
@@ -1559,7 +1617,23 @@ fn set_mp4(ilst: &mut Ilst, fields: &Fields) -> Result<()> {
         for ident in &idents {
             ilst.remove(ident).for_each(drop);
         }
-        if let (true, false) = (field.several(), values.is_empty()) {
+        let number = match idents[0] {
+            AtomIdent::Fourcc(id) => field::number_mp4(id),
+            AtomIdent::Freeform { .. } => false,
+        };
+        if let (true, Some(v)) = (number, value) {
+            let wrong = || t!("{} in M4A files has to be a whole number", field.name());
+            let n = v.parse::<u8>().ok().filter(|_| values.len() == 1);
+            let n = n.ok_or_else(wrong)?;
+            let yes_no =
+                matches!(idents[0], AtomIdent::Fourcc(id) if &id == b"cpil" || &id == b"pgap");
+            let data = match yes_no {
+                true if n > 1 => return Err(wrong()),
+                true => AtomData::Bool(n == 1),
+                false => AtomData::SignedInteger(i32::from(n)),
+            };
+            ilst.insert(Atom::new(idents[0].clone(), data));
+        } else if let (true, false) = (field.several(), values.is_empty()) {
             let data = values.iter().cloned().map(AtomData::UTF8);
             let new = Atom::from_collection(idents[0].clone(), data.collect());
             new.into_iter().for_each(|a| ilst.insert(a));
@@ -1775,6 +1849,197 @@ mod tests {
         let tags = crate::lenient::read(&path).unwrap();
         let tag = main_tag(&tags).unwrap();
         assert_eq!(tag.get_string(ItemKey::MusicBrainzRecordingId), Some("new"));
+    }
+
+    fn mp3(frames: Vec<id3v2::Frame>) -> Vec<u8> {
+        let mut head = Id3v2::new();
+        head.frames = frames;
+        let mut data = head.to_bytes().unwrap();
+        // MPEG 1, layer III, 128 kbit/s, 44.1 kHz
+        let mut audio = vec![0xff, 0xfb, 0x90, 0x64];
+        audio.resize(417, 0);
+        data.extend(audio.repeat(20));
+        data
+    }
+
+    #[test]
+    fn a_word_instead_of_the_number_of_discs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        let frame = id3v2::Frame {
+            id: *b"TPOS",
+            flags: [0, 0],
+            data: b"\0some website".to_vec(),
+        };
+        fs::write(&path, mp3(vec![frame])).unwrap();
+        let both = [Field::DiscNumber, Field::DiscTotal];
+        let now = || read(&path, both.into_iter()).unwrap();
+        let set = |f: Field, v: &[&str]| {
+            let values = v.iter().map(|v| (*v).to_owned()).collect();
+            write(&path, 1, &[(f, values)].into()).unwrap();
+        };
+        assert_eq!(now()[&Field::DiscTotal], ["some website"]);
+        set(Field::DiscTotal, &[]);
+        assert!(now().values().all(Vec::is_empty));
+        // undoing
+        set(Field::DiscTotal, &["some website"]);
+        assert_eq!(now()[&Field::DiscTotal], ["some website"]);
+        set(Field::DiscNumber, &["2"]);
+        assert_eq!(now()[&Field::DiscNumber], ["2"]);
+    }
+
+    #[test]
+    fn numbers_in_m4a_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.m4a");
+        let silence = include_bytes!("../../../testlib/fixtures/silence.m4a");
+        fs::write(&path, silence).unwrap();
+        #[allow(clippy::let_and_return)]
+        let atom = |id: &[u8; 4]| {
+            let f = Mp4File::read_from(&mut File::open(&path).unwrap(), as_stored()).unwrap();
+            let found = f.ilst()?.get(&AtomIdent::Fourcc(*id))?;
+            let first = found.data().next().cloned();
+            first
+        };
+        for (name, id, value, stored, wrong) in [
+            ("COMPILATION", b"cpil", "1", AtomData::Bool(true), "yes"),
+            ("ITUNESGAPLESS", b"pgap", "1", AtomData::Bool(true), "2"),
+            (
+                "ITUNESADVISORY",
+                b"rtng",
+                "1",
+                AtomData::SignedInteger(1),
+                "x",
+            ),
+            (
+                "ITUNESMEDIATYPE",
+                b"stik",
+                "10",
+                AtomData::SignedInteger(10),
+                "-1",
+            ),
+        ] {
+            let field = Field::typed(name).unwrap();
+            let set = |v: &[&str]| {
+                let values = v.iter().map(|v| (*v).to_owned()).collect();
+                write(&path, 1, &[(field, values)].into())
+            };
+            set(&[value]).unwrap();
+            assert_eq!(atom(id), Some(stored), "{name}");
+            assert_eq!(others(&path).unwrap()[&field], [value], "{name}");
+            assert!(
+                set(&[wrong]).is_err() && set(&["1", "0"]).is_err(),
+                "{name}"
+            );
+            set(&[]).unwrap();
+            assert_eq!(atom(id), None, "{name}");
+        }
+        // what the store has written is only shown
+        let mut file = File::options().read(true).write(true).open(&path).unwrap();
+        let mut f = Mp4File::read_from(&mut file, as_stored()).unwrap();
+        let mut ilst = f.ilst().cloned().unwrap_or_default();
+        ilst.insert(Atom::new(
+            AtomIdent::Fourcc(*b"sfID"),
+            AtomData::SignedInteger(143_443),
+        ));
+        f.set_ilst(ilst);
+        f.save_to(&mut file, WriteOptions::new()).unwrap();
+        let shown = details(&path).unwrap().others;
+        let known = ("sfID".to_owned(), "143443".to_owned());
+        assert!(shown.contains(&known), "{shown:?}");
+    }
+
+    #[test]
+    fn compilations_and_other_frames() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        let frame = |id: &[u8; 4], data: &[u8]| id3v2::Frame {
+            id: *id,
+            flags: [0, 0],
+            data: data.to_vec(),
+        };
+        let all = vec![
+            frame(b"TCMP", b"\x001"),
+            frame(b"PCNT", &[0, 0, 1, 2]),
+            frame(b"RVA2", b"SeratoGain\0\x01\xfc\x00\0"),
+            frame(b"UFID", b"http://www.beatport.com\0track-1"),
+            frame(b"WXXX", b"\x01\xff\xfea\0\0\0https://example.org"),
+            frame(b"WXXX", b"\0\0https://example.org/b"),
+            frame(b"WOAR", b"https://example.org/c"),
+            frame(b"USER", b"\0engall rights reserved"),
+        ];
+        fs::write(&path, mp3(all)).unwrap();
+        let field = Field::typed("compilation").unwrap();
+        assert_eq!(others(&path).unwrap()[&field], ["1"]);
+        let shown = details(&path).unwrap().others;
+        for (name, value) in [
+            ("PCNT", "258"),
+            ("RVA2 (SeratoGain)", "-2.00 dB"),
+            ("http://www.beatport.com", "track-1"),
+            ("WXXX (a)", "https://example.org"),
+            ("WXXX", "https://example.org/b"),
+            ("TrackArtistUrl", "https://example.org/c"),
+            ("USER", "all rights reserved"),
+        ] {
+            let found = shown.iter().any(|(n, v)| n == name && v == value);
+            assert!(found, "{name}: {shown:?}");
+            assert!(crate::about::about(name).is_some(), "{name}");
+        }
+        // the frame, and no text with this name
+        write(&path, 1, &[(field, vec!["0".to_owned()])].into()).unwrap();
+        let head = read_mp3(&mut File::open(&path).unwrap()).unwrap().head;
+        assert_eq!(head.unwrap().text(*b"TCMP").unwrap(), "0");
+    }
+
+    #[test]
+    fn lyrics() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        let frame = |id: &[u8; 4], data: &[u8]| id3v2::Frame {
+            id: *id,
+            flags: [0, 0],
+            data: data.to_vec(),
+        };
+        let other = frame(b"USLT", b"\0engPlaylist\0mine");
+        let wide = frame(b"USLT", b"\x01deu\xff\xfe\0\0\xff\xfeA\0;\0 \0B\0\n\0C\0");
+        let field = Field::typed("lyrics").unwrap();
+        let frames = || {
+            let head = read_mp3(&mut File::open(&path).unwrap()).unwrap().head;
+            head.unwrap().frames
+        };
+        let set = |v: &[&str]| {
+            let values = v.iter().map(|v| (*v).to_owned()).collect();
+            write(&path, 1, &[(field, values)].into()).unwrap();
+        };
+        fs::write(&path, mp3(vec![other.clone(), wide.clone()])).unwrap();
+        assert_eq!(others(&path).unwrap()[&field], ["A; B\nC"]);
+        let shown = details(&path).unwrap().others;
+        assert_eq!(shown.len(), 1, "{shown:?}");
+        set(&[]);
+        assert_eq!(frames(), std::slice::from_ref(&other));
+        set(&["Ä\nB"]);
+        assert_eq!(others(&path).unwrap()[&field], ["Ä\nB"]);
+        assert_eq!(frames()[0], other);
+        let tags = crate::lenient::read(&path).unwrap();
+        let found = main_tag(&tags).unwrap();
+        let mut found = found.get_strings(ItemKey::UnsyncLyrics);
+        assert!(found.any(|l| l == "Ä\nB"));
+        // as it was, also the language
+        fs::write(&path, mp3(vec![wide.clone()])).unwrap();
+        set(&["new"]);
+        set(&["A; B\nC"]);
+        assert_eq!(frames(), [wide]);
+
+        let path = dir.path().join("a.m4a");
+        fs::write(
+            &path,
+            include_bytes!("../../../testlib/fixtures/silence.m4a"),
+        )
+        .unwrap();
+        write(&path, 1, &[(field, vec!["A\nB".to_owned()])].into()).unwrap();
+        assert_eq!(others(&path).unwrap()[&field], ["A\nB"]);
+        write(&path, 1, &[(field, Vec::new())].into()).unwrap();
+        assert!(!others(&path).unwrap().contains_key(&field));
     }
 
     /// AcoustID names an artist twice for a medley of two songs.

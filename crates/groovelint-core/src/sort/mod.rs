@@ -874,6 +874,42 @@ pub fn rename_one(
     Ok((to, plans))
 }
 
+/// Another path for a folder within the music folder, as typed. All that is in it comes
+/// along.
+pub fn rename_folder(
+    library: &Path,
+    files: &[File],
+    folder: &Path,
+    typed: &str,
+) -> Result<(PathBuf, Vec<Plan>), String> {
+    let parts = typed.trim().trim_matches('/').split('/');
+    // "." and ".." would become ordinary names
+    let part = |p: &str| name(p).filter(|_| !matches!(p.trim(), "." | ".."));
+    let to: Option<PathBuf> = parts.map(part).collect();
+    let to = to.ok_or(t!("Enter a name."))?;
+    if to == folder {
+        return Err(t!("The folder has this name already.").to_owned());
+    }
+    if to.starts_with(folder) {
+        return Err(t!("A folder cannot move into itself.").to_owned());
+    }
+    // other ways to write it are the same on some drives
+    if lower(&to) != lower(folder) && library.join(&to).symlink_metadata().is_ok() {
+        return Err(t!("there is already {}", to.display()));
+    }
+    let moves = files.iter().filter_map(|f| {
+        let inside = f.path.strip_prefix(folder).ok()?;
+        Some((f.path.clone(), to.join(inside)))
+    });
+    let moves: Vec<_> = moves.collect();
+    let count = moves.len();
+    let plans = relocate(library, files, moves);
+    if count == 0 || plans.len() < count {
+        return Err(t!("This folder cannot be renamed.").to_owned());
+    }
+    Ok((to, plans))
+}
+
 fn place_plans(library: &Path, moves: &[(PathBuf, PathBuf)]) -> Vec<Plan> {
     let text = |p: &Path| p.to_string_lossy().into_owned();
     let plan = |(from, to): &(PathBuf, PathBuf)| Plan {

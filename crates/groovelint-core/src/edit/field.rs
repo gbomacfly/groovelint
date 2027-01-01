@@ -37,18 +37,17 @@ pub struct Name(&'static [&'static str; 1]);
 /// call it `MUSICBRAINZ_TRACKID`.
 pub(crate) const RECORDING: &str = "MusicBrainz Track Id";
 
+/// The lyrics. In ID3v2 they have a language, like a comment.
+const LYRICS: &str = "LYRICS";
+
 const PREFIX: &str = "other:";
 const LONGEST_NAME: usize = 60;
 
-/// Pictures, lyrics and data of programs, which nobody should type.
-const HIDDEN: [&str; 6] = [
-    "METADATA_BLOCK_PICTURE",
-    "COVERART",
-    "SERATO_",
-    "LYRICS",
-    "UNSYNCEDLYRICS",
-    "ITUN",
-];
+/// Pictures and data of programs, which nobody should type.
+const HIDDEN: [&str; 4] = ["METADATA_BLOCK_PICTURE", "COVERART", "SERATO_", "ITUN"];
+
+/// But these can be chosen from a list.
+const SHOWN: [&str; 3] = ["ITUNESADVISORY", "ITUNESGAPLESS", "ITUNESMEDIATYPE"];
 
 impl Name {
     fn new(name: &str) -> Option<Self> {
@@ -57,7 +56,8 @@ impl Name {
         let low = name.to_ascii_lowercase();
         // what FLAC and Ogg files allow
         let good = |b: u8| (0x20..0x7e).contains(&b) && !b"=<>\"".contains(&b);
-        let hidden = |h: &&str| low.starts_with(&h.to_ascii_lowercase());
+        let shown = SHOWN.iter().any(|s| s.eq_ignore_ascii_case(name));
+        let hidden = |h: &&str| !shown && low.starts_with(&h.to_ascii_lowercase());
         if name.is_empty()
             || name.len() > LONGEST_NAME
             || !name.bytes().all(good)
@@ -76,7 +76,8 @@ impl Name {
     }
 }
 
-/// Name, frame in ID3v2, the first version with it, and name in M4A files.
+/// Name, frame in ID3v2 (`TXXX`: by its name), the first version with it, and name in
+/// M4A files.
 type Common = (
     &'static str,
     &'static [u8; 4],
@@ -84,11 +85,12 @@ type Common = (
     &'static [&'static [u8; 4]],
 );
 
-/// Fields that have a place of their own at least in MP3 files.
+/// Fields that have a place of their own in MP3 or M4A files.
 const COMMON: &[Common] = &[
     ("ALBUMARTISTSORT", b"TSO2", 3, &[b"soaa"]),
     ("ALBUMSORT", b"TSOA", 3, &[b"soal"]),
     ("ARTISTSORT", b"TSOP", 3, &[b"soar"]),
+    ("COMPILATION", b"TCMP", 3, &[b"cpil"]),
     ("COMPOSERSORT", b"TSOC", 3, &[b"soco"]),
     ("CONDUCTOR", b"TPE3", 3, &[]),
     ("COPYRIGHT", b"TCOP", 3, &[b"cprt"]),
@@ -96,7 +98,11 @@ const COMMON: &[Common] = &[
     ("ENCODEDBY", b"TENC", 3, &[]),
     ("ENCODERSETTINGS", b"TSSE", 3, &[]),
     ("ISRC", b"TSRC", 3, &[]),
+    ("ITUNESADVISORY", b"TXXX", 3, &[b"rtng"]),
+    ("ITUNESGAPLESS", b"TXXX", 3, &[b"pgap"]),
+    ("ITUNESMEDIATYPE", b"TXXX", 3, &[b"stik"]),
     ("LANGUAGE", b"TLAN", 3, &[]),
+    (LYRICS, b"USLT", 3, &[b"\xa9lyr"]),
     ("LYRICIST", b"TEXT", 3, &[]),
     ("MEDIA", b"TMED", 3, &[]),
     ("MOOD", b"TMOO", 4, &[]),
@@ -105,14 +111,20 @@ const COMMON: &[Common] = &[
     ("TITLESORT", b"TSOT", 3, &[b"sonm"]),
 ];
 
-/// Names and frames of `COMMON`.
+/// Names and frames of `COMMON`, for those with a frame of their own.
 pub(super) fn common() -> impl Iterator<Item = (&'static str, &'static [u8; 4])> {
-    COMMON.iter().map(|c| (c.0, c.1))
+    let own = COMMON.iter().filter(|c| c.1 != b"TXXX");
+    own.map(|c| (c.0, c.1))
 }
 
 pub(super) fn common_mp4(id: [u8; 4]) -> Option<&'static str> {
     let mut all = COMMON.iter();
     all.find(|c| c.3.contains(&&id)).map(|c| c.0)
+}
+
+/// Whether an entry in an M4A file is a number, or a yes or no.
+pub(super) fn number_mp4(id: [u8; 4]) -> bool {
+    matches!(&id, b"cpil" | b"pgap" | b"rtng" | b"stik")
 }
 
 impl serde::Serialize for Field {
@@ -195,6 +207,11 @@ impl Field {
         matches!(self, Self::Other(n) if n.0[0].eq_ignore_ascii_case(RECORDING))
     }
 
+    /// A long text with line breaks, which is never split.
+    pub fn is_lyrics(self) -> bool {
+        matches!(self, Self::Other(n) if n.0[0].to_ascii_uppercase().ends_with(LYRICS))
+    }
+
     /// What somebody typed: a field of the list by any of its names, or another one.
     pub fn typed(name: &str) -> Option<Self> {
         let has = |f: &Self| {
@@ -208,21 +225,28 @@ impl Field {
 
     /// Names worth offering when somebody adds a field.
     pub fn suggestions() -> impl Iterator<Item = &'static str> {
-        let more = ["CATALOGNUMBER", "BARCODE", "ENERGY", "RATING", "WEBSITE"];
+        let more = [
+            "CATALOGNUMBER",
+            "BARCODE",
+            "ENERGYLEVEL",
+            "RATING",
+            "WEBSITE",
+        ];
         COMMON.iter().map(|c| c.0).chain(more)
     }
 
     /// People, genres and own fields can have several values.
     pub fn several(self) -> bool {
-        matches!(
-            self,
-            Self::Artist
-                | Self::AlbumArtist
-                | Self::Genre
-                | Self::Composer
-                | Self::Remixer
-                | Self::Other(_)
-        )
+        !self.is_lyrics()
+            && matches!(
+                self,
+                Self::Artist
+                    | Self::AlbumArtist
+                    | Self::Genre
+                    | Self::Composer
+                    | Self::Remixer
+                    | Self::Other(_)
+            )
     }
 
     pub fn name(self) -> &'static str {
@@ -360,6 +384,17 @@ impl Field {
             Self::Comment => b"COMM",
             Self::Other(n) => n.common().map_or(b"TXXX", |c| c.1),
         }
+    }
+
+    /// How MP3 and M4A files call it, if they have a place of its own for it.
+    pub fn places(self) -> (Option<String>, Option<String>) {
+        let text = |id: &[u8; 4]| id.iter().map(|b| char::from(*b)).collect::<String>();
+        let frame = match self.is_recording() {
+            true => *b"UFID",
+            false => self.id3v2(),
+        };
+        let mp3 = (&frame != b"TXXX").then(|| text(&frame));
+        (mp3, self.mp4().first().map(|id| text(id)))
     }
 
     /// The first version of ID3v2 with this frame.

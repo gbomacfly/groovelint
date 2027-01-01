@@ -335,8 +335,12 @@ main.browser { max-width: none; display: grid; grid-template-columns: 15rem minm
 .field > label:first-child { display: block; font-size: .78rem; color: var(--muted); }
 .field > label:first-child::first-letter { text-transform: uppercase; }
 .field > input[type=text], .field textarea { display: block; width: 100%; margin: 0; padding: .3rem .5rem; font-size: .92rem; background: var(--bg); }
+.field select { display: block; width: 100%; margin: 0; padding: .3rem .4rem; font-size: .92rem; background: var(--bg); }
+.field .wrong { margin: .2rem 0 0; font-size: .8rem; line-height: 1.35; }
+.field .wrong::before { content: "⚠ "; color: var(--error, #c33); }
+.tip .raw { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .field textarea { resize: vertical; }
-.field.changed > input[type=text], .field.changed .color input[type=text], .field.changed textarea { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.field.changed > input[type=text], .field.changed .color input[type=text], .field.changed textarea, .field.changed > select { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
 .field.new { display: grid; grid-template-columns: 2fr 3fr; gap: .3rem; }
 .field.new > label:first-child { grid-column: 1 / -1; }
 .own > .fields { margin-top: .4rem; }

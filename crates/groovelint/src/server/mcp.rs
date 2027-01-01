@@ -9,7 +9,7 @@ use crate::keys::Right;
 use crate::ui::mcp as page_of;
 use axum::body::{to_bytes, Body};
 use base64::prelude::{Engine, BASE64_STANDARD};
-use groovelint_core::about;
+use groovelint_core::about::{self, Rule};
 use groovelint_core::db::File;
 use groovelint_core::edit::Field;
 use groovelint_core::n;
@@ -844,6 +844,23 @@ fn one_file(
     })
 }
 
+/// What may be in a field, in words or as values with their names.
+fn allowed(rule: Rule) -> Option<Value> {
+    Some(match rule {
+        Rule::Any => return None,
+        Rule::Choice(o) => o
+            .iter()
+            .map(|(v, name)| ((*v).to_owned(), json!(name)))
+            .collect::<Map<_, _>>()
+            .into(),
+        Rule::Key => json!("a key such as Am, 8A or 1m"),
+        Rule::Country => json!("a country code with two capital letters, or XW, XE, XU"),
+        Rule::Color => json!("six hexadecimal digits"),
+        Rule::Form(f) if f.hint.is_empty() => return None,
+        Rule::Form(f) => json!(f.hint),
+    })
+}
+
 fn read_file(app: &App, c: &Call) -> Result<Answer> {
     let (lib, f) = match one_file(app, c.number("library"), c.text("path"))? {
         Ok(f) => f,
@@ -857,7 +874,16 @@ fn read_file(app: &App, c: &Call) -> Result<Answer> {
     let more = edit::others(&whole).unwrap_or_default();
     let explained = |name: &str, value: Value| {
         let known = about::about(name);
-        json!({ "name": name, "value": value, "from": known.map(|a| a.who), "about": known.map(|a| a.what) })
+        let meaning = value.as_str().and_then(|v| about::meaning(name, v));
+        json!({
+            "name": name,
+            "value": value,
+            "label": known.map(|a| a.label).filter(|l| !l.is_empty()),
+            "from": known.map(|a| a.who).filter(|w| !w.is_empty()),
+            "about": known.map(|a| a.what),
+            "meaning": meaning,
+            "allowed": known.and_then(|a| allowed(a.rule)),
+        })
     };
     let tags: Map<String, Value> = all
         .iter()

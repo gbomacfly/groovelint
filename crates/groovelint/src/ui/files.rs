@@ -3,10 +3,11 @@
 
 use super::*;
 use crate::server::files::{Entry, Listing, Panel, Place, Shown, ROWS};
-use groovelint_core::about::{self, About};
+use groovelint_core::about::{self, About, Rule};
 use groovelint_core::db::Column;
 use groovelint_core::edit::Field;
 use groovelint_core::i18n::tr;
+use groovelint_core::listen::{Key, Notation};
 use groovelint_core::overview::Kind as Of;
 use groovelint_core::{n, t};
 
@@ -400,22 +401,139 @@ fn narrow(f: Field) -> bool {
     )
 }
 
-/// Who writes something and what it is for, when pointing at it or tapping it.
+/// What a tag is for and who writes it, when pointing at it or tapping it.
 fn tip(name: &str) -> Html {
     let id = name.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
     let id = format!("tip-{id}");
-    let Some(About { who, what, link }) = about::about(name) else {
+    let Some(About {
+        label,
+        who,
+        what,
+        link,
+        ..
+    }) = about::about(name)
+    else {
         return html! {};
     };
+    // the fields everybody knows are called the same
+    let same = label.is_empty() || name.eq_ignore_ascii_case(label);
     html! {
         span .tip {
-            " " span .mark tabindex="0" role="button" aria-describedby=(id) { (who) " " span aria-hidden="true" { "ⓘ" } span .sr { (t!("What is this?")) } }
+            " " span .mark tabindex="0" role="button" aria-describedby=(id) { @if !who.is_empty() { (who) " " } span aria-hidden="true" { "ⓘ" } span .sr { (t!("What is this?")) } }
             span .bubble #(id) role="note" {
                 @if !who.is_empty() { strong { (who) } " " }
                 (tr(what)) " "
+                @if !same { span .raw { (t!("In the file: {}", name)) } " " }
                 a href=(link) target="_blank" rel="noreferrer" { (t!("Read more")) }
             }
         }
+    }
+}
+
+/// Group, value and name of everything that can be chosen.
+fn options(rule: Rule) -> Vec<(&'static str, String, String)> {
+    let keys = |n: Notation, title: &'static str| {
+        let all = (0..24).map(|i| Key {
+            note: i / 2,
+            minor: i % 2 == 1,
+        });
+        let mut all: Vec<Key> = all.collect();
+        // as on the wheel, not 1, 10, 11
+        if n != Notation::Musical {
+            let number = |k: &Key| {
+                let text = k.write(n);
+                let digits = text.trim_end_matches(char::is_alphabetic);
+                digits.parse::<u8>().unwrap_or_default()
+            };
+            all.sort_by_key(|k| (number(k), !k.minor));
+        }
+        all.into_iter().map(move |k| {
+            let text = k.write(n);
+            (title, text.clone(), text)
+        })
+    };
+    match rule {
+        Rule::Choice(o) => about::named(o)
+            .map(|(v, name)| match name == v {
+                true => ("", v.to_owned(), v.to_owned()),
+                false => ("", v.to_owned(), format!("{name} ({v})")),
+            })
+            .collect(),
+        Rule::Country => {
+            let mut all: Vec<_> = crate::online::countries::NAMES
+                .iter()
+                .map(|(code, name)| ("", (*code).to_owned(), format!("{} ({code})", tr(name))))
+                .collect();
+            all.sort_by_key(|(_, _, name)| {
+                let name = name.to_lowercase();
+                name.replace('ä', "a").replace('ö', "o").replace('ü', "u")
+            });
+            all
+        }
+        Rule::Key => keys(Notation::Musical, t!("As notes"))
+            .chain(keys(Notation::Camelot, "Camelot"))
+            .chain(keys(Notation::OpenKey, "Open Key"))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Where a value is typed or chosen. `name` is the one in the form.
+pub fn control(f: Field, text: &str, hint: Option<&str>, id: &str, name: &str) -> Html {
+    let rule = about::rule(f.name());
+    let wrong = rule.wrong(text);
+    let note = format!("{id}-wrong");
+    if about::holds_color(f.name(), text) {
+        return html! {
+            div .color {
+                input type="color" value=(format!("#{}", if about::is_color(text) { text.trim_start_matches('#') } else { "808080" })) aria-label=(t!("Choose a colour"));
+                input type="text" id=(id) name=(name) value=(text) spellcheck="false" placeholder=[hint] maxlength="7" pattern="#?[0-9a-fA-F]{6}" title=(t!("Six digits from 0 to 9 and a to f, such as 00b8ff"));
+            }
+        };
+    }
+    let all = options(rule);
+    if !all.is_empty() && !text.contains('\n') {
+        // written in another way, it still is the same
+        let chosen = all.iter().find(|(_, v, _)| v == text);
+        let chosen = chosen.or_else(|| all.iter().find(|(_, v, _)| v.eq_ignore_ascii_case(text)));
+        let chosen = chosen.map(|(_, v, _)| v.as_str());
+        let option = |v: &str, shown: &str| {
+            let on = chosen == Some(v);
+            html! { option value=(if on { text } else { v }) selected[on] { (shown) } }
+        };
+        let mut groups: Vec<&str> = all.iter().map(|(g, ..)| *g).collect();
+        groups.dedup();
+        return html! {
+            select id=(id) name=(name) aria-describedby=[wrong.map(|_| &note)] {
+                option value="" { (hint.unwrap_or("–")) }
+                @if !text.is_empty() && chosen.is_none() { option value=(text) selected { (visible(text)) } }
+                @for g in groups {
+                    @let inside = html! { @for (_, v, shown) in all.iter().filter(|o| o.0 == g) { (option(v, shown)) } };
+                    @if g.is_empty() { (inside) } @else { optgroup label=(g) { (inside) } }
+                }
+            }
+            @if let Some(w) = wrong { p .wrong #(note) { (w) } }
+        };
+    }
+    let form = match rule {
+        Rule::Form(form) => Some(form),
+        _ => None,
+    };
+    let pattern = form.map(|f| f.pattern).filter(|p| !p.is_empty());
+    let offers = form.map(|f| f.offers).filter(|o| !o.is_empty());
+    let list = offers.map(|_| format!("{id}-list"));
+    let about = pattern.map(|_| &note);
+    html! {
+        @if f == Field::Comment || f.is_lyrics() || text.contains('\n') {
+            // a line break at the beginning would get lost
+            textarea id=(id) name=(name) rows=(if f.is_lyrics() { "6" } else { "2" }) placeholder=[hint] { "\n" (text) }
+        } @else {
+            input type="text" id=(id) name=(name) value=(text) spellcheck="false" placeholder=[hint] list=[list.as_deref()] data-pattern=[pattern] aria-describedby=[about];
+        }
+        @if let (Some(o), Some(list)) = (offers, &list) {
+            datalist #(list) { @for (v, shown) in about::named(o) { option value=(v) { @if shown != v { (shown) } } } }
+        }
+        @if let (Some(_), Some(form)) = (pattern, form) { p .wrong #(note) role="status" hidden[wrong.is_none()] { (tr(form.hint)) } }
     }
 }
 
@@ -448,6 +566,15 @@ fn rename(id: &str, name: &str) -> Html {
     }
 }
 
+fn label(f: Field, id: &str) -> Html {
+    let label = about::about(f.name()).map_or("", |a| a.label);
+    let own = matches!(f, Field::Other(_)) && !label.is_empty();
+    html! {
+        label for=(id) { @if own { (tr(label)) } @else { (tr(f.name())) } }
+        (tip(f.name()))
+    }
+}
+
 /// `suggest`: with the suggestions of the page, where no script asks for them.
 pub(super) fn input(f: Field, shown: &Shown, id: &str, suggest: bool) -> Html {
     let name = f.id();
@@ -459,22 +586,26 @@ pub(super) fn input(f: Field, shown: &Shown, id: &str, suggest: bool) -> Html {
     let list = (f == Field::Genre && suggest).then_some("genres");
     html! {
         div .field .narrow[narrow(f)] data-field=(name) {
-            label for=(id) { (tr(f.name())) }
-            @if matches!(f, Field::Other(_)) { (tip(f.name())) }
+            (label(f, id))
             input type="hidden" name={ "o." (name) } value=(text);
-            @if about::holds_color(f.name(), text) {
-                div .color {
-                    input type="color" value=(format!("#{}", if about::is_color(text) { text.trim_start_matches('#') } else { "808080" })) aria-label=(t!("Choose a colour"));
-                    input type="text" id=(id) name={ "f." (name) } value=(text) spellcheck="false" placeholder=[hint] maxlength="7" pattern="#?[0-9a-fA-F]{6}" title=(t!("Six digits from 0 to 9 and a to f, such as 00b8ff"));
-                }
-            } @else if f == Field::Comment || text.contains('\n') {
-                textarea id=(id) name={ "f." (name) } rows="2" placeholder=[hint] { (text) }
-            } @else {
-                input type="text" id=(id) name={ "f." (name) } value=(text) spellcheck="false" placeholder=[hint] list=[list];
-            }
+            @if let Some(list) = list {
+                input type="text" id=(id) name={ "f." (name) } value=(text) spellcheck="false" placeholder=[hint] list=(list);
+            } @else { (control(f, text, hint, id, &format!("f.{name}"))) }
             @if different {
                 label .check .clear { input type="checkbox" name={ "x." (name) } value="1"; span { (t!("empty all")) } }
             }
+        }
+    }
+}
+
+/// Something that is only shown: with a readable name, and in words what it means.
+fn other(name: &str, value: &str) -> Html {
+    let label = about::about(name).map_or("", |a| a.label);
+    let value = value.chars().take(300).collect::<String>();
+    html! {
+        div {
+            dt { @if label.is_empty() { (visible(name)) } @else { (tr(label)) } (tip(name)) }
+            dd { @if let Some(m) = about::meaning(name, &value) { (m) " " span .muted { "(" (visible(&value)) ")" } } @else { (lines(&value)) } }
         }
     }
 }
@@ -533,8 +664,8 @@ pub fn panel(p: &Panel) -> Html {
                         div .field .new {
                             label for="new-name" { (t!("Add a field")) }
                             input #new-name type="text" name="new.name" list="more-names" placeholder=(t!("Name")) maxlength="60" spellcheck="false" autocapitalize="off";
-                            input type="text" name="new.value" placeholder=(t!("Value")) aria-label=(t!("Value of the new field")) spellcheck="false";
-                            datalist #more-names { @for n in Field::suggestions() { option value=(n) {} } }
+                            div #new-value { input type="text" name="new.value" placeholder=(t!("Value")) aria-label=(t!("Value of the new field")) spellcheck="false"; }
+                            datalist #more-names { @for n in Field::suggestions() { option value=(n) { @if let Some(a) = about::about(n) { (tr(a.label)) } } } }
                         }
                     }
                 }
@@ -583,7 +714,7 @@ pub fn panel(p: &Panel) -> Html {
             @if let Some(d) = p.details.as_ref().filter(|d| !d.others.is_empty()) {
                 details {
                     summary { (t!("Other data: {}", d.others.len())) }
-                    dl .others { @for (k, v) in &d.others { div { dt { (visible(k)) (tip(k)) } dd { (lines(&v.chars().take(300).collect::<String>())) } } } }
+                    dl .others { @for (k, v) in &d.others { (other(k, v)) } }
                 }
             }
         }
