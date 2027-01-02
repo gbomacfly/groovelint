@@ -39,6 +39,11 @@ hence the name.
 | **DJs** | keeps cue points and beat grids of Traktor and Serato, sets load markers for Traktor, explains the fields of other programs |
 | **Connect** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Prowlarr, Tdarr, Home Assistant |
 
+> [!WARNING]
+> **Fully "vibe-coded".** All code, tests and this README were written by an AI
+> (Claude, Anthropic). **No human has reviewed the code line by line.** Use at your own
+> risk, see [LICENSE](LICENSE).
+
 ## Why groovelint
 
 - **Nothing gets lost.** Every change can be undone, also weeks later, and tools for many files show a preview first. The new file is built beside the old one,
@@ -80,11 +85,6 @@ hence the name.
 </picture>
 
 </details>
-
-> [!WARNING]
-> **Fully "vibe-coded".** All code, tests and this README were written by an AI
-> (Claude, Anthropic). **No human has reviewed the code line by line.** Use at your own
-> risk, see [LICENSE](LICENSE).
 
 ## Installation
 

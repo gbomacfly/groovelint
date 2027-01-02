@@ -39,6 +39,11 @@ Angefangen hat es als Linter, daher der Name.
 | **DJs** | erhält Cue-Punkte und Beatgrids von Traktor und Serato, setzt Load-Marker für Traktor, erklärt Felder anderer Programme |
 | **Verbinden** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Tdarr, Home Assistant |
 
+> [!WARNING]
+> **Komplett „vibe-gecoded“.** Code, Tests und dieses README stammen von einer KI
+> (Claude, Anthropic). **Kein Mensch hat den Code Zeile für Zeile geprüft.** Nutzung auf
+> eigene Gefahr, siehe [LICENSE](LICENSE).
+
 ## Warum groovelint
 
 - **Nichts geht verloren.** Jede Änderung lässt sich zurücknehmen, auch Wochen später, und Werkzeuge für viele Dateien zeigen vorher eine Vorschau. Die neue Datei entsteht neben der
@@ -80,11 +85,6 @@ Angefangen hat es als Linter, daher der Name.
 </picture>
 
 </details>
-
-> [!WARNING]
-> **Komplett „vibe-gecoded“.** Code, Tests und dieses README stammen von einer KI
-> (Claude, Anthropic). **Kein Mensch hat den Code Zeile für Zeile geprüft.** Nutzung auf
-> eigene Gefahr, siehe [LICENSE](LICENSE).
 
 ## Installation
 

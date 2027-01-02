@@ -50,7 +50,7 @@ sag dazu, dass du kein Deutsch sprichst.
 Die Dokumente gibt es auf Englisch und Deutsch, `X.md` und `X.de.md`. Wenn du eins änderst, ändere das andere mit oder sag
 dazu, dass es noch fehlt.
 
-Den größten Teil des Codes hat eine KI geschrieben, und auch bei Beiträgen ist KI willkommen. Verantwortlich für das, was du
+Den Code hat eine KI geschrieben (Claude, Anthropic), und auch bei Beiträgen ist KI willkommen. Verantwortlich für das, was du
 einreichst, bist du: Lies es, probier es aus und schreib das in den Pull Request.
 
 ## Veröffentlichen
