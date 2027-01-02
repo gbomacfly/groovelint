@@ -167,6 +167,31 @@ pub fn read(root: &Path, path: &Path) -> std::io::Result<(Sheet, Vec<Song>)> {
     Ok((sheet, songs))
 }
 
+/// Reads a textual CUESHEET Vorbis comment from a FLAC file. A native FLAC
+/// CUESHEET metadata block is separate and is not treated as tag text.
+pub fn read_embedded(root: &Path, path: &Path) -> Option<Sheet> {
+    if !path
+        .extension()
+        .is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("flac"))
+    {
+        return None;
+    }
+    let field = crate::edit::Field::other("CUESHEET")?;
+    let fields = crate::edit::read(&root.join(path), [field].into_iter()).ok()?;
+    let text = fields.get(&field)?.first()?;
+    embedded_sheet(path, text)
+}
+
+fn embedded_sheet(path: &Path, text: &str) -> Option<Sheet> {
+    let (mut sheet, _) = parse(text.as_bytes());
+    if !sheet.is_image() {
+        return None;
+    }
+    sheet.names = Some(path.file_name()?.to_string_lossy().into_owned());
+    path.clone_into(&mut sheet.path);
+    Some(sheet)
+}
+
 /// The sheet with another name in its only `FILE` line. The rest stays byte by byte.
 pub fn renamed(data: &[u8], name: &str) -> Option<Vec<u8>> {
     let utf8 = std::str::from_utf8(data).is_ok();
@@ -225,6 +250,15 @@ mod tests {
         TITLE \"Eins\"\r\n    INDEX 01 00:00:00\r\n  TRACK 02 AUDIO\r\n    TITLE \"Zwei\"\r\n    \
         PERFORMER \"Gast\"\r\n    INDEX 00 04:58:00\r\n    INDEX 01 05:00:45\r\n  \
         TRACK 03 MODE1/2352\r\n    INDEX 01 70:00:00\r\n";
+
+    #[test]
+    fn embedded_sheet_names_the_flac_that_contains_it() {
+        let path = Path::new("A/Album.flac");
+        let sheet = embedded_sheet(path, SHEET).unwrap();
+        assert_eq!(sheet.tracks, 2);
+        assert_eq!(sheet.names.as_deref(), Some("Album.flac"));
+        assert!(sheet.is_right(path));
+    }
 
     #[test]
     fn parsing() {

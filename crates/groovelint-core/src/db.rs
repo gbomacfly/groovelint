@@ -1153,17 +1153,28 @@ impl Db {
         found: &[Entry],
         audio: &[Entry],
         read: impl Fn(&Path) -> Sheet,
+        read_embedded: impl Fn(&Path) -> Option<Sheet>,
         keep: impl Fn(&Path) -> bool,
     ) -> Result<()> {
         let known = self.stamps_of("cue", library)?;
-        if known.is_empty() && found.is_empty() {
+        if known.is_empty() && found.is_empty() && audio.is_empty() {
             return Ok(());
         }
-        let new = found
+        let mut new: Vec<(&Entry, Sheet)> = found
             .iter()
-            .filter(|e| known.get(&e.path) != Some(&e.stamp));
-        let new: Vec<(&Entry, Sheet)> = new.map(|e| (e, read(&e.path))).collect();
-        let found: HashSet<&PathBuf> = found.iter().map(|e| &e.path).collect();
+            .filter(|e| known.get(&e.path) != Some(&e.stamp))
+            .map(|e| (e, read(&e.path)))
+            .collect();
+        let mut found_paths: HashSet<PathBuf> = found.iter().map(|e| e.path.clone()).collect();
+        for e in audio {
+            if known.get(&e.path) == Some(&e.stamp) {
+                // An unchanged audio path with a cue row is a cached embedded sheet.
+                found_paths.insert(e.path.clone());
+            } else if let Some(sheet) = read_embedded(&e.path) {
+                found_paths.insert(e.path.clone());
+                new.push((e, sheet));
+            }
+        }
         let mut folders: HashMap<&Path, Vec<&Path>> = HashMap::new();
         for e in audio {
             let folder = e.path.parent().unwrap_or(Path::new(""));
@@ -1182,7 +1193,10 @@ impl Db {
                     data
                 ])?;
         }
-        for p in known.keys().filter(|p| !found.contains(p) && !keep(p)) {
+        for p in known
+            .keys()
+            .filter(|p| !found_paths.contains(*p) && !keep(p))
+        {
             tx.prepare_cached("DELETE FROM cue WHERE library_id = ?1 AND path = ?2")?
                 .execute(params![library, blob(p)])?;
         }
