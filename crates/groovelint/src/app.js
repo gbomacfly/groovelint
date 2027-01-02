@@ -120,6 +120,31 @@ if (online && !online.querySelector("form")) {
   load();
 }
 
+// covers from the internet join the ones that are there already
+const found = document.querySelector("#found[data-src]");
+if (found) {
+  const place = document.getElementById("found-here");
+  let chosen = false;
+  place.parentElement.addEventListener("change", () => (chosen = true));
+  found.textContent = _("Looking for covers online …");
+  fetch(found.dataset.src)
+    .then((r) => {
+      if (r.status === 401) location.reload();
+      if (!r.ok) throw new Error(r.status);
+      return r.text();
+    })
+    .then((text) => {
+      const page = new DOMParser().parseFromString(text, "text/html");
+      found.replaceChildren(...(page.getElementById("found")?.childNodes ?? []));
+      for (const cover of page.querySelectorAll(".sources [data-online]")) {
+        // what the user has chosen in the meantime stays
+        if (chosen) cover.querySelector("input").removeAttribute("checked");
+        place.before(cover);
+      }
+    })
+    .catch(() => (found.textContent = _("The server is not reachable.")));
+}
+
 // artists are being looked up in the background
 const lookup = document.getElementById("lookup");
 if (lookup) {

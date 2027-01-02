@@ -3219,6 +3219,9 @@ fn covers_from_the_internet() {
     }
     add("Mix/a.mp3", "Bob", "", "Loose Song");
     add("Mix/b.mp3", "Cat", "", "Other Song");
+    let alone = music.join("Alone/Bob \u{ff5c} Loose Song (2024).mp3");
+    fs::create_dir_all(alone.parent().unwrap()).unwrap();
+    fs::write(&alone, SILENCE).unwrap();
     let config = dir.path().join("groovelint.toml");
     let s = Server::start_with(dir, &net.address);
     s.allow_changes();
@@ -3293,6 +3296,23 @@ fn covers_from_the_internet() {
     );
     assert!(found.contains("value=\"Mix/a.mp3\" checked"), "{found}");
     assert!(!found.contains("value=\"Mix/b.mp3\" checked"));
+    // one that is alone needs no choice, and its name has to do; the page itself does not wait
+    let asked = net.count();
+    let alone = page(&[("folder", "Alone")]).body;
+    assert!(alone.contains("value=\"Bob\""), "{alone}");
+    assert!(alone.contains("value=\"Loose Song (2024)\""), "{alone}");
+    assert_eq!(net.count(), asked);
+    let later = alone.split("id=\"found\" data-src=\"").nth(1).unwrap();
+    let later = later.split('"').next().unwrap().replace("&amp;", "&");
+    let found = s.get(&later).body;
+    assert!(
+        found.contains("fits") && found.contains("data-online"),
+        "{found}"
+    );
+    assert!(!found.contains("data-src"), "only once: {found}");
+    // nobody knows which one is meant
+    let mix = page(&[("folder", "Mix")]).body;
+    assert!(!mix.contains("data-src"), "{mix}");
     // somebody does not answer: the others count, and it is said
     let broken = page(&[("folder", "Ann/Broken"), ("online", "1")]).body;
     assert!(
@@ -8720,6 +8740,27 @@ fn versions_of_mcp() {
         .as_str()
         .unwrap()
         .contains("cannot be reached"));
+}
+
+/// The options decide, also if the database knows the folder above.
+#[test]
+fn another_folder_in_the_options_of_home_assistant() {
+    let dir = tempfile::tempdir().unwrap();
+    let inner = dir.path().join("music/Inner");
+    fs::create_dir_all(&inner).unwrap();
+    fs::write(inner.join("one.mp3"), SILENCE).unwrap();
+    let db = groovelint_core::db::Db::open(&dir.path().join("g.db")).unwrap();
+    let music = dir.path().join("music").canonicalize().unwrap();
+    db.add_library(&music).unwrap();
+    drop(db);
+    let options = dir.path().join("options.json");
+    let text = serde_json::json!({ "folders": [inner] }).to_string();
+    fs::write(&options, text).unwrap();
+    let options = options.to_str().unwrap().to_owned();
+    let s = Server::start_env(dir, "", &[("GROOVELINT_HOME_ASSISTANT", options.as_str())]);
+    let all = s.get("/api/v1/libraries").body;
+    assert!(all.contains("music/Inner\""), "{all}");
+    assert!(!all.contains("music\""), "{all}");
 }
 
 /// Home Assistant shows the pages in a frame under a path of its own, and its login is enough.

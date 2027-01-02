@@ -37,7 +37,7 @@ fn switch_on(back: &str) -> Html {
     }
 }
 
-fn search_online(p: &EditPage) -> Html {
+fn search_online(p: &EditPage, back: &str) -> Html {
     let o = &p.online;
     html! {
         form .online-search method="get" action="/cover/edit" {
@@ -49,11 +49,15 @@ fn search_online(p: &EditPage) -> Html {
             label { @if p.only.is_some() { (t!("Track")) } @else { (t!("Album")) } input type="text" name="title" value=(o.title) required autocomplete="off"; }
             button { (t!("Search online")) }
         }
-        @match &o.found {
-            Err(e) => p .notice { (t!("Nothing could be looked up: {}", visible(e))) },
-            Ok(arts) => {
-                @for e in &arts.trouble { p .notice { (visible(e)) } }
-                @if o.asked && arts.all.is_empty() && arts.trouble.is_empty() { p { (t!("Nobody knows a cover for it. Try it with a shorter title.")) } }
+        // app.js fetches the same page with the answers, so that this one is there at once
+        @let src = (o.ready && p.q.is_empty() && p.others.is_empty()).then(|| format!("{back}&online=1"));
+        div #found data-src=[src] {
+            @match &o.found {
+                Err(e) => p .notice { (t!("Nothing could be looked up: {}", visible(e))) },
+                Ok(arts) => {
+                    @for e in &arts.trouble { p .notice { (visible(e)) } }
+                    @if o.asked && arts.all.is_empty() && arts.trouble.is_empty() { p { (t!("Nobody knows a cover for it. Try it with a shorter title.")) } }
+                }
             }
         }
     }
@@ -73,7 +77,7 @@ fn online_source(p: &EditPage, a: &Art, checked: bool) -> Html {
     let mut folder = form_urlencoded::Serializer::new(String::new());
     folder.append_pair("folder", &p.folder);
     html! {
-        label {
+        label data-online {
             img src={ "/cover/online?" (image) "&" (folder.finish()) } alt="" loading="lazy";
             input type="radio" name="source" value={ "online:" (id) } checked[checked];
             " " (visible(&a.title))
@@ -177,7 +181,7 @@ pub fn edit(app: &App, view: &View, p: &EditPage) -> Html {
                         }
                     }
                 }
-                @if p.online.on { (search_online(p)) } @else { (switch_on(&back)) }
+                @if p.online.on { (search_online(p, &back)) } @else { (switch_on(&back)) }
                 form method="post" action="/cover/edit" enctype="multipart/form-data" {
                     input type="hidden" name="lib" value=(p.library);
                     input type="hidden" name="folder" value=(p.folder);
@@ -189,6 +193,7 @@ pub fn edit(app: &App, view: &View, p: &EditPage) -> Html {
                         div .sources {
                             @for (i, s) in p.others.iter().enumerate() { (source(s, i == 0)) }
                             @for (i, a) in online.iter().enumerate() { (online_source(p, a, i == 0 && first_online)) }
+                            template #found-here {}
                             @for (i, s) in p.sources.iter().enumerate() { (source(s, i == 0 && !first_other && !first_online)) }
                             label {
                                 input type="radio" name="source" value="upload" checked[p.sources.is_empty() && !first_other && !first_online];

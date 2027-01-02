@@ -741,8 +741,9 @@ impl Db {
             // overlapping libraries would report every album twice
             if root.starts_with(&lib.path) || lib.path.starts_with(root) {
                 return Err(Error::Message(format!(
-                    "{} overlaps with the known library {}",
+                    "{} overlaps with the known library {}, `groovelint forget {}` removes that one from the database",
                     root.display(),
+                    lib.path.display(),
                     lib.path.display()
                 )));
             }

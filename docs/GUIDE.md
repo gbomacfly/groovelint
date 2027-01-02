@@ -168,6 +168,9 @@ For Home Assistant OS, with the music on the same device or on a network drive. 
 Your music has to be in the folder `media` or `share` of Home Assistant. Add a network drive under
 *Settings → System → Storage* with the usage *Media*. If it is called `music` there, its folder is `/media/music`.
 
+You change the folder in the same place later. Restart the app afterwards and allow groovelint to change files in the new folder, too,
+under *Settings*.
+
 - **Login:** in Home Assistant, groovelint needs no password, because you are logged in there already. Only administrators
   see the app.
 - **Port:** the port 3230 is closed. Open it under *Configuration → Network* if you want to reach groovelint without Home
@@ -567,9 +570,10 @@ for chosen tracks or both.
 For a folder or the whole library, groovelint embeds cover files into tracks that have no picture,
 or saves embedded covers as files.
 
-**Covers from the internet:** *Search online* on the page of the cover asks the Cover Art Archive of
-MusicBrainz, Deezer and iTunes. Correct artist and title there if nothing is found. *fits* marks a cover
-that hardly leaves any doubt. For a track that belongs to no album, choose *Change cover* in the file
+**Covers from the internet:** Once you have switched on the services, the page of the cover searches by itself
+when you open it: the Cover Art Archive of MusicBrainz, Deezer and iTunes. Artist and title come from the tags,
+or from the name of the file if they are missing. If nothing is found, correct them and click *Search online*.
+*fits* marks a cover that hardly leaves any doubt. If a folder holds several tracks without an album, choose *Change cover* in the file
 browser, and groovelint looks for that track.
 
 *Covers → Find covers online* does it for all albums without a cover, on request also for those with a small
@@ -577,7 +581,8 @@ one. It runs in the background and ends with one preview. Only covers beyond dou
 open the album from the list below and choose yourself. iTunes allows about 20 requests per minute, so many
 albums take a while. Results are kept for 30 days, so a second run is quick.
 
-At first, nobody is asked. You switch on each service, on the page or in the settings. They get artist and
+At first, nobody is asked. You switch on each service, on the page or in the settings. From then on, opening the
+page of a cover asks them as well. They get artist and
 title and see your IP address.
 
 Old covers stay in the database so that they can be restored. It grows with every changed cover.

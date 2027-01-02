@@ -8,6 +8,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Files in the first transaction; each one after that is twice as large, up to `BATCH`.
+/// A network drive is slow, and there should be something to see soon.
+const FIRST_BATCH: usize = 64;
 /// Files per transaction. An aborted first scan keeps all finished batches.
 const BATCH: usize = 1024;
 
@@ -116,7 +119,15 @@ pub fn scan(
     let mut new = Vec::new();
     let mut unreadable = 0;
     let mut done = 0;
-    for batch in changed.chunks(BATCH) {
+    let mut rest = &changed[..];
+    let mut size = FIRST_BATCH;
+    if !rest.is_empty() {
+        progress(0, changed.len());
+    }
+    while !rest.is_empty() {
+        let (batch, later) = rest.split_at(size.min(rest.len()));
+        rest = later;
+        size = (size * 2).min(BATCH);
         let tracks: Vec<_> = batch
             .par_iter()
             .map(|e| (*e, read_track(&root.join(&e.path))))
@@ -222,6 +233,23 @@ mod tests {
         let new = uids(&db);
         assert_eq!((new[0], new[2]), (old[0], old[1]));
         assert!(!old.contains(&new[1]));
+    }
+
+    #[test]
+    fn the_first_files_show_up_soon() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..200 {
+            fs::write(dir.path().join(format!("{i}.mp3")), MP3).unwrap();
+        }
+        let mut db = Db::in_memory().unwrap();
+        let library = db.add_library(dir.path()).unwrap();
+        let steps = std::cell::RefCell::new(Vec::new());
+        let note = |done, total| steps.borrow_mut().push((done, total));
+        let all = scan(&mut db, &library, false, note).unwrap();
+        assert_eq!((all.files, all.read), (200, 200));
+        assert_eq!(steps.take(), [(0, 200), (64, 200), (192, 200), (200, 200)]);
+        scan(&mut db, &library, false, |_, _| panic!("nothing is new")).unwrap();
+        assert_eq!(db.files(library.id).unwrap().len(), 200);
     }
 
     #[test]

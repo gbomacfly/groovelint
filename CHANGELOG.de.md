@@ -7,6 +7,21 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.25.2] - 2027-01-02
+
+### Geändert
+- Die Cover-Seite sucht beim Öffnen von selbst online, wenn die Dienste eingeschaltet sind.
+- Künstler und Titel stehen dort auch bei einer einzelnen Datei ohne Album schon da. Fehlen die Tags, kommen sie aus dem
+  Dateinamen, auch in der Form `Künstler ｜ Titel`.
+- Beim ersten Scan erscheinen Treffer schon nach 64 statt 1024 Dateien, und die Zahl der Dateien steht vorher da. Das hilft vor allem
+  bei Netzlaufwerken.
+
+### Behoben
+- Die App für Home Assistant startete nicht mehr, wenn du in der Konfiguration statt `/media` einen Ordner darin eingetragen hast. Jetzt
+  gilt, was dort steht. groovelint liest den neuen Ordner neu ein, deine Dateien und das Undo bleiben.
+- Beim Speichern im Dateibrowser stand dunkle Schrift auf dunklem Grund. Solange groovelint auf einen Scan wartet, bleibt unter dem
+  Balken auch kein leerer Platz mehr.
+
 ## [0.25.1] - 2027-01-02
 
 ### Behoben

@@ -60,11 +60,12 @@ function working(title, now, since) {
     more.setAttribute("aria-live", "off");
     const bar = make("progress");
     bar.setAttribute("aria-label", title);
-    more.append(make("span", "step"), bar, make("span", "file"), make("span", "left"));
+    more.append(make("span", "doing"), bar, make("span", "file"), make("span", "left"));
     all.append(name, more);
     t.replaceChildren(all);
   }
-  $(".step", t).textContent = now.waiting ? _("Waits until this is done: {}", now.text) : now.text;
+  $(".working", t).classList.toggle("waiting", Boolean(now.waiting));
+  $(".doing", t).textContent = now.waiting ? _("Waits until this is done: {}", now.text) : now.text;
   const bar = $("progress", t);
   if (now.of && !now.waiting) [bar.max, bar.value] = [now.of, now.at];
   else bar.removeAttribute("value");

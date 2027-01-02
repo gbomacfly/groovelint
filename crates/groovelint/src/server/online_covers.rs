@@ -9,6 +9,7 @@ use groovelint_core::album::{key, Album, Kind};
 use groovelint_core::config::CoverSource;
 use groovelint_core::cover::{self, Plans};
 use groovelint_core::db::File;
+use groovelint_core::filename;
 use groovelint_core::{i18n, t, text};
 
 /// Albums of one preview; each picture is kept in the database until then.
@@ -44,6 +45,8 @@ pub struct Part {
     /// Whether anybody may be asked.
     pub on: bool,
     pub asked: bool,
+    /// Enough is known to look without being told to.
+    pub ready: bool,
     pub artist: String,
     pub title: String,
     pub found: std::result::Result<Arts, String>,
@@ -65,17 +68,20 @@ fn wanted_for(album: &Album<'_>) -> Wanted {
 }
 
 /// The question with everything that the tags know. A track counts only where the files
-/// do not belong together.
+/// do not belong together; one that is alone is meant without saying so.
 fn wanted(files: &[&File], loose: bool, q: &Question) -> (Option<String>, Wanted) {
     let is = |f: &&&File| q.track.as_deref() == Some(&*f.path.to_string_lossy());
-    let track = files.iter().filter(|_| loose).find(is);
+    let track = match files {
+        [only] if loose => Some(only),
+        _ => files.iter().filter(|_| loose).find(is),
+    };
     let owned: Vec<File>;
     let mut w = match track {
         Some(f) => {
-            let t = f.track.as_ref().ok();
+            let (artist, title) = filename::artist_and_title(f);
             Wanted {
-                artist: t.and_then(|t| t.artist.clone()).unwrap_or_default(),
-                title: t.and_then(|t| t.title.clone()).unwrap_or_default(),
+                artist,
+                title,
                 single: true,
                 ..Wanted::default()
             }
@@ -112,9 +118,12 @@ pub(super) fn part(
         true => app.online.covers(&config.online, &w),
         false => Ok(Arts::default()),
     };
+    // a track without an artist could be anybody's
+    let known = !w.title.is_empty() && !(w.single && w.artist.is_empty());
     let part = Part {
         on,
         asked,
+        ready: on && q.online.is_none() && known,
         artist: w.artist,
         title: w.title,
         found,

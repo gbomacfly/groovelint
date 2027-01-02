@@ -403,6 +403,7 @@ main.browser { max-width: none; display: grid; grid-template-columns: 15rem minm
 .working strong, .working span { display: block; }
 .working progress { display: block; width: 100%; height: .5rem; margin: .35rem 0; accent-color: var(--accent); }
 .working .file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.working.waiting :is(.file, .left) { display: none; }
 .working .file, .working .left { font-size: .85rem; opacity: .8; }
 .toast button { background: transparent; border-color: currentColor; color: inherit; }
 @media (max-width: 60rem) {

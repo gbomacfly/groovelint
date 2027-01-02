@@ -171,6 +171,9 @@ Für Home Assistant OS, mit der Musik auf demselben Gerät oder auf einem Netzla
 Deine Musik muss im Ordner `media` oder `share` von Home Assistant liegen. Ein Netzlaufwerk fügst du unter
 *Einstellungen → System → Speicher* mit der Verwendung *Medien* hinzu. Heißt es dort `musik`, ist sein Ordner `/media/musik`.
 
+Den Ordner änderst du später an derselben Stelle. Starte die App danach neu und erlaube groovelint unter *Einstellungen* auch für den
+neuen Ordner, Dateien zu ändern.
+
 - **Anmeldung:** In Home Assistant braucht groovelint kein Passwort, denn dort bist du schon angemeldet. Nur
   Administratoren sehen die App.
 - **Port:** Der Port 3230 ist geschlossen. Öffne ihn unter *Konfiguration → Netzwerk*, wenn du groovelint ohne Home
@@ -578,9 +581,10 @@ gewählte Tracks oder beides.
 Für einen Ordner oder die ganze Bibliothek bettet groovelint Cover-Dateien in Tracks ohne Bild ein oder
 legt eingebettete Cover als Datei ab.
 
-**Cover aus dem Netz:** *Online suchen* auf der Cover-Seite fragt das Cover Art Archive von MusicBrainz,
-Deezer und iTunes. Findet sich nichts, korrigier dort Künstler und Titel. *passt* steht an Covern, bei denen
-es kaum Zweifel gibt. Bei einem Track ohne Album wähl *Cover ändern* im Dateibrowser, dann sucht groovelint
+**Cover aus dem Netz:** Hast du die Dienste eingeschaltet, sucht die Cover-Seite beim Öffnen von selbst: im
+Cover Art Archive von MusicBrainz, bei Deezer und iTunes. Künstler und Titel kommen aus den Tags, und wenn sie
+fehlen, aus dem Dateinamen. Findet sich nichts, korrigier sie und klick auf *Online suchen*. *passt* steht an
+Covern, bei denen es kaum Zweifel gibt. Liegen mehrere Tracks ohne Album im Ordner, wähl *Cover ändern* im Dateibrowser, dann sucht groovelint
 nach diesem Track.
 
 *Cover → Cover online suchen* erledigt das für alle Alben ohne Cover, auf Wunsch auch für die mit einem zu
@@ -590,7 +594,7 @@ Anfragen pro Minute, viele Alben brauchen also eine Weile. Ergebnisse bleiben 30
 zweiter Lauf geht daher schnell.
 
 Zunächst wird niemand gefragt. Du schaltest jeden Dienst einzeln ein, auf der Seite oder in den
-Einstellungen. Die Dienste bekommen Künstler und Titel und sehen deine IP-Adresse.
+Einstellungen. Ab dann wird auch beim Öffnen einer Cover-Seite gefragt. Die Dienste bekommen Künstler und Titel und sehen deine IP-Adresse.
 
 Alte Cover bleiben in der Datenbank, damit sie sich wiederherstellen lassen. Sie wächst also mit jedem
 geänderten Cover.

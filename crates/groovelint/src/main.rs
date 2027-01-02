@@ -294,6 +294,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 Some(options) => server::home_assistant::folders(options)?,
                 None => dirs,
             };
+            if home_assistant.is_some() {
+                make_room(&db, &dirs)?;
+            }
             let libraries = select(&db, &dirs)?;
             drop(out);
             // for making the database smaller; the container has no /tmp
@@ -469,6 +472,29 @@ fn open(file: &Path) -> Result<Db> {
             file.display()
         )
     })
+}
+
+/// Nobody can run `groovelint forget` in an app of Home Assistant, so its options decide:
+/// a folder that is not in them any more gives way to one above or below it. The files
+/// stay, and so does what can be undone.
+fn make_room(db: &Db, dirs: &[PathBuf]) -> Result<()> {
+    // a folder that is missing is reported by `select`, and nothing is forgotten for it
+    let Ok(wanted) = dirs
+        .iter()
+        .map(|d| d.canonicalize())
+        .collect::<std::io::Result<Vec<_>>>()
+    else {
+        return Ok(());
+    };
+    for old in db.libraries()? {
+        let overlaps = |w: &PathBuf| w.starts_with(&old.path) || old.path.starts_with(w);
+        if !wanted.contains(&old.path) && wanted.iter().any(overlaps) {
+            db.remove_library(&old.path)?;
+            let old = old.path.display();
+            eprintln!("groovelint: {old} is not in the options any more and is forgotten");
+        }
+    }
+    Ok(())
 }
 
 fn select(db: &Db, dirs: &[PathBuf]) -> Result<Vec<Library>> {

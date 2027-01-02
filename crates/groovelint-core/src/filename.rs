@@ -1,5 +1,6 @@
 //! Tags from file and folder names.
 
+use crate::album::key;
 use crate::db::File;
 use crate::edit::{self, supported, Field, Fields};
 use crate::journal::{Plan, Values};
@@ -209,6 +210,44 @@ pub fn read(path: &Path, options: &Options) -> Option<Fields> {
     Some(fields)
 }
 
+/// "Artist | Title", as video sites write it, also with the wide line that stands for `|`
+/// in file names.
+fn at_line(name: &str) -> Option<(&str, &str)> {
+    let (artist, title) = name.split_once(['|', '\u{ff5c}'])?;
+    let (artist, title) = (artist.trim(), title.trim());
+    (!artist.is_empty() && !title.is_empty()).then_some((artist, title))
+}
+
+/// Artist and title to look for: what the tags know, otherwise the best guess from the
+/// name of the file. Either may be empty.
+pub fn artist_and_title(f: &File) -> (String, String) {
+    let track = f.track.as_ref().ok();
+    let known = |v: Option<&String>| v.map(|v| v.trim().to_owned()).unwrap_or_default();
+    let mut artist = known(track.and_then(|t| t.artist.as_ref()));
+    let mut title = known(track.and_then(|t| t.title.as_ref()));
+    let stem = tidy(&f.path.file_stem().unwrap_or_default().to_string_lossy());
+    if at_line(&stem).is_none() && (artist.is_empty() || title.is_empty()) {
+        let named = read(&f.path, &Options::default()).unwrap_or_default();
+        let named = |field| named.get(&field).and_then(|v| v.first()).cloned();
+        if artist.is_empty() {
+            artist = named(Field::Artist).unwrap_or_default();
+        }
+        if title.is_empty() {
+            title = named(Field::Title).unwrap_or_default();
+        }
+    }
+    // "01" is no title
+    if title.is_empty() && !stem.chars().all(|c| c.is_ascii_digit()) {
+        title = stem;
+    }
+    if let Some((first, rest)) = at_line(&title) {
+        if artist.is_empty() || key(&artist) == key(first) {
+            (artist, title) = (first.to_owned(), rest.to_owned());
+        }
+    }
+    (artist, title)
+}
+
 #[derive(Debug, Default)]
 pub struct Outcome {
     pub plans: Vec<Plan>,
@@ -322,6 +361,43 @@ mod tests {
             ("x/Bieber.mp3", "-"),
         ] {
             assert_eq!(auto(name), expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_to_look_for() {
+        let name = "x/Chase & Status \u{ff5c} Live From Milton Keynes Bowl (2024).m4a";
+        let live = ("Chase & Status", "Live From Milton Keynes Bowl (2024)");
+        for (path, artist, title, expected) in [
+            (name, None, None, live),
+            (name, Some("Chase & Status"), None, live),
+            (
+                name,
+                Some("Chase & Status"),
+                Some("Chase & Status | Live From Milton Keynes Bowl (2024)"),
+                live,
+            ),
+            ("x/Ann - Aura.mp3", None, None, ("Ann", "Aura")),
+            ("x/Ann - Aura.mp3", Some("Bob"), Some(" "), ("Bob", "Aura")),
+            ("x/1.mp3", Some("Bob"), Some("A | B"), ("Bob", "A | B")),
+            ("x/01.mp3", Some("Bob"), None, ("Bob", "")),
+            ("x/Some_Name.mp3", None, None, ("", "Some Name")),
+        ] {
+            let track = crate::Track {
+                artist: artist.map(str::to_owned),
+                title: title.map(str::to_owned),
+                ..crate::Track::default()
+            };
+            let f = File {
+                path: path.into(),
+                track: Ok(track),
+                size: 0,
+                added: 0,
+                uid: 0,
+                sheet: None,
+            };
+            let (a, t) = artist_and_title(&f);
+            assert_eq!((&*a, &*t), expected, "{path}");
         }
     }
 
