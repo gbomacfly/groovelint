@@ -68,8 +68,15 @@ pub(super) fn address() -> Option<String> {
 
 /// Whether a page of Home Assistant has sent this. Behind a proxy, only it knows the name
 /// that the browser sees.
+///
+/// It also replaces our `Referrer-Policy` with `no-referrer`, and then browsers send forms
+/// with the origin "null". Another website could do that too, but it knows neither the token
+/// in the path nor gets the cookie sent that Home Assistant asks for (`SameSite=Strict`).
 pub(super) fn same_origin(headers: &HeaderMap) -> bool {
     let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    if text("origin") == Some("null") {
+        return text("sec-fetch-site").is_none_or(|s| s == "same-origin");
+    }
     let origin = text("origin").and_then(|o| o.split_once("://"));
     match (origin, text("x-forwarded-host")) {
         (Some((_, o)), Some(h)) => access::host_name(o).eq_ignore_ascii_case(access::host_name(h)),

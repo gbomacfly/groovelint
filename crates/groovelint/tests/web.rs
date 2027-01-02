@@ -8778,6 +8778,15 @@ fn as_an_app_of_home_assistant() {
     };
     assert_eq!(from("https://home.example.org"), 303);
     assert_eq!(from("https://else.example.org"), 403);
+    // Home Assistant sets `Referrer-Policy: no-referrer`, so this is what forms send
+    assert_eq!(from("null"), 303);
+    assert_eq!(from("null\r\nSec-Fetch-Site: same-origin"), 303);
+    assert_eq!(from("null\r\nSec-Fetch-Site: cross-site"), 403);
+    let outside = format!("{kind}Origin: null\r\n");
+    assert_eq!(
+        s.request("POST", "/look", &outside, "theme=dark").status,
+        403
+    );
     // not a path
     let wrong = "X-Ingress-Path: /a\"b\r\n";
     assert_eq!(s.request("GET", "/files?lib=1", wrong, "").status, 303);

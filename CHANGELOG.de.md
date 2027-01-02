@@ -7,7 +7,11 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+## [0.25.1] - 2027-01-02
+
 ### Behoben
+- In der App für Home Assistant ließ sich nichts speichern: Schon das erste *Weiter* im Assistenten meldete
+  *Anfrage von einer anderen Webseite*.
 - Ordner, die groovelint beim Umbenennen oder Sortieren anlegt, geben ihre Gruppe wieder an neue Dateien weiter, wenn der alte Ordner das
   tat. Bisher ging das verloren, wenn groovelint nicht in dieser Gruppe ist, und die Dateien darin ließen sich nicht mehr ändern.
 - Gehört eine Datei einer Gruppe, in der groovelint nicht ist, sagt die Meldung das jetzt und nennt die Lösung, statt nur

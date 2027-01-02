@@ -4,7 +4,7 @@ members = ["crates/groovelint", "crates/groovelint-core", "crates/testlib"]
 default-members = ["crates/groovelint"]
 
 [workspace.package]
-version = "0.25.0"
+version = "0.25.1"
 edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/gbomacfly/groovelint"
@@ -12,7 +12,7 @@ homepage = "https://gbomacfly.github.io/groovelint/"
 
 [workspace.dependencies]
 # the same version as above, crates.io needs it
-groovelint-core = { version = "=0.25.0", path = "crates/groovelint-core" }
+groovelint-core = { version = "=0.25.1", path = "crates/groovelint-core" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 lofty = "0.26"
