@@ -154,13 +154,13 @@ Each of these is good at something else, and most of them get along with groovel
 | Names files by a pattern | yes | yes | yes | yes | yes | yes |
 | Finds duplicates | by sound | no | plugin | – | – | – |
 | Tells players about changes | yes | – | plugins | – | – | – |
-| Gets new music | no | – | – | – | yes | – |
+| Gets new music | on a click, with [Prowlarr](docs/GUIDE.md#prowlarr) | – | – | – | yes, also by itself | – |
 
 "–" means that the linked page does not mention it, as of 27 December 2026. Is something wrong or out of date? [Tell us](https://github.com/gbomacfly/groovelint/issues/new/choose).
 
 In short: **Picard** if you want to pick the exact release for every album by hand. **beets** if you live on the command line and
-like to build your own. **Mp3tag** for quick work on a few files on your desktop. **Lidarr** to get music in the first place;
-groovelint can [work beside it](docs/GUIDE.md#lidarr). **groovelint** if you have a large collection on a server and want it to
+like to build your own. **Mp3tag** for quick work on a few files on your desktop. **Lidarr** if new albums should
+arrive by themselves; groovelint can [work beside it](docs/GUIDE.md#lidarr). **groovelint** if you have a large collection on a server and want it to
 stay in order.
 
 ## Benchmarks

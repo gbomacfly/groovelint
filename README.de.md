@@ -37,7 +37,7 @@ Angefangen hat es als Linter, daher der Name.
 | **Fragen** | Claude oder einen anderen Assistenten über [MCP](docs/GUIDE.de.md#mcp) verbinden: Er sieht nach und bereitet Änderungen vor, du entscheidest |
 | **Nutzen** | Suche, Statistik, Seiten für Künstler und Alben, Player, Playlists, die sich selbst füllen, Kopien für USB-Sticks und DJ-Laufwerke |
 | **DJs** | erhält Cue-Punkte und Beatgrids von Traktor und Serato, setzt Load-Marker für Traktor, erklärt Felder anderer Programme |
-| **Verbinden** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Tdarr, Home Assistant |
+| **Verbinden** | Plex, Jellyfin, Emby, Navidrome, Lidarr, Music Assistant, Kodi, Lyrion, MPD, Prowlarr, Tdarr, Home Assistant |
 
 ## Warum groovelint
 
@@ -154,13 +154,13 @@ Jedes dieser Programme kann etwas anderes gut, und die meisten vertragen sich mi
 | Benennt Dateien nach Muster | ja | ja | ja | ja | ja | ja |
 | Findet Duplikate | am Klang | nein | Plugin | – | – | – |
 | Sagt Playern Bescheid | ja | – | Plugins | – | – | – |
-| Beschafft neue Musik | nein | – | – | – | ja | – |
+| Beschafft neue Musik | auf Klick, mit [Prowlarr](docs/GUIDE.de.md#prowlarr) | – | – | – | ja, auch von selbst | – |
 
 „–“ heißt: Auf der verlinkten Seite steht nichts davon, Stand 27.12.2026. Stimmt etwas nicht (mehr)? [Sag Bescheid](https://github.com/gbomacfly/groovelint/issues/new/choose).
 
 Kurz: **Picard**, wenn du für jedes Album die genaue Veröffentlichung von Hand wählen willst. **beets**, wenn du auf der
 Kommandozeile zu Hause bist und gern selbst baust. **Mp3tag** für schnelle Arbeit an ein paar Dateien am Schreibtisch.
-**Lidarr**, um überhaupt an Musik zu kommen; groovelint kann [daneben arbeiten](docs/GUIDE.de.md#lidarr). **groovelint**, wenn du
+**Lidarr**, wenn neue Alben von selbst kommen sollen; groovelint kann [daneben arbeiten](docs/GUIDE.de.md#lidarr). **groovelint**, wenn du
 eine große Sammlung auf einem Server hast und sie in Ordnung bleiben soll.
 
 ## Benchmarks
