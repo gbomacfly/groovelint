@@ -24,7 +24,11 @@ jobs:
         with:
           toolchain: stable
           targets: aarch64-apple-darwin,x86_64-apple-darwin
+      # without LTO, as in ci.yml: linking every test program with it takes minutes
       - run: cargo test --workspace --release --locked
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "off"
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       - name: build and pack
         env:
           TARGETS: aarch64-apple-darwin,x86_64-apple-darwin
