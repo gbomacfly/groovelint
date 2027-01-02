@@ -17,6 +17,9 @@ use std::io::ErrorKind;
 use std::os::unix::fs::{fchown, MetadataExt};
 use std::path::{Component, Path, PathBuf};
 
+/// New files in such a folder get its group.
+const SETGID: u32 = 0o2000;
+
 /// Moves a file to another place below `root`; both paths are relative to it. Creates
 /// folders as needed and removes those that are empty afterwards.
 pub fn move_file(root: &Path, from: &Path, to: &Path) -> Result<()> {
@@ -204,13 +207,28 @@ fn create_folders(root: &Path, source: &Path, target: &Path) -> Result<Vec<PathB
             }
             return Err(t!("creating the folder {}: {}", d.display(), e));
         }
-        // only root may give folders away; then the present user keeps them
-        let _ = std::os::unix::fs::chown(&d, Some(model.uid()), Some(model.gid()));
-        let _ = fs::set_permissions(&d, model.permissions());
+        like(&d, &model);
         sync_folder(&d);
         done.push(d);
     }
     Ok(done)
+}
+
+/// Gives a new, empty folder the owner and permissions of another one, as far as possible.
+fn like(dir: &Path, model: &fs::Metadata) {
+    // only root may give folders away; then the present user keeps them
+    let _ = std::os::unix::fs::chown(dir, Some(model.uid()), Some(model.gid()));
+    let mode = || dir.metadata().map_or(0, |m| m.mode());
+    let before = mode();
+    if before == model.mode() {
+        return;
+    }
+    let _ = fs::set_permissions(dir, model.permissions());
+    // That new files inherit the group of the folder gets lost if we are not in that group.
+    // Without it, no file in there could be changed. Only a new folder gets it back.
+    if before & model.mode() & SETGID != 0 && mode() & SETGID == 0 && fs::remove_dir(dir).is_ok() {
+        let _ = fs::create_dir(dir);
+    }
 }
 
 fn remove_empty(root: &Path, from: &Path) {
@@ -247,6 +265,26 @@ mod tests {
         assert_eq!(new.modified().unwrap(), old.modified().unwrap());
         assert_eq!(fs::read(&file).unwrap(), b"music");
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    /// Says most in a folder that hands on a group the user is not in:
+    /// `mkdir -m 2777 t && chgrp 100 t`, then as somebody else with `TMPDIR=t`.
+    #[test]
+    fn new_folders_hand_on_the_group_like_the_old_ones() {
+        use std::os::unix::fs::DirBuilderExt;
+        for mode in [0o777, 0o700] {
+            let dir = tempfile::tempdir().unwrap();
+            let of = |p: &str| {
+                let m = dir.path().join(p).metadata().unwrap();
+                (m.gid(), m.mode() & SETGID)
+            };
+            let old = dir.path().join("Old");
+            fs::DirBuilder::new().mode(mode).create(&old).unwrap();
+            fs::write(old.join("1.mp3"), "music").unwrap();
+            let was = of("Old");
+            move_file(dir.path(), "Old/1.mp3".as_ref(), "A/New/1.mp3".as_ref()).unwrap();
+            assert_eq!((of("A"), of("A/New")), (was, was), "{mode:o}");
+        }
     }
 
     #[test]

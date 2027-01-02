@@ -7,6 +7,12 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Folders that groovelint creates when renaming or sorting hand on their group to new files again, if the old folder did. This got lost if
+  groovelint is not in that group, and the files in them could no longer be changed.
+- If a file belongs to a group that groovelint is not in, the message now says so and names the solution, instead of just
+  *Operation not permitted*. The [guide](docs/GUIDE.md#if-the-music-belongs-to-another-group) explains it.
+
 ## [0.25.0] - 2027-01-01
 
 ### Added

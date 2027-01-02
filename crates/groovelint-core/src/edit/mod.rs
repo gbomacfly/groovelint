@@ -941,10 +941,15 @@ fn copy_attributes(path: &Path, old: &File, new: &File) -> Result<()> {
     );
     if (was.uid(), was.gid()) != (is.uid(), is.gid()) {
         // a different owner could lock other programs out
-        context(
-            t!("keeping the owner of the file"),
-            fchown(new, Some(was.uid()), Some(was.gid())),
-        )?;
+        let kept = fchown(new, Some(was.uid()), Some(was.gid()));
+        if kept.is_err() && was.uid() == is.uid() {
+            // only root may give a file to a group without being in it
+            return Err(t!(
+                "the file belongs to group {}, and groovelint is not in it. With Docker, `group_add` puts it there",
+                was.gid()
+            ));
+        }
+        context(t!("keeping the owner of the file"), kept)?;
     }
     copy_mode(&was, new)?;
     copy_xattrs(path, old, new)

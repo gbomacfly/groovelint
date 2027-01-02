@@ -8,6 +8,8 @@ services:
     restart: unless-stopped
     # must be able to write ./config, ./backup and the drive for exports, and read the music
     user: "1000:1000"
+    # if your music belongs to another group: its number
+    # group_add: ["100"]
     ports:
       # set a password in the settings, or use it only in your own network
       - "3230:3230"

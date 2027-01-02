@@ -7,6 +7,12 @@ Versionen folgen [Semantic Versioning](https://semver.org/lang/de/).
 
 ## [Unreleased]
 
+### Behoben
+- Ordner, die groovelint beim Umbenennen oder Sortieren anlegt, geben ihre Gruppe wieder an neue Dateien weiter, wenn der alte Ordner das
+  tat. Bisher ging das verloren, wenn groovelint nicht in dieser Gruppe ist, und die Dateien darin ließen sich nicht mehr ändern.
+- Gehört eine Datei einer Gruppe, in der groovelint nicht ist, sagt die Meldung das jetzt und nennt die Lösung, statt nur
+  *Operation not permitted*. Die [Anleitung](docs/GUIDE.de.md#wenn-die-musik-einer-anderen-gruppe-gehört) erklärt es.
+
 ## [0.25.0] - 2027-01-01
 
 ### Neu

@@ -69,6 +69,19 @@ samt Größe, Musikordner und ob dort geändert werden darf.
 > Für Ordner, die Lidarr verwaltet, lass das Ändern aus. Sonst überschreiben sich beide Programme
 > gegenseitig die Tags.
 
+### Wenn die Musik einer anderen Gruppe gehört
+
+groovelint lässt Besitzer und Gruppe einer Datei, wie sie sind. Das geht nur, wenn es selbst in dieser Gruppe ist. Oft klappt es
+auch ohne, weil neue Dateien in manchen Ordnern deren Gruppe erben. In allen anderen scheitert das Ändern.
+
+Die Nummern zeigt `stat -c '%u:%g' DATEI` auf dem Server. Steht dort zum Beispiel `1000:100`, trag die Gruppe `100` in der
+`docker-compose.yaml` unter `user` ein und starte mit `docker compose up -d` neu:
+
+```yaml
+    user: "1000:1000"
+    group_add: ["100"]
+```
+
 ## Proxmox, Unraid und TrueNAS
 
 Noch ist keiner der drei Wege auf einem echten Server ausprobiert, nur mit nachgestellten Umgebungen. Wenn etwas nicht

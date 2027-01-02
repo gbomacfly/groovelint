@@ -67,6 +67,19 @@ database and its size, the music folders and whether they may be changed.
 > Leave changing off for folders that Lidarr manages. Otherwise both programs overwrite each
 > other's tags.
 
+### If the music belongs to another group
+
+groovelint leaves the owner and the group of a file as they are. It can only do so if it is in that group itself. It often works
+without, because new files in some folders inherit the group of the folder. In all others, changing files fails.
+
+`stat -c '%u:%g' FILE` on the server shows the numbers. If it says `1000:100`, for example, add the group `100` below `user` in
+`docker-compose.yaml` and run `docker compose up -d`:
+
+```yaml
+    user: "1000:1000"
+    group_add: ["100"]
+```
+
 ## Proxmox, Unraid and TrueNAS
 
 None of the three has been tried on a real server yet, only with stand-ins. If something does not work, please
