@@ -331,7 +331,8 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 
 ### v1.2: Lautheit und Songtexte
 - ReplayGain messen (EBU R128) und in die Tags schreiben, der Ton bleibt unverändert
-- Songtexte ansehen und bearbeiten, in den Tags oder als `.lrc` daneben; Suche im Netz nur auf Wunsch
+- **Fertig in v0.23.0:** Songtexte in den Tags ansehen und bearbeiten
+- Songtexte als `.lrc` neben der Datei; Suche im Netz nur auf Wunsch
 
 ### v1.3: Zahlen
 - **Fertig in v0.14.0:** Statistikseite mit Wachstum, Verteilungen, Rekorden und Verlauf, auch über API und MCP
@@ -342,6 +343,7 @@ Das Testset läuft in der CI mit aufgezeichneten Antworten. Jeder gemeldete Fehl
 
 ### v1.5: Gefunden werden
 - Unraid und TrueNAS: Vorlagen sind fertig, müssen noch bei den Katalogen eingereicht werden
+- **Fertig in v0.22.0:** Paketquelle für apt, gemeinsam mit WatchYourLAN und rbtop
 - **Fertig in v0.22.0:** eigenes Skript für Proxmox VE
 - **Fertig in v0.20.0:** Homebrew-Tap, `.deb` mit systemd-Dienst, crates.io mit `cargo binstall`, Docker Hub
 - AUR (Arch Linux)
@@ -434,7 +436,7 @@ Durchgesehen am 23.12.2026, sortiert nach Daumen hoch auf GitHub. Die Zahlen sin
 | Login | [metadata-remote #46](https://github.com/wow-signal-dev/metadata-remote/issues/46) | 4 | M3 |
 | Nachricht, wenn Eingabe nötig | [betanin #74](https://github.com/sentriz/betanin/issues/74) | 4 | M6 |
 
-Bewusst nicht: Streaming und Abspielstatistik, Downloads, Wunschlisten aus Streaming-Diensten, mehrere Benutzer mit Rollen.
+Bewusst nicht: Streaming und Abspielstatistik, ein eigener Downloader (groovelint gibt Suchen nur an Prowlarr weiter), Wunschlisten aus Streaming-Diensten, mehrere Benutzer mit Rollen.
 
 ## Risiken
 
@@ -444,9 +446,9 @@ Bewusst nicht: Streaming und Abspielstatistik, Downloads, Wunschlisten aus Strea
 | Lidarr und wir arbeiten gegeneinander | Zuständigkeit pro Bibliothek, ab M3 |
 | Umsortieren bricht Pfade in Playlists und DJ-Software | `.m3u` wird angepasst, Vorschau und Undo; auf der DJ-Platte bleiben die Pfade stabil (M4) |
 | Falsche Online-Treffer | Schwelle plus Abstand zum Zweitplatzierten, Testset in CI |
-| [AcoustID](https://acoustid.org/webservice) verlangt ab 1.1.2027 auch beim Nachschlagen einen Benutzer-Key; nur nicht-kommerziell, max. 3 Anfragen/s | Key in der Konfiguration, ohne Key läuft alles außer Fingerprints |
+| [AcoustID](https://acoustid.org/webservice) verlangt seit 1.1.2027 auch beim Nachschlagen einen Benutzer-Key; nur nicht-kommerziell, max. 3 Anfragen/s | Key in der Konfiguration, ohne Key läuft alles außer Fingerprints |
 | Große Dateien werden für kleine Tag-Änderungen komplett neu geschrieben | Padding nutzen, Schreibvorgänge pro Datei bündeln |
-| Scope wächst Richtung Player oder Downloader | Beides ist ausgeschlossen |
+| Scope wächst Richtung Player oder Downloader | Beides ist ausgeschlossen; das Laden übernehmen Prowlarr und seine Clients |
 
 ## Offen
 

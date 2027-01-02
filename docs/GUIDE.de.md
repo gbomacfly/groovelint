@@ -59,7 +59,7 @@ neuesten Version. Für eine andere wählst du auf GitHub deren Tag.
 4. Damit groovelint Dateien ändern darf:
    - entferne in `docker-compose.yaml` das `:ro` beim Musikordner und starte mit
      `docker compose up -d` neu,
-   - hak den Ordner unter *Einstellungen → Dateien ändern* an.
+   - hak den Ordner unter *Einstellungen → Regeln und Dateien* an.
 5. Probier es zuerst mit einem Album. Unter *Änderungen* lässt sich alles zurücknehmen.
 
 Den Zustand beim Start zeigt auch das Log: `docker compose logs groovelint` nennt Version, Datenbank
@@ -553,7 +553,7 @@ daraus einen Fingerabdruck und fragt [AcoustID](https://acoustid.org), welche Au
 
 **Einmal einrichten:** Du brauchst zwei kostenlose Keys. Registrier
 [eine Anwendung](https://acoustid.org/new-application), hol dir [deinen eigenen Key](https://acoustid.org/api-key)
-und trag beide unter *Einstellungen → Musik am Klang erkennen* ein. Ab 2027 antwortet AcoustID nur noch mit
+und trag beide unter *Einstellungen → Musik am Klang erkennen* ein. AcoustID antwortet nur mit
 beiden. Der Dienst ist für nicht-kommerzielle Nutzung kostenlos.
 
 **Einzelne Tracks:** *Am Klang erkennen* im Dateibrowser (beim Bild) oder auf der Seite eines Ordners.
@@ -1805,7 +1805,7 @@ Lass das besser.
 
 | Werkzeug | Wofür |
 |---|---|
-| `overview`, `list_problems`, `list_files`, `read_file`, `list_genres`, `search` | die Sammlung ansehen |
+| `overview`, `list_problems`, `list_files`, `read_file`, `list_genres`, `statistics`, `search` | die Sammlung ansehen |
 | `list_changes`, `show_change` | Vorschauen und Änderungen ansehen |
 | `scan`, `backup` | Aufgaben starten |
 | `propose_tags`, `propose_fix`, `propose_genres`, `propose_names` | Änderungen als Vorschau vorbereiten |
@@ -1982,7 +1982,7 @@ weiterhin.
 
 ## Fragen und Probleme
 
-**Die Seite sagt, dass Dateien nicht geändert werden können.** Der Ordner ist unter *Einstellungen → Dateien ändern* nicht angehakt, noch mit `:ro` eingebunden, oder der Benutzer aus
+**Die Seite sagt, dass Dateien nicht geändert werden können.** Der Ordner ist unter *Einstellungen → Regeln und Dateien* nicht angehakt, noch mit `:ro` eingebunden, oder der Benutzer aus
 `docker-compose.yaml` darf dort nicht schreiben.
 
 **Eine Datei wird abgelehnt.** Der Grund steht dabei. Üblich sind Hardlinks, z. B. durch einen laufenden

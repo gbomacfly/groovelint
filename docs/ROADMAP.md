@@ -332,7 +332,8 @@ The test set runs in the CI with recorded answers. Every reported wrong match be
 
 ### v1.2: Loudness and lyrics
 - Measure ReplayGain (EBU R128) and write it to the tags, the sound stays unchanged
-- View and edit lyrics, in the tags or as `.lrc` beside the file; search on the internet only if wanted
+- **Done in v0.23.0:** View and edit lyrics in the tags
+- Lyrics as `.lrc` beside the file; search on the internet only if wanted
 
 ### v1.3: Numbers
 - **Done in v0.14.0:** Statistics page with growth, distributions, records and history, also through API and MCP
@@ -343,6 +344,7 @@ The test set runs in the CI with recorded answers. Every reported wrong match be
 
 ### v1.5: Getting found
 - Unraid and TrueNAS: templates are ready, still to be submitted to their catalogues
+- **Done in v0.22.0:** package source for apt, shared with WatchYourLAN and rbtop
 - **Done in v0.22.0:** script of our own for Proxmox VE
 - **Done in v0.20.0:** Homebrew tap, `.deb` with a systemd service, crates.io with `cargo binstall`, Docker Hub
 - AUR (Arch Linux)
@@ -435,7 +437,7 @@ Looked through on 2026-12-23, sorted by thumbs up on GitHub. The numbers are sma
 | Login | [metadata-remote #46](https://github.com/wow-signal-dev/metadata-remote/issues/46) | 4 | M3 |
 | Message when input is needed | [betanin #74](https://github.com/sentriz/betanin/issues/74) | 4 | M6 |
 
-Deliberately not: streaming and listening statistics, downloads, wish lists from streaming services, several users with roles.
+Deliberately not: streaming and listening statistics, a downloader of our own (groovelint only hands searches to Prowlarr), wish lists from streaming services, several users with roles.
 
 ## Risks
 
@@ -445,9 +447,9 @@ Deliberately not: streaming and listening statistics, downloads, wish lists from
 | Lidarr and we work against each other | Responsibility per library, from M3 |
 | Sorting anew breaks paths in playlists and DJ software | `.m3u` is adjusted, preview and undo; on the DJ disk the paths stay stable (M4) |
 | Wrong online matches | Threshold plus distance to the second place, test set in the CI |
-| [AcoustID](https://acoustid.org/webservice) requires a user key also for lookups from 2027-01-01; only non-commercial, at most 3 requests/s | Key in the configuration, without a key everything but fingerprints works |
+| [AcoustID](https://acoustid.org/webservice) requires a user key also for lookups since 2027-01-01; only non-commercial, at most 3 requests/s | Key in the configuration, without a key everything but fingerprints works |
 | Large files are rewritten completely for small changes of tags | Use padding, bundle write operations per file |
-| The scope grows towards a player or downloader | Both are excluded |
+| The scope grows towards a player or downloader | Both are excluded; downloads are left to Prowlarr and its clients |
 
 ## Open
 

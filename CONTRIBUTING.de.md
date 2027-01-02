@@ -55,15 +55,17 @@ einreichst, bist du: Lies es, probier es aus und schreib das in den Pull Request
 
 ## Veröffentlichen
 
-Ein Tag `vX.Y.Z` auf einem Commit, der durch die CI gekommen ist, veröffentlicht alles: Programme, `.deb` und Images, danach
-crates.io und mit den Programmen für macOS den Homebrew-Tap. Jedes dieser Secrets schaltet einen Ort ein, ohne Secret wird er
+Ein Tag `vX.Y.Z` auf einem Commit, der durch die CI gekommen ist, veröffentlicht alles, sobald die Tests noch einmal durch sind:
+Programme, `.deb` und Images, danach crates.io, die Paketquelle für apt und die App für Home Assistant, und mit den Programmen für
+macOS den Homebrew-Tap. Jedes dieser Secrets schaltet einen Ort ein, ohne Secret wird er
 ausgelassen:
 
 | Secret | Wofür |
 |---|---|
-| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Docker Hub, ein Access Token, das lesen und schreiben darf |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Docker Hub, ein Access Token, das lesen, schreiben und löschen darf; das Letzte braucht die Beschreibung dort |
 | `TAP_KEY` | der private Teil eines Deploy Keys von `homebrew-tap` |
 | `APT_KEY` | der private Teil eines Deploy Keys von [`apt`](https://github.com/gbomacfly/apt), der Paketquelle für Debian und Ubuntu |
+| `HA_APPS_KEY` | der private Teil eines Deploy Keys von [`ha-apps`](https://github.com/gbomacfly/ha-apps), den Apps für Home Assistant |
 
 crates.io braucht kein Secret: Beide Crates vertrauen dem Workflow `ci.yml` dieses Repositorys (dort *Settings → Trusted
 Publishing*).
