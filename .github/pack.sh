@@ -21,7 +21,9 @@ for target in ${TARGETS//,/ }; do
     # speed of the packed binary: static builds have been far slower before
     if [[ $target == *-linux-musl ]]; then
         if [[ ! -d target/bench-lib ]]; then
-            cargo run -q --release --locked -p groovelint-testlib -- generate target/bench-lib --tracks 50000
+            # only makes files, so it need not be fast
+            CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 \
+                cargo run -q --release --locked -p groovelint-testlib -- generate target/bench-lib --tracks 50000
         fi
         for run in 1 2; do
             rm -f target/bench.db*

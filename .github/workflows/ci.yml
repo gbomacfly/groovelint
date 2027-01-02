@@ -10,11 +10,29 @@ permissions:
   contents: read
 
 jobs:
-  # Tests, then builds and packs the release files. Packed on every push, so that
-  # a release cannot fail for the first time on the tag; uploaded for tags only.
+  # Optimized, but without LTO: with it, linking every test program takes minutes.
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # no job needs git credentials
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
+      - run: cargo test --workspace --release --locked
+
+  # Builds and packs the release files, at the same time as the tests. Packed on every push,
+  # so that a release cannot fail for the first time on the tag; uploaded for tags only, when
+  # the tests have passed.
   linux:
-    permissions:
-      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -30,12 +48,14 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target }}
-      - run: cargo test --workspace --release --locked
       # musl-gcc compiles the bundled SQLite
       - run: sudo apt-get update -q && sudo apt-get install -y -q musl-tools
       - name: build and pack
         env:
           TARGETS: ${{ matrix.target }}
+          # everything that the optimizer can do only for what is released, it takes minutes
+          CARGO_PROFILE_RELEASE_LTO: ${{ github.ref_type == 'tag' && 'fat' || 'thin' }}
+          CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ github.ref_type == 'tag' && '1' || '16' }}
         run: ./.github/pack.sh
       - name: test the Debian package
         run: ./packaging/deb/test.sh groovelint_*.deb
@@ -45,7 +65,29 @@ jobs:
           path: target/${{ matrix.target }}/release/groovelint
           retention-days: 7
       - if: github.ref_type == 'tag'
-        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ matrix.arch }}
+          path: |
+            groovelint-*.tar.gz
+            groovelint-*.tar.gz.sha256
+            groovelint_*.deb
+            groovelint_*.deb.sha256
+            notes.md
+          retention-days: 7
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           files: |
             groovelint-*.tar.gz
@@ -56,7 +98,7 @@ jobs:
 
   # Tags: x.y.z, x.y and latest. Pushes to main: edge. Pull requests: test only.
   image:
-    needs: linux
+    needs: [test, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -107,7 +149,7 @@ jobs:
   # Without the secret APT_KEY, nothing happens.
   apt:
     if: github.ref_type == 'tag' && github.repository == 'gbomacfly/groovelint'
-    needs: [linux, lint]
+    needs: [release, lint]
     permissions:
       contents: read
     uses: gbomacfly/apt/.github/workflows/announce.yml@main
@@ -130,7 +172,7 @@ jobs:
   # gives it a token for this run, which the action revokes when the job ends.
   crates:
     if: github.ref_type == 'tag' && github.repository == 'gbomacfly/groovelint'
-    needs: [linux, image, lint]
+    needs: [release, image, lint]
     runs-on: ubuntu-latest
     permissions:
       contents: read

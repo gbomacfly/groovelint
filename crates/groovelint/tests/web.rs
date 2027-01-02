@@ -92,14 +92,15 @@ impl Server {
 
     fn request(&self, method: &str, path: &str, headers: &str, body: &str) -> Answer {
         let mut s = TcpStream::connect(&self.address).unwrap();
-        write!(
-            s,
+        let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n{headers}\
              Content-Length: {}\r\n\r\n{body}",
             self.address,
             body.len()
-        )
-        .unwrap();
+        );
+        // at once: whoever is refused gets the answer before the body has been read, and a
+        // body that arrives after that resets the connection
+        s.write_all(request.as_bytes()).unwrap();
         let mut raw = Vec::new();
         s.read_to_end(&mut raw).unwrap();
         let raw = String::from_utf8_lossy(&raw).into_owned();
