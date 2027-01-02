@@ -198,6 +198,7 @@ groovelint forget /pfad/zur/musik        # einen aus der Datenbank entfernen
 groovelint export "USB stick" --dry-run  # siehe Anleitung
 groovelint config                        # Konfigurationsdatei auf Fehler prüfen
 groovelint backup                        # sofort; "restore DATEI" spielt eins zurück
+groovelint mcp --url http://<host>:3230  # verbindet einen Assistenten auf diesem Rechner
 ```
 
 Exit-Codes: `0` keine Probleme, `1` Probleme gefunden, `2` Fehler. Die Datenbank ist
@@ -205,7 +206,8 @@ Exit-Codes: `0` keine Probleme, `1` Probleme gefunden, `2` Fehler. Die Datenbank
 
 | Prüfung | Findet |
 |---|---|
-| `unreadable` | beschädigte Dateien |
+| `unreadable` | beschädigte Dateien, deren Tags sich nicht lesen lassen |
+| `damaged` | beschädigte oder abgeschnittene Dateien, gefunden von der Seite *Qualität* oder von Tdarr |
 | `tag-missing` | kein Titel, Künstler, Album, Datum oder Genre; kein Album-Künstler bei mehreren Künstlern; keine Tracknummer bei mehreren Tracks |
 | `tag-inconsistent` | verschiedene Albumtitel oder Album-Künstler innerhalb eines Albums |
 | `tag-case` | die meisten Titel eines Albums in GROSSBUCHSTABEN oder ganz klein geschrieben (aus, bis du es einschaltest) |
@@ -228,7 +230,7 @@ Einzelne Tracks ohne gemeinsames Album zählen als lose Tracks.
 ## Dateien ändern
 
 Standardmäßig aus. Zum Einschalten in `docker-compose.yaml` das `:ro` beim Musikordner entfernen,
-sicherstellen, dass der Benutzer dort schreiben darf, und den Ordner unter *Einstellungen → Dateien ändern* anhaken. Für Ordner, deren Tags ein anderes Programm wie Lidarr verwaltet,
+sicherstellen, dass der Benutzer dort schreiben darf, und den Ordner unter *Einstellungen → Regeln und Dateien* anhaken. Für Ordner, deren Tags ein anderes Programm wie Lidarr verwaltet,
 bleibt es besser aus.
 
 - Nichts ändert sich ohne Vorschau, außer du richtest einen *Eingang* oder automatisches Sortieren ein. *Änderungen* listet alles auf und macht es rückgängig.
@@ -367,7 +369,7 @@ check_case = false                # true: Regel tag-case
 genres = []                       # erlaubte Genres, leer = alle
 
 writable = []                     # Musikordner, in denen geändert werden darf
-features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup", "api", "mcp"
+features_off = []                 # "library", "statistics", "files", "genres", "file_names", "matching", "covers", "nfo", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "inbox", "backup", "api", "mcp"
 id3v1 = "off"                     # bei jeder Änderung: "to_v1", "to_v2", "both" oder "remove"
 
 [online]                          # Infos aus dem Netz
@@ -468,6 +470,15 @@ url = "http://plex:32400"
 secret = "x"                      # Token, API-Schlüssel oder Passwort; "user", wo nötig
 folders = [{ here = "/music", there = "/data/music" }]
 
+[prowlarr]                        # einfacher in der Oberfläche
+url = "http://prowlarr:9696"
+key = "x"
+page = ""                         # Adresse für den Browser, falls es eine andere ist
+client = 0                        # ID seines Download-Clients; 0: Prowlarr entscheidet
+prefer = "any"                    # oder "flac", "mp3"
+max_mb = 2000                     # 0: keine Grenze
+categories = [3000]
+
 [tdarr]                           # einfacher in der Oberfläche
 url = "http://tdarr:8265"
 key = ""                          # nur, wenn Tdarr eine Anmeldung hat
@@ -501,6 +512,12 @@ trash_days = 0                    # der Papierkorb löscht nach so vielen Tagen 
 [quality]                         # einfacher in der Oberfläche
 automatic = false                 # neue Dateien nach jedem Scan prüfen
 min_bitrate = 160                 # MP3 darunter auflisten, andere unter zwei Dritteln davon; 0: keine
+
+[nfo]                             # einfacher in der Oberfläche
+albums = true                     # album.nfo
+artists = true                    # artist.nfo
+replace = false                   # true: auch Dateien ersetzen, die andere geschrieben haben
+automatic = false                 # nach jedem Scan schreiben und erneuern
 
 [look]
 colors = "green"                  # green, blue, violet, orange, red, gray, contrast oder own

@@ -57,7 +57,7 @@ for the latest version. For another version, choose its tag on GitHub.
    that do not matter to you.
 4. To let groovelint change files:
    - remove `:ro` from the music folder in `docker-compose.yaml` and run `docker compose up -d`,
-   - tick the folder under *Settings → Changing files*.
+   - tick the folder under *Settings → Rules and files*.
 5. Try it with one album first. Everything can be undone under *Changes*.
 
 What groovelint found is also in the log: `docker compose logs groovelint` shows the version, the
@@ -542,7 +542,7 @@ of them and asks [AcoustID](https://acoustid.org) which recording it is.
 
 **Set it up once:** You need two free keys. Register [an application](https://acoustid.org/new-application)
 and get [your own key](https://acoustid.org/api-key), then enter both under *Settings → Recognize music by its
-sound*. From 2027, AcoustID answers only with both. The service is free for non-commercial use.
+sound*. AcoustID answers only with both. The service is free for non-commercial use.
 
 **Single tracks:** *Recognize by sound* in the file browser (next to the picture) or on the page of a folder.
 *Listen* takes about half a second per file. Then choose what each file is; the percentage says how similar it
@@ -1766,7 +1766,7 @@ there. Better leave that alone.
 
 | Tool | What for |
 |---|---|
-| `overview`, `list_problems`, `list_files`, `read_file`, `list_genres`, `search` | look at the library |
+| `overview`, `list_problems`, `list_files`, `read_file`, `list_genres`, `statistics`, `search` | look at the library |
 | `list_changes`, `show_change` | look at previews and changes |
 | `scan`, `backup` | start tasks |
 | `propose_tags`, `propose_fix`, `propose_genres`, `propose_names` | prepare changes as a preview |
@@ -1931,7 +1931,7 @@ works.
 
 ## Questions and problems
 
-**The page says that files cannot be changed.** The folder is not ticked under *Settings → Changing
+**The page says that files cannot be changed.** The folder is not ticked under *Settings → Rules and
 files*, is still mounted with `:ro`, or the user in `docker-compose.yaml` may not write there.
 
 **A file is refused.** The reason is next to it. Usual ones: hard links, for example from a running

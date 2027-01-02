@@ -198,6 +198,7 @@ groovelint forget /path/to/music         # remove one from the database
 groovelint export "USB stick" --dry-run  # see the guide
 groovelint config                        # check the configuration file for mistakes
 groovelint backup                        # now; "restore FILE" puts one back
+groovelint mcp --url http://<host>:3230  # connects an assistant on this computer
 ```
 
 Exit codes: `0` no problems, `1` problems found, `2` error. The database is
@@ -205,7 +206,8 @@ Exit codes: `0` no problems, `1` problems found, `2` error. The database is
 
 | Check | Finds |
 |---|---|
-| `unreadable` | damaged files |
+| `unreadable` | damaged files whose tags cannot be read |
+| `damaged` | damaged or cut off files, found by the page *Quality* or by Tdarr |
 | `tag-missing` | no title, artist, album, date or genre; no album artist if there are several artists; no track number if there are several tracks |
 | `tag-inconsistent` | different album titles or album artists within an album |
 | `tag-case` | most titles of an album in CAPITALS or all in lower case (off until you switch it on) |
@@ -228,7 +230,7 @@ Single tracks without a common album count as loose tracks.
 ## Changing files
 
 Off by default. To switch it on, remove `:ro` from the music folder in `docker-compose.yaml`,
-make sure the user may write there, and tick the folder under *Settings → Changing files*.
+make sure the user may write there, and tick the folder under *Settings → Rules and files*.
 Leave it off for folders whose tags another program manages, such as Lidarr.
 
 - Nothing changes without a preview, unless you set up an *Inbox* or automatic sorting. *Changes* lists everything and can undo it.
@@ -359,7 +361,7 @@ check_case = false                # true: rule tag-case
 genres = []                       # allowed genres, empty = all
 
 writable = []                     # music folders in which files may be changed
-features_off = []                 # "library", "files", "genres", "file_names", "matching", "covers", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "backup", "api", "mcp"
+features_off = []                 # "library", "statistics", "files", "genres", "file_names", "matching", "covers", "nfo", "analysis", "duplicates", "quality", "sort", "listen", "playlists", "export", "fixes", "actions", "inbox", "backup", "api", "mcp"
 id3v1 = "off"                     # with every change: "to_v1", "to_v2", "both" or "remove"
 
 [online]                          # information from the internet
@@ -502,6 +504,12 @@ trash_days = 0                    # the trash deletes for good after so many day
 [quality]                         # easier in the web UI
 automatic = false                 # check new files after every scan
 min_bitrate = 160                 # list MP3 files below that, others below two thirds of it; 0: none
+
+[nfo]                             # easier in the web UI
+albums = true                     # album.nfo
+artists = true                    # artist.nfo
+replace = false                   # true: also replace files that others have written
+automatic = false                 # write and renew them after every scan
 
 [look]
 colors = "green"                  # green, blue, violet, orange, red, gray, contrast or own

@@ -53,14 +53,15 @@ read it, try it out, and say so in the pull request.
 
 ## Releases
 
-A tag `vX.Y.Z` on a commit that has passed the CI publishes everything: programs, `.deb` and images, then crates.io, and with the
-macOS programs the Homebrew tap. Each of these secrets switches on one place, without it that place is left out:
+A tag `vX.Y.Z` on a commit that has passed the CI publishes everything, once the tests have passed again: programs, `.deb` and images, then
+crates.io, the package source for apt and the app for Home Assistant, and with the macOS programs the Homebrew tap. Each of these secrets switches on one place, without it that place is left out:
 
 | Secret | For |
 |---|---|
-| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Docker Hub, an access token that may read and write |
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | Docker Hub, an access token that may read, write and delete; the last is needed for the description there |
 | `TAP_KEY` | the private half of a deploy key of `homebrew-tap` |
 | `APT_KEY` | the private half of a deploy key of [`apt`](https://github.com/gbomacfly/apt), the package source for Debian and Ubuntu |
+| `HA_APPS_KEY` | the private half of a deploy key of [`ha-apps`](https://github.com/gbomacfly/ha-apps), the apps for Home Assistant |
 
 crates.io needs no secret: both crates trust the workflow `ci.yml` of this repository (*Settings → Trusted Publishing* there).
 
